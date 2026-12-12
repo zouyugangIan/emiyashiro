@@ -118,7 +118,7 @@ pub struct ConfirmRenameButton;
 #[derive(Component)]
 pub struct CancelRenameButton;
 
-// 闁插秴镍￠崥宥堢翻閸忋儴绁┃?
+// 重命名输入资源
 #[derive(Resource, Default)]
 pub struct RenameInput {
     pub current_name: String,
@@ -235,7 +235,7 @@ type HealthTextQuery<'w, 's> = Query<
     ),
 >;
 
-/// 镨佸墽鐤嗗〒锻婂灆锟?HUD
+/// 根据存档角色显示 1P 或 2P。
 fn save_player_label(character: &CharacterType) -> &'static str {
     match character {
         CharacterType::Shirou => "1P",
@@ -252,7 +252,7 @@ pub fn setup_game_hud(
         return;
     }
 
-    // 閸掓稑锟?HUD 閺岖濡悙?
+    // 创建 HUD 根节点
     commands
         .spawn((
             Node {
@@ -269,7 +269,7 @@ pub fn setup_game_hud(
             GameHUD,
         ))
         .with_children(|parent| {
-            // 閸掑棙鏆熼弰鍓с仛
+            // 分数显示
             if let Some(assets) = &game_assets {
                 parent.spawn((
                     Text::new(format!(
@@ -307,7 +307,7 @@ pub fn setup_game_hud(
                 ));
             }
 
-            // 镨烘繄颥囬弰鍓с仛
+            // 距离显示
             parent.spawn((
                 Text::new(format!(
                     "{}0{}",
@@ -326,7 +326,7 @@ pub fn setup_game_hud(
                 DistanceDisplay,
             ));
 
-            // 阎㈢㖞镍￠崐鍏兼▔缁€?
+            // 生命值显示
             parent.spawn((
                 Text::new("HP: 100/100"),
                 TextFont {
@@ -359,7 +359,7 @@ pub fn setup_game_hud(
         });
 }
 
-/// 閺囧瓨镆婂〒锻婂灆 HUD
+/// 更新游戏 HUD
 pub fn update_game_hud(
     mut score_text_query: ScoreTextQuery,
     mut distance_text_query: DistanceTextQuery,
@@ -369,13 +369,13 @@ pub fn update_game_hud(
 ) {
     use crate::systems::text_constants::GameHUDText;
 
-    // 閺囧瓨镆婇崚鍡樻殶閺勫墽锟?
+    // 更新分数显示
     if let Ok(mut score_text) = score_text_query.single_mut() {
         let score = (game_stats.distance_traveled * 10.0) as u32 + game_stats.jump_count * 50;
         **score_text = format!("{}{}", GameHUDText::SCORE_LABEL, score);
     }
 
-    // 閺囧瓨镆婄捄婵堫潋閺勫墽锟?
+    // 更新距离显示
     if let Ok(mut distance_text) = distance_text_query.single_mut() {
         **distance_text = format!(
             "{}{}{}",
@@ -385,7 +385,7 @@ pub fn update_game_hud(
         );
     }
 
-    // 閺囧瓨镆婇凄镡锋嚒閸婂吋妯夌粈?
+    // 更新生命值显示
     if let (Ok(mut health_text), Ok(player_health)) =
         (health_text_query.single_mut(), player_health_query.single())
     {
@@ -393,18 +393,18 @@ pub fn update_game_hud(
     }
 }
 
-/// 濞揿懐镇婂〒锻婂灆 HUD
+/// 清理游戏 HUD
 pub fn cleanup_game_hud(mut commands: Commands, hud_query: Query<Entity, With<GameHUD>>) {
     for entity in hud_query.iter() {
         commands.entity(entity).despawn();
     }
 }
 
-/// 閺嗗倸浠犻懑婊冨礋缂佸嫪锟?
+/// 暂停菜单组件
 #[derive(Component)]
 pub struct PauseMenu;
 
-/// 镨佸墽鐤嗘晶镣插繁阎ㄥ嫭娈忛昆婊嗗綅锟?
+/// 设置暂停菜单
 pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAssets>>) {
     use crate::systems::text_constants::PauseMenuText;
 
@@ -445,7 +445,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                     BorderColor::all(Color::WHITE),
                 ))
                 .with_children(|parent| {
-                    // 濞揿憡鍨欓弪鍌氢粻閺嶅洭锟?
+                    // 游戏暂停标题
                     parent.spawn((
                         Text::new(PauseMenuText::TITLE),
                         TextFont {
@@ -460,7 +460,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                         },
                     ));
 
-                    // 缂布呯敾濞揿憡鍨欓幐澶愭尦
+                    // 继续游戏按钮
                     parent
                         .spawn((
                             Button,
@@ -489,7 +489,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                             ));
                         });
 
-                    // 娣囨繂鐡ㄥ〒锻婂灆阉稿锟?
+                    // 保存游戏按钮
                     parent
                         .spawn((
                             Button,
@@ -518,7 +518,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                             ));
                         });
 
-                    // 閸旂姾娴囧〒锻婂灆阉稿锟?
+                    // 加载游戏按钮
                     parent
                         .spawn((
                             Button,
@@ -575,7 +575,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                             ));
                         });
 
-                    // 娑撴槒褰嶉崡镟熷瘘锟?
+                    // 主菜单按钮
                     parent
                         .spawn((
                             Button,
@@ -604,7 +604,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                             ));
                         });
 
-                    // 闁款唤娲忚箛顐ｅ祹闁款喗瀵滈柦?
+                    // 键盘快捷键按钮
                     parent
                         .spawn((Node {
                             width: Val::Percent(100.0),
@@ -616,7 +616,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                             ..default()
                         },))
                         .with_children(|parent| {
-                            // ESC闁款喗瀵滈柦?
+                            // Esc 键按钮
                             parent
                                 .spawn((
                                     Button,
@@ -645,7 +645,7 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
                                     ));
                                 });
 
-                            // Q闁款喗瀵滈柦?
+                            // Q 键按钮
                             parent
                                 .spawn((
                                     Button,
@@ -678,14 +678,14 @@ pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAsse
         });
 }
 
-/// 濞揿懐镇婇弪鍌氢粻阏挎粌锟?
+/// 清理暂停菜单
 pub fn cleanup_pause_menu(mut commands: Commands, pause_query: Query<Entity, With<PauseMenuRoot>>) {
     for entity in pause_query.iter() {
         commands.entity(entity).despawn();
     }
 }
 
-/// 镨佸墽鐤嗘穱婵嗙摠鐎电锎借?
+/// 设置保存对话框
 pub fn setup_save_dialog(
     mut commands: Commands,
     game_assets: Option<Res<GameAssets>>,
@@ -695,11 +695,11 @@ pub fn setup_save_dialog(
 ) {
     use crate::systems::text_constants::SaveLoadText;
 
-    // 闁插秶鐤嗘潏鎾冲弪阎樿埖锟?- 濞揿懐铍栨潏鎾冲弪锟?
+    // 重置输入状态 - 清空输入框
     save_name_input.current_name.clear();
     save_name_input.is_editing = true;
 
-    // 濠碘偓濞茬粯镆婇惃鍕瀮閺堫剥绶岗銉ч凶锟?
+    // 激活新的文本输入系统
     text_input_state.activate();
 
     save_load_ui_state.pending_load_index = None;
@@ -758,7 +758,7 @@ pub fn setup_save_dialog(
                         .map(|a| a.font.clone())
                         .unwrap_or_default();
 
-                    // 閺嶅洭锟?
+                    // 标题
                     parent.spawn((
                         Text::new(SaveLoadText::SAVE_DIALOG_TITLE),
                         TextFont {
@@ -769,7 +769,7 @@ pub fn setup_save_dialog(
                         TextColor(Color::WHITE),
                     ));
 
-                    // 鏉堟挸鍙嗛幓镒仛
+                    // 输入提示
                     parent.spawn((
                         Text::new(SaveLoadText::ENTER_SAVE_NAME),
                         TextFont {
@@ -780,7 +780,7 @@ pub fn setup_save_dialog(
                         TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
                     ));
 
-                    // 鏉堟挸鍙嗗?(閺勫墽銇氲ぐ鎾冲鏉堟挸鍙嗛惃鍕倳锟?
+                    // 输入框 (显示当前输入的名称)
                     parent
                         .spawn((
                             Node {
@@ -796,7 +796,7 @@ pub fn setup_save_dialog(
                             BorderColor::all(Color::srgba(0.5, 0.8, 1.0, 1.0)), // Blue border to indicate active input
                         ))
                         .with_children(|parent| {
-                            // 鏉堟挸鍙嗛弬锲ㄦ拱
+                            // 输入文本
                             parent.spawn((
                                 Text::new(SaveLoadText::NAME_PLACEHOLDER),
                                 TextFont {
@@ -805,10 +805,10 @@ pub fn setup_save_dialog(
                                     ..default()
                                 },
                                 TextColor(Color::srgba(0.7, 0.7, 0.7, 1.0)), // Placeholder color
-                                SaveNameInputBox, // 鐏忓棙鐖ｇ抛鐗埚泼閸旂姴锘岄弬锲ㄦ拱缂佸嫪娆㈡稉?
+                                SaveNameInputBox, // 将标记添加到文本组件上
                             ));
 
-                            // 閸忓锟?
+                            // 光标
                             parent.spawn((
                                 Text::new("|"),
                                 TextFont {
@@ -823,13 +823,13 @@ pub fn setup_save_dialog(
                                 },
                                 Node {
                                     position_type: PositionType::Absolute,
-                                    left: Val::Px(15.0), // 閸掓繂颤愭担宥囩枂阌涘奔绱伴弽瑙勫祦閺傚洦婀伴梹鍨閸斻剑钪浇镄熼弫?
+                                    left: Val::Px(15.0), // 初始位置，会根据文本长度动态调整
                                     ..default()
                                 },
                             ));
                         });
 
-                    // 鏉堟挸鍙嗛幓镒仛娣団剥锟?
+                    // 输入提示信息
                     parent.spawn((
                         Text::new(initial_status_text.clone()),
                         TextFont {
@@ -841,7 +841,7 @@ pub fn setup_save_dialog(
                         SaveLoadStatusText,
                     ));
 
-                    // 阉稿镌崇€圭懓锟?
+                    // 按钮容器
                     parent
                         .spawn((Node {
                             width: Val::Percent(100.0),
@@ -852,7 +852,7 @@ pub fn setup_save_dialog(
                             ..default()
                         },))
                         .with_children(|parent| {
-                            // 绾喛颛婚幐澶愭尦
+                            // 确认按钮
                             parent
                                 .spawn((
                                     Button,
@@ -880,7 +880,7 @@ pub fn setup_save_dialog(
                                     ));
                                 });
 
-                            // 閸欐牗绉烽幐澶愭尦
+                            // 取消按钮
                             parent
                                 .spawn((
                                     Button,
@@ -912,7 +912,7 @@ pub fn setup_save_dialog(
         });
 }
 
-/// 濞揿懐镇婃穱婵嗙摠鐎电锎借?
+/// 清理保存对话框
 pub fn cleanup_save_dialog(
     mut commands: Commands,
     dialog_query: Query<Entity, With<SaveDialog>>,
@@ -922,7 +922,7 @@ pub fn cleanup_save_dialog(
         commands.entity(entity).despawn();
     }
 
-    // 閸嬫粎鏁ら弬锲ㄦ拱鏉堟挸鍙嗙化钻ょ埠
+    // 停用文本输入系统
     text_input_state.deactivate();
 }
 
@@ -985,8 +985,8 @@ pub fn update_text_cursor(
             };
         }
 
-        // 閺囧瓨镆婇岗澶嬬垼娴ｅ秶鐤嗛崺杞扮艾瑜版挸澧犻弬锲ㄦ拱闂€鍨
-        // 濮ｅ繋阅灭€涙顑佹径褏锟?閸嶅缯绀岀€硅弃瀹抽敍?6閸椤嘲鐡ф担鎾舵畱娴兼壆鐣婚敍?
+        // 根据当前文本长度更新光标位置
+        // 按每个 UTF-8 字节 8 像素估算宽度
         let text_width = save_name_input.current_name.len() as f32 * 8.0;
         node.left = Val::Px(15.0 + text_width);
     }
@@ -998,12 +998,12 @@ pub fn handle_save_name_input(
     mut save_name_input: ResMut<SaveNameInput>,
     mut text_query: Query<&mut Text, With<SaveNameInputBox>>,
 ) {
-    // 閸氩本颙为弬镓畱閺傚洦婀版潏鎾冲弪缁崵绮洪悩鑸碘偓浣稿煂閺冄呮畱娣囨繂鐡ㄩ崥宥囆炴潏鎾冲弪
+    // 将输入框内容同步到存档名称
     if text_input_state.is_active {
         save_name_input.current_name = text_input_state.current_text.clone();
         save_name_input.is_editing = true;
 
-        // 閺囧瓨镆婇弰鍓с仛閺傚洦锟?
+        // 更新显示文本
         use crate::systems::text_constants::SaveLoadText;
         for mut text in text_query.iter_mut() {
             text.0 = if text_input_state.current_text.is_empty() {
@@ -1017,7 +1017,7 @@ pub fn handle_save_name_input(
     }
 }
 
-/// 婢跺嫮镇婃穱婵嗙摠鐎电锎借鍡曟唉锟?
+/// 处理保存对话框交互
 pub fn handle_save_dialog_interactions(
     mut interaction_query: SaveDialogInteractionQuery,
     mut next_state: ResMut<NextState<GameState>>,
@@ -1032,7 +1032,7 @@ pub fn handle_save_dialog_interactions(
     let mut should_save = false;
     let mut should_cancel = false;
 
-    // 婢跺嫮镇婇柨颜炬磸韫囶偅宓庨柨?
+    // 处理键盘快捷键
     if keyboard_input.just_pressed(KeyCode::Enter) && text_input_state.is_active {
         should_save = true;
         crate::debug_log!("Enter key pressed - saving game");
@@ -1041,7 +1041,7 @@ pub fn handle_save_dialog_interactions(
         crate::debug_log!("Escape key pressed - canceling save");
     }
 
-    // 婢跺嫮镇婇幐澶愭尦娴溿倓锟?
+    // 处理按钮交互
     for (interaction, mut color, confirm_btn, cancel_btn) in &mut interaction_query {
         match *interaction {
             Interaction::Pressed => {
@@ -1119,13 +1119,13 @@ pub fn handle_save_dialog_interactions(
         }
 
         save_load_ui_state.pending_load_index = None;
-        // 閸欐牗绉锋穱婵嗙摠阌涘矁绻戦崶镣存畯閸嬫粏褰嶉崡?
+        // 取消保存，返回暂停菜单
         NextState::set_if_neq(&mut next_state, GameState::Paused);
         crate::debug_log!("Save canceled");
     }
 }
 
-/// 镨佸墽鐤嗘晶镣插繁阎ㄥ嫬濮炴潪炼熴€冮弽镶╂櫕锟?
+/// 创建存档加载界面
 pub fn setup_load_table(
     mut commands: Commands,
     game_assets: Option<Res<GameAssets>>,
@@ -1187,7 +1187,7 @@ pub fn setup_load_table(
         )).with_children(|parent| {
             let font_handle = game_assets.as_ref().map(|a| a.font.clone()).unwrap_or_default();
 
-            // 閺嶅洭锟?
+            // 标题
             parent.spawn((
                 Text::new(crate::systems::text_constants::SaveLoadText::LOAD_DIALOG_TITLE),
                 TextFont {
@@ -1202,7 +1202,7 @@ pub fn setup_load_table(
                 },
             ));
 
-            // 阉垮秳缍旈幓镒仛
+            // 操作提示
             parent.spawn((
                 Text::new(initial_status_text.clone()),
                 TextFont {
@@ -1218,7 +1218,7 @@ pub fn setup_load_table(
                 },
             ));
 
-            // 鐞涖剑鐗告径鎾劥
+            // 表格头部
             parent.spawn((
                 Node {
                     width: Val::Percent(100.0),
@@ -1267,7 +1267,7 @@ pub fn setup_load_table(
                 }
             });
 
-            // 濠婃艾濮╅崠鍝勭厵
+            // 滚动区域
             parent.spawn((
                 Node {
                     width: Val::Percent(100.0),
@@ -1277,7 +1277,7 @@ pub fn setup_load_table(
                     ..default()
                 },
             )).with_children(|parent| {
-                // 閺勫墽銇氱€涙ɑ銆傞弬锲︽
+                // 显示存档文件
                 if save_file_manager.save_files.is_empty() {
                     parent.spawn((
                         Node {
@@ -1318,17 +1318,17 @@ pub fn setup_load_table(
                             let widths = [18.0, 8.0, 12.0, 12.0, 12.0, 18.0, 20.0];
                             let values = [
                                 save_file.name.clone(),
-                                save_player_label(&save_file.selected_character).to_string(), // 姒涙颛婚崡镟氭眽濞揿憡鍨欓敍灞炬弓閺夈儱褰叉禒搴＄摠濡楋絾鏆熼幑颜款嚢锟?
+                                save_player_label(&save_file.selected_character).to_string(), // 显示存档角色对应的玩家编号
                                 save_file.score.to_string(),
                                 format!("{:.1}m", save_file.distance),
                                 format!("{:.1}s", save_file.play_time),
                                 save_file.save_timestamp.format("%m/%d %H:%M").to_string(),
                             ];
 
-                            // 閺勫墽銇氱€涙ɑ銆傛穱鈩冧纼
+                            // 显示存档信息
                             for (i, (value, width)) in values.iter().zip(widths.iter()).enumerate() {
                                 if i < 6 {
-                                    // 锟?閸掓妯夌粈鐑樻殶锟?
+                                    // 前 6 列显示存档数据
                                     parent.spawn((
                                         Button,
                                         Node {
@@ -1351,7 +1351,7 @@ pub fn setup_load_table(
                                                 ..default()
                                             },
                                             TextColor(if i == 1 {
-                                                // 阎溾晛颜嶉弫浼村櫤閸掓ぞ濞囬凄銊ょ瑝閸氩矂顤侀懝?
+                                                // 用不同颜色突出玩家编号
                                                 Color::srgba(0.7, 0.9, 1.0, 1.0)
                                             } else {
                                                 Color::WHITE
@@ -1361,7 +1361,7 @@ pub fn setup_load_table(
                                 }
                             }
 
-                            // 阉垮秳缍旈幐澶愭尦锟?
+                            // 操作按钮列
                             parent.spawn((
                                 Node {
                                     width: Val::Percent(20.0),
@@ -1373,7 +1373,7 @@ pub fn setup_load_table(
                                     ..default()
                                 },
                             )).with_children(|parent| {
-                                // 闁插秴镍￠崥宥嗗瘘锟?
+                                // 重命名按钮
                                 parent.spawn((
                                     Button,
                                     Node {
@@ -1400,7 +1400,7 @@ pub fn setup_load_table(
                                     ));
                                 });
 
-                                // 閸掔娀娅庨幐澶愭尦
+                                // 删除按钮
                                 parent.spawn((
                                     Button,
                                     Node {
@@ -1432,7 +1432,7 @@ pub fn setup_load_table(
                 }
             });
 
-            // 鎼存洟鍎撮幐澶愭尦
+            // 底部按钮
             parent.spawn((
                 Node {
                     width: Val::Percent(100.0),
@@ -1444,7 +1444,7 @@ pub fn setup_load_table(
                     ..default()
                 },
             )).with_children(|parent| {
-                // 閸挜攱镆婇幐澶愭尦
+                // 刷新按钮
                 parent.spawn((
                     Button,
                     Node {
@@ -1457,7 +1457,7 @@ pub fn setup_load_table(
                     },
                     BackgroundColor(Color::srgba(0.15, 0.25, 0.35, 0.8)),
                     BorderColor::all(Color::srgba(0.3, 0.5, 0.7, 1.0)),
-                    LoadButton, // 闁插秶鏁ら崝钟烘祰阉稿镌崇紒鍕娴ｆ粈璐熼崚阌嬫煀
+                    LoadButton, // 重用加载按钮组件作为刷新
                 )).with_children(|parent| {
                     parent.spawn((
                         Text::new(crate::systems::text_constants::SaveLoadText::REFRESH_BUTTON),
@@ -1470,7 +1470,7 @@ pub fn setup_load_table(
                     ));
                 });
 
-                // 鏉╂柨娲栭幐澶愭尦
+                // 返回按钮
                 parent.spawn((
                     Button,
                     Node {
@@ -1483,7 +1483,7 @@ pub fn setup_load_table(
                     },
                     BackgroundColor(Color::srgba(0.3, 0.15, 0.15, 0.8)),
                     BorderColor::all(Color::srgba(0.6, 0.3, 0.3, 1.0)),
-                    CancelSaveButton, // 闁插秶鏁ら崣镙ㄧХ阉稿镌崇紒鍕
+                    CancelSaveButton, // 重用取消按钮组件
                 )).with_children(|parent| {
                     parent.spawn((
                         Text::new(crate::systems::text_constants::SaveLoadText::BACK_BUTTON),
@@ -1500,25 +1500,25 @@ pub fn setup_load_table(
     });
 }
 
-/// 濞揿懐镇婇崝钟烘祰鐞涖剑锟?
+/// 清理加载表格
 pub fn cleanup_load_table(mut commands: Commands, table_query: Query<Entity, With<LoadTableRoot>>) {
     for entity in table_query.iter() {
         commands.entity(entity).despawn();
     }
 }
 
-/// 镨佸墽鐤嗛柌宥呮嚒閸氩秴顕拠婵囶攱
+/// 设置重命名对话框
 pub fn setup_rename_dialog(
     mut commands: Commands,
     game_assets: Option<Res<GameAssets>>,
     mut rename_input: ResMut<RenameInput>,
     mut text_input_state: ResMut<crate::systems::text_input::TextInputState>,
 ) {
-    // 闁插秶鐤嗘潏鎾冲弪阎樿埖钪緤绱濇担璺ㄦ暏閸樼㖞颤愰崥宥囆炴担婊€璐熸妯款吇锟?
+    // 重置输入状态，使用原始名称作为默认值
     rename_input.current_name = rename_input.original_name.clone();
     rename_input.is_editing = true;
 
-    // 濠碘偓濞茬粯鏋冮张颙幂翻閸忋儳閮寸紒镡疯嫙镨佸墽鐤嗛崚婵唢潗锟?
+    // 激活文本输入系统并设置初始值
     text_input_state.activate();
     text_input_state.current_text = rename_input.original_name.clone();
 
@@ -1559,7 +1559,7 @@ pub fn setup_rename_dialog(
                         .map(|a| a.font.clone())
                         .unwrap_or_default();
 
-                    // 閺嶅洭锟?
+                    // 标题
                     parent.spawn((
                         Text::new(
                             crate::systems::text_constants::SaveLoadText::RENAME_DIALOG_TITLE,
@@ -1572,7 +1572,7 @@ pub fn setup_rename_dialog(
                         TextColor(Color::WHITE),
                     ));
 
-                    // 閸樼㖞颤愰崥宥囆为弰鍓с仛
+                    // 原始名称显示
                     parent.spawn((
                         Text::new(format!("Current name: {}", rename_input.original_name)),
                         TextFont {
@@ -1583,7 +1583,7 @@ pub fn setup_rename_dialog(
                         TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
                     ));
 
-                    // 鏉堟挸鍙嗛幓镒仛
+                    // 输入提示
                     parent.spawn((
                         Text::new(crate::systems::text_constants::SaveLoadText::ENTER_NEW_NAME),
                         TextFont {
@@ -1594,7 +1594,7 @@ pub fn setup_rename_dialog(
                         TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
                     ));
 
-                    // 鏉堟挸鍙嗗?
+                    // 输入框
                     parent
                         .spawn((
                             Node {
@@ -1622,7 +1622,7 @@ pub fn setup_rename_dialog(
                             ));
                         });
 
-                    // 阉稿镌崇€圭懓锟?
+                    // 按钮容器
                     parent
                         .spawn((Node {
                             width: Val::Percent(100.0),
@@ -1633,7 +1633,7 @@ pub fn setup_rename_dialog(
                             ..default()
                         },))
                         .with_children(|parent| {
-                            // 绾喛颛婚幐澶愭尦
+                            // 确认按钮
                             parent
                                 .spawn((
                                     Button,
@@ -1661,7 +1661,7 @@ pub fn setup_rename_dialog(
                     ));
                                 });
 
-                            // 閸欐牗绉烽幐澶愭尦
+                            // 取消按钮
                             parent
                                 .spawn((
                                     Button,
@@ -1693,7 +1693,7 @@ pub fn setup_rename_dialog(
         });
 }
 
-/// 濞揿懐镇婇柌宥呮嚒閸氩秴顕拠婵囶攱
+/// 清理重命名对话框
 pub fn cleanup_rename_dialog(
     mut commands: Commands,
     dialog_query: Query<Entity, With<RenameDialog>>,
@@ -1703,11 +1703,11 @@ pub fn cleanup_rename_dialog(
         commands.entity(entity).despawn();
     }
 
-    // 閸嬫粎鏁ら弬锲ㄦ拱鏉堟挸鍙嗙化钻ょ埠
+    // 停用文本输入系统
     text_input_state.deactivate();
 }
 
-/// 婢跺嫮镇婃晶镣插繁阎ㄥ嫬濮炴潪炼熴€冮弽闂存唉锟?
+/// 处理存档列表交互
 pub fn handle_load_table_interactions(
     mut interaction_query: LoadTableInteractionQuery,
     mut next_state: ResMut<NextState<GameState>>,
@@ -1776,7 +1776,7 @@ pub fn handle_load_table_interactions(
         }
     }
 
-    // 婢跺嫮镇婇崝钟烘祰鐎涙ɑ锟?
+    // 处理加载存档
     if let Some(index) = selected_save_index {
         if save_load_ui_state.is_busy {
             save_load_ui_state.status_message = "Load operation is already running...".to_string();
@@ -1808,7 +1808,7 @@ pub fn handle_load_table_interactions(
             });
         }
     }
-    // 婢跺嫮镇婇柌宥呮嚒锟?
+    // 处理重命名
     else if let Some(index) = rename_index {
         if save_load_ui_state.is_busy {
             save_load_ui_state.status_message =
@@ -1825,7 +1825,7 @@ pub fn handle_load_table_interactions(
             crate::debug_log!("Renaming save: {}", save_file.name);
         }
     }
-    // 婢跺嫮镇婇崚钟绘珟
+    // 处理删除
     else if let Some(index) = delete_index {
         if save_load_ui_state.is_busy {
             save_load_ui_state.status_message =
@@ -1845,7 +1845,7 @@ pub fn handle_load_table_interactions(
                         crate::systems::text_constants::SaveLoadText::DELETE_SUCCESS,
                         save_name
                     );
-                    // 閸挜攱镆婄€涙ɑ銆傞崚妤勶拷?
+                    // 刷新存档列表
                     should_refresh = true;
                 }
                 Err(e) => {
@@ -1860,7 +1860,7 @@ pub fn handle_load_table_interactions(
             }
         }
     }
-    // 婢跺嫮镇婇崚阌嬫煀
+    // 处理刷新
     else if should_refresh {
         if save_load_ui_state.is_busy {
             save_load_ui_state.status_message =
@@ -1872,12 +1872,12 @@ pub fn handle_load_table_interactions(
         save_load_ui_state.error_message.clear();
         save_load_ui_state.status_message = "Save list refreshed".to_string();
 
-        // 鐟欙箑褰傜€涙ɑ銆傞弬锲︽阉殿偅寮块狝鍫曞櫢閺傛澘濮炴潪绲孖
+        // 重新扫描存档文件并刷新界面
         crate::systems::save::scan_save_files(save_file_manager);
         NextState::set_if_neq(&mut next_state, GameState::LoadTable);
         crate::debug_log!("Refreshing save list and reloading UI");
     }
-    // 婢跺嫮镇婃潻鏂挎礀
+    // 处理返回
     else if should_cancel {
         if save_load_ui_state.is_busy {
             save_load_ui_state.status_message = "Load is in progress, please wait...".to_string();
@@ -1890,13 +1890,13 @@ pub fn handle_load_table_interactions(
             save_load_ui_state.error_message.clear();
         }
 
-        // 閺嶈宓侀弶銉︾爱阎樿埖钪浇绻戦崶镣插煂濮濓絿钬橀惃鍕勾锟?
+        // 返回打开存档列表前的界面
         let target_state = loaded_game_state
             .previous_state
             .clone()
             .unwrap_or(GameState::Menu);
         NextState::set_if_neq(&mut next_state, target_state.clone());
-        loaded_game_state.previous_state = None; // 濞揿懐镇婇悩鑸碘偓?
+        loaded_game_state.previous_state = None; // 清理状态
         match target_state {
             GameState::Menu => crate::debug_log!("Back to main menu"),
             GameState::Paused => crate::debug_log!("Back to pause menu"),
@@ -1919,11 +1919,11 @@ pub fn handle_rename_input(
         return;
     }
 
-    // 閸氩本颙为弬镓畱閺傚洦婀版潏鎾冲弪缁崵绮洪悩鑸碘偓浣稿煂闁插秴镍￠崥宥堢翻锟?
+    // 将输入框内容同步到新名称
     if text_input_state.is_active {
         rename_input.current_name = text_input_state.current_text.clone();
 
-        // 閺囧瓨镆婇弰鍓с仛閺傚洦锟?
+        // 更新显示文本
         for mut text in text_query.iter_mut() {
             text.0 = if text_input_state.current_text.is_empty() {
                 crate::systems::text_constants::SaveLoadText::NAME_PLACEHOLDER.to_string()
@@ -1933,7 +1933,7 @@ pub fn handle_rename_input(
         }
     }
 
-    // 婢跺嫮镇婇柨颜炬磸韫囶偅宓庨柨?
+    // 处理键盘快捷键
     if keyboard_input.just_pressed(KeyCode::Enter) && text_input_state.is_active {
         crate::debug_log!("Enter key pressed - confirming rename");
     } else if keyboard_input.just_pressed(KeyCode::Escape) && text_input_state.is_active {
@@ -1941,7 +1941,7 @@ pub fn handle_rename_input(
     }
 }
 
-/// 婢跺嫮镇婇柌宥呮嚒閸氩秴顕拠婵囶攱娴溿倓锟?
+/// 处理重命名对话框交互
 pub fn handle_rename_dialog_interactions(
     mut interaction_query: RenameDialogInteractionQuery,
     mut next_state: ResMut<NextState<GameState>>,
@@ -1953,7 +1953,7 @@ pub fn handle_rename_dialog_interactions(
     let mut should_confirm = false;
     let mut should_cancel = false;
 
-    // 婢跺嫮镇婇柨颜炬磸韫囶偅宓庨柨?
+    // 处理键盘快捷键
     if keyboard_input.just_pressed(KeyCode::Enter) && text_input_state.is_active {
         should_confirm = true;
         crate::debug_log!("Enter key pressed - confirming rename");
@@ -1962,7 +1962,7 @@ pub fn handle_rename_dialog_interactions(
         crate::debug_log!("Escape key pressed - canceling rename");
     }
 
-    // 婢跺嫮镇婇幐澶愭尦娴溿倓锟?
+    // 处理按钮交互
     for (interaction, mut color, confirm_btn, cancel_btn) in &mut interaction_query {
         match *interaction {
             Interaction::Pressed => {
@@ -1991,7 +1991,7 @@ pub fn handle_rename_dialog_interactions(
     }
 
     if should_confirm {
-        // 阉笛唢攽闁插秴镍￠崥宥嗘惙锟?
+        // 执行重命名操作
         let new_name = if text_input_state.current_text.is_empty() {
             rename_input.original_name.clone()
         } else {
@@ -2025,14 +2025,14 @@ pub fn handle_rename_dialog_interactions(
             }
         }
     } else if should_cancel {
-        // 閸欐牗绉烽柌宥呮嚒閸氩稄绱濇潻鏂挎礀閸旂姾娴囩悰銊︾壐
+        // 取消重命名，返回加载表格
         rename_input.is_editing = false;
         NextState::set_if_neq(&mut next_state, GameState::LoadTable);
         crate::debug_log!("Rename cancelled");
     }
 }
 
-/// 婢跺嫮镇婇弪鍌氢粻阏挎粌宕熼幐澶愭尦娴溿倓锟?
+/// 处理暂停菜单按钮交互
 pub fn handle_pause_menu_interactions(
     mut commands: Commands,
     mut interaction_query: PauseMenuInteractionQuery,
@@ -2057,15 +2057,15 @@ pub fn handle_pause_menu_interactions(
         match *interaction {
             Interaction::Pressed => {
                 if resume_btn.is_some() || esc_btn.is_some() {
-                    // 缂布呯敾濞揿憡锟?
+                    // 继续游戏
                     NextState::set_if_neq(&mut next_state, GameState::Playing);
                     crate::debug_log!("Resume game");
                 } else if save_btn.is_some() {
-                    // 鏉╂稑鍙嗘穱婵嗙摠鐎电锎借?
+                    // 进入保存对话框
                     NextState::set_if_neq(&mut next_state, GameState::SaveDialog);
                     crate::debug_log!("Open save dialog");
                 } else if load_btn.is_some() {
-                    // 鏉╂稑鍙嗛崝钟烘祰鐞涖剑鐗搁敍宀冾唶瑜版洘娼靛┃镒Ц锟?
+                    // 进入加载表格，记录来源状态
                     loaded_game_state.previous_state = Some(GameState::Paused);
                     save_load_ui_state.pending_load_index = None;
                     save_load_ui_state.error_message.clear();
@@ -2083,7 +2083,7 @@ pub fn handle_pause_menu_interactions(
                     );
                     crate::debug_log!("Open settings from pause menu");
                 } else if menu_btn.is_some() || q_btn.is_some() {
-                    // 鏉╂柨娲栨稉鏄忓綅锟?
+                    // 返回主菜单
                     pause_manager.resume_game(); // Clear paused snapshot state
                     save_load_ui_state.pending_load_index = None;
                     save_load_ui_state.is_busy = false;
