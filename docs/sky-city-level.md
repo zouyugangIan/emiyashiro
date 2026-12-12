@@ -1,89 +1,33 @@
-# Windheart Sky City — LDtk Level
+# Windheart Sky City
 
-> 制作基线：2026-07，LDtk 1.5.3 + Bevy 0.19 + `bevy_ecs_ldtk` 0.15。
+客户端使用 Bevy 0.19 和 `bevy_ecs_ldtk` 0.15。关卡工程 `assets/levels/sky_city_of_winds.ldtk` 可用 LDtk 1.5.3 打开。
 
-## 交付内容
+## 路线与操作
 
-- `assets/levels/sky_city_of_winds.ldtk`：可直接由 LDtk 1.5.3 打开的关卡工程。
-- `assets/images/levels/sky_city_panorama.png`：原创可循环天空都市远景。
-- `assets/images/levels/sky_city_tiles.png`：LDtk TerrainTiles 图层使用的原创 8 格图集。
-- `src/plugins/sky_level.rs`：LDtk 注册和关卡生命周期。
-- `src/components/level.rs`：编辑器实体、IntGrid 和运行时状态。
-- `src/systems/sky_level.rs`：碰撞合并、地图敌人、检查点、战斗门、风场、地标和终点。
+地图长 12,288 px，高 1,536 px，每格 32 px。12 段浮岛之间有 11 处缺口。主路最大高差和间距均为 96 px，普通跳跃即可通过。31 组高台和风井组成支路。5 盏检查点灯都设在主路，走上层经过也能激活。
 
-## 地图规格
+- 轻点跳跃可小跳，按住可上到 128 px 的高台。离开边缘后仍有 90 ms 起跳宽限，落地前 150 ms 内的跳跃输入会被保留。
+- 高台可从下方跳上。下加跳跃可穿过有下层支撑的平台。主路和救援底板不可下穿。
+- 坑内救援底板位于较低一侧路面下方 160 px，中间踏板高出底板 96 px。下落靠近青色标记会抓边，短暂停留后自动翻上。向内移动或跳跃可提前上翻，向外移动或按下可松手。
+- 在气流箭头内松开左右键并按住跳跃可持续上升。松手后惯性减速，随后回落。
+- 32 个敌人分布于沿途和三座战斗场。进入战斗场后击败场内敌人即可开门。第三场结束后靠近终点大灯触发胜利。
 
-- 尺寸：`12288 × 1536 px`。
-- 网格：`32 × 32 px`，即 `384 × 48` 格。
-- 结构：12 段连续浮岛主线、31 组高空平台、一条风轮机井纵向支路，以及 11 组坑洞恢复路线。
-- 战斗：32 个手工敌人点位，3 个封闭战斗场，最终强化英灵。
-- 流程：起点、5 个检查点（含起点）、10 组电弧危险区、6 组风升流、终点核心。
-- 地标：28 个 LDtk 背景实体，包括浮岛、塔楼、风车、水渠、瀑布、巨树、神殿和水晶。
+## 维护关卡
 
-## LDtk 图层
-
-### Gameplay
-
-- `PlayerStart`
-- `Checkpoint(id)`
-- `EnemySpawn(kind, arena, healthMultiplier, patrolRange)`
-- `CombatGate(arena)`
-- `Goal`
-- `ClimbAnchor(direction)`：只在设计好的坑洞恢复线上启用；方向指向可上翻的平台。
-
-### Decor
-
-- `Backdrop(kind, scale, depth)`
-
-### TerrainTiles
-
-- `SkyCityTiles`（8 × 1，32 px 网格）
-- 与非零 IntGrid 单元一一对应，由 `bevy_ecs_ldtk`/`bevy_ecs_tilemap` 批量渲染
-
-### Collision
-
-- `1 StoneSolid`
-- `2 CloudSolid`
-- `3 ArcHazard`
-- `4 WindLift`
-
-Stone/Cloud IntGrid 单元在关卡加载后按连续行列合并成矩形碰撞体；致密地形由 TerrainTiles 批量渲染，运行时只为表面草边和稀疏植被增加少量实体。
-
-每个主线缺口保留上层坑口轮廓，同时在下方 160 px 设置云台，并以 96 px 高差的交错踏板接回主路。
-全图共有 33 个显式抓边点，使用青色横条与金色垂标提示；下落靠近标记时自动抓住，`W/Space`
-上翻，`S/↓` 松手。普通墙面没有抓边语义，避免高速战斗中误吸附。
-
-## 再生成
-
-关卡和远景均由确定性脚本生成。调整脚本中的布局数据后运行：
+在 `scripts/generate_sky_city_ldtk.py` 修改布局，运行以下命令重新生成并验证。
 
 ```bash
 python3 scripts/generate_sky_city_ldtk.py
-python3 scripts/generate_sky_city_panorama.py
-python3 scripts/generate_sky_city_tileset.py
-```
-
-纯文本关卡生成物可在 CI/审查中检查是否过期：
-
-```bash
 python3 scripts/generate_sky_city_ldtk.py --check
+cargo test --lib sky_level_tests
 ```
 
-生成完成后可用本机 LDtk 打开：
+`Gameplay` 层放置起点、检查点、抓边点、敌人、战斗门和终点。`Collision` 网格中 1 和 2 表示平台，3 表示荆棘，4 表示气流。运行时使用单关卡零偏移坐标。每排外露的连续顶边生成一个单向碰撞面，拱桥或阳台精灵挂在同一实体下，顶边和脚底接触面共用高度。
 
-```bash
-'/home/zyg/下载/ubuntu-distribution/LDtk 1.5.3 installer.AppImage' \
-  --no-sandbox assets/levels/sky_city_of_winds.ldtk
-```
+`Decor` 和 `TerrainTiles` 保留供编辑器预览，客户端跳过这两层。远景按视口等比铺满并随相机缓慢移动。平台、灯、荆棘、风向箭头与守卫的透明精灵保存在 `assets/images/levels/`，运行时无需生成工具。
 
-运行时不读取生成脚本，只读取已提交的 `.ldtk` 与 PNG 成品。
+## 远景原画
 
-## 设计约束
+`assets/images/levels/windheart.png` 使用内置 imagegen 生成。原始提示词如下。
 
-- 主线无需二段跳、墙跳或攻击位移。
-- 必经平台的典型水平缺口不超过 96 px，高差不超过 96 px。
-- 11 个主线坑洞均具备“救援云台 → 中段踏板 → 抓边上翻”的非致死恢复路线。
-- 高风险跳跃、风升流和高空平台均属于奖励支路，不阻断主线。
-- LDtk 模式停用旧的随机刷怪、程序化地面装饰和全局灰色地面。
-- 坠落和死亡从最近已激活检查点恢复。
-- 第三个战斗场完成后终点核心才可触发胜利状态。
+> Original 2D side-scrolling action game parallax background, extra-wide 2.5:1 panorama. A suspended, deserted cathedral city high above a sea of luminous turquoise fog at blue hour. Wind-bent cypresses, ancient needle spires, open pointed tracery, threadlike hanging chains and tiny scattered amber lamps on floating islets. Many layers of soft blue-green silhouettes receding into blue-white moonlit mist. Hand-inked and hand-painted dark fairytale with elegant sweeping shapes and delicate broken outlines, deep petrol and indigo tones. Distant scenery only. Keep middle to lower third a quiet, airy band of mid-light teal mist for legibility behind dark gameplay. Deeper blue at the bottom. Asymmetric skyline spanning the width; pale diffuse moonlight above. No foreground, floor, walkable ledges, HUD, characters, lettering or borders. Full bleed landscape artwork.

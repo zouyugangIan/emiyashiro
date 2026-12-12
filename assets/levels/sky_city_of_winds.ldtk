@@ -2452,7 +2452,7 @@
               "__identifier": "Checkpoint",
               "__grid": [
                 205,
-                11
+                34
               ],
               "__pivot": [
                 0,
@@ -2461,13 +2461,13 @@
               "__tags": [],
               "__tile": null,
               "__smartColor": "#FFD166",
-              "iid": "0f8e9227-e4d3-5095-9cf8-d1fcf1e6171c",
+              "iid": "6fa7d0ca-91b3-5917-8387-67ed3e7d9b68",
               "width": 32,
               "height": 32,
               "defUid": 201,
               "px": [
                 6560,
-                352
+                1088
               ],
               "fieldInstances": [
                 {
@@ -2487,13 +2487,13 @@
                 }
               ],
               "__worldX": 6560,
-              "__worldY": 352
+              "__worldY": 1088
             },
             {
               "__identifier": "Checkpoint",
               "__grid": [
                 302,
-                32
+                36
               ],
               "__pivot": [
                 0,
@@ -2502,13 +2502,13 @@
               "__tags": [],
               "__tile": null,
               "__smartColor": "#FFD166",
-              "iid": "68fcd1ec-6ad2-5d3d-845c-8b56ad730420",
+              "iid": "29d010be-ff33-5685-8fe6-3adb3679d4b7",
               "width": 32,
               "height": 32,
               "defUid": 201,
               "px": [
                 9664,
-                1024
+                1152
               ],
               "fieldInstances": [
                 {
@@ -2528,13 +2528,13 @@
                 }
               ],
               "__worldX": 9664,
-              "__worldY": 1024
+              "__worldY": 1152
             },
             {
               "__identifier": "Checkpoint",
               "__grid": [
                 360,
-                33
+                37
               ],
               "__pivot": [
                 0,
@@ -2543,13 +2543,13 @@
               "__tags": [],
               "__tile": null,
               "__smartColor": "#FFD166",
-              "iid": "3a23a0e7-dd3c-5bc3-b945-590697536921",
+              "iid": "7d776dd8-4402-54de-b134-efe4f2da0eec",
               "width": 32,
               "height": 32,
               "defUid": 201,
               "px": [
                 11520,
-                1056
+                1184
               ],
               "fieldInstances": [
                 {
@@ -2569,7 +2569,7 @@
                 }
               ],
               "__worldX": 11520,
-              "__worldY": 1056
+              "__worldY": 1184
             },
             {
               "__identifier": "EnemySpawn",

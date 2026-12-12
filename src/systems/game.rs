@@ -147,6 +147,7 @@ pub fn setup_game(mut commands: Commands, mut params: SetupGameParams) {
         Health::default(),
         ShroudState::default(),
         LedgeTraversal::default(),
+        SkyMotion::default(),
     );
 
     if params.character_selection.selected_character == CharacterType::Shirou
@@ -246,10 +247,13 @@ pub fn restore_loaded_game_entities(
         loaded_game_state.previous_state = None;
     }
 }
+
+type StandaloneGround = (With<Ground>, Without<SkyLevelOwned>, Without<SkyCombatGate>);
+
 pub fn cleanup_game(
     mut commands: Commands,
     player_query: Query<Entity, With<Player>>,
-    ground_query: Query<Entity, With<Ground>>,
+    ground_query: Query<Entity, StandaloneGround>,
 ) {
     for entity in player_query.iter() {
         commands.entity(entity).despawn();

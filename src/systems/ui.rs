@@ -19,6 +19,9 @@ pub struct DistanceDisplay;
 #[derive(Component)]
 pub struct HealthDisplay;
 
+#[derive(Component)]
+pub struct ControlsHint;
+
 // Enhanced Pause System UI Components
 #[derive(Component)]
 pub struct PauseMenuRoot;
@@ -252,107 +255,69 @@ pub fn setup_game_hud(
         return;
     }
 
-    // 创建 HUD 根节点
+    let font = |size| TextFont {
+        font: game_assets
+            .as_ref()
+            .map(|a| a.font.clone().into())
+            .unwrap_or_default(),
+        font_size: FontSize::Px(size),
+        ..default()
+    };
+    let panel = BackgroundColor(Color::srgba(0.025, 0.06, 0.11, 0.84));
     commands
         .spawn((
+            GameHUD,
             Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
                 position_type: PositionType::Absolute,
-                top: Val::Px(0.0),
-                left: Val::Px(0.0),
+                padding: UiRect::all(Val::Px(18.)),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::FlexStart,
-                justify_content: JustifyContent::FlexStart,
+                justify_content: JustifyContent::SpaceBetween,
                 ..default()
             },
-            GameHUD,
         ))
-        .with_children(|parent| {
-            // 分数显示
-            if let Some(assets) = &game_assets {
-                parent.spawn((
-                    Text::new(format!(
-                        "{}0",
-                        crate::systems::text_constants::GameHUDText::SCORE_LABEL
-                    )),
-                    TextFont {
-                        font: assets.font.clone().into(),
-                        font_size: FontSize::Px(24.0),
-                        ..default()
-                    },
-                    TextColor(Color::WHITE),
-                    Node {
-                        margin: UiRect::all(Val::Px(10.0)),
-                        ..default()
-                    },
-                    ScoreDisplay,
-                ));
-            } else {
-                parent.spawn((
-                    Text::new(format!(
-                        "{}0",
-                        crate::systems::text_constants::GameHUDText::SCORE_LABEL
-                    )),
-                    TextFont {
-                        font_size: FontSize::Px(24.0),
-                        ..default()
-                    },
-                    TextColor(Color::WHITE),
-                    Node {
-                        margin: UiRect::all(Val::Px(10.0)),
-                        ..default()
-                    },
-                    ScoreDisplay,
-                ));
-            }
-
-            // 距离显示
-            parent.spawn((
-                Text::new(format!(
-                    "{}0{}",
-                    crate::systems::text_constants::GameHUDText::DISTANCE_LABEL,
-                    crate::systems::text_constants::GameHUDText::METERS_UNIT
-                )),
-                TextFont {
-                    font_size: FontSize::Px(20.0),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
+        .with_children(|root| {
+            root.spawn((
                 Node {
-                    margin: UiRect::all(Val::Px(10.0)),
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(22.),
+                    padding: UiRect::axes(Val::Px(18.), Val::Px(10.)),
+                    border: UiRect::left(Val::Px(3.)),
                     ..default()
                 },
-                DistanceDisplay,
+                BorderColor::all(Color::srgb_u8(240, 202, 139)),
+                panel,
+                children![
+                    (
+                        HealthDisplay,
+                        Text::new(""),
+                        font(20.),
+                        TextColor(Color::srgb_u8(155, 240, 225))
+                    ),
+                    (
+                        DistanceDisplay,
+                        Text::new(""),
+                        font(16.),
+                        TextColor(Color::srgb_u8(246, 211, 157))
+                    ),
+                    (
+                        ScoreDisplay,
+                        Text::new(""),
+                        font(16.),
+                        TextColor(Color::srgb_u8(205, 222, 232))
+                    ),
+                ],
             ));
-
-            // 生命值显示
-            parent.spawn((
-                Text::new("HP: 100/100"),
-                TextFont {
-                    font_size: FontSize::Px(20.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.85, 0.95, 0.85)),
-                Node {
-                    margin: UiRect::all(Val::Px(10.0)),
-                    ..default()
-                },
-                HealthDisplay,
-            ));
-
-            parent.spawn((
+            root.spawn((
+                ControlsHint,
                 Text::new(crate::systems::text_constants::PauseMenuText::CONTROLS_HINT),
-                TextFont {
-                    font_size: FontSize::Px(16.0),
-                    ..default()
-                },
-                TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
+                font(15.),
+                TextColor(Color::srgb_u8(209, 232, 239)),
+                panel,
                 Node {
-                    margin: UiRect::all(Val::Px(10.0)),
-                    position_type: PositionType::Absolute,
-                    bottom: Val::Px(10.0),
-                    left: Val::Px(10.0),
+                    padding: UiRect::axes(Val::Px(14.), Val::Px(7.)),
                     ..default()
                 },
             ));
@@ -361,13 +326,26 @@ pub fn setup_game_hud(
 
 /// 更新游戏 HUD
 pub fn update_game_hud(
-    mut score_text_query: ScoreTextQuery,
-    mut distance_text_query: DistanceTextQuery,
-    mut health_text_query: HealthTextQuery,
+    mut hints: Query<&mut Visibility, With<ControlsHint>>,
+    (mut score_text_query, mut distance_text_query, mut health_text_query): (
+        ScoreTextQuery,
+        DistanceTextQuery,
+        HealthTextQuery,
+    ),
     player_health_query: Query<&Health, With<Player>>,
     game_stats: Res<GameStats>,
+    sky: Option<Res<SkyLevelRuntime>>,
+    encounters: Option<Res<SkyEncounterState>>,
 ) {
     use crate::systems::text_constants::GameHUDText;
+
+    for mut visibility in &mut hints {
+        visibility.set_if_neq(if game_stats.play_time < 8.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
 
     // 更新分数显示
     if let Ok(mut score_text) = score_text_query.single_mut() {
@@ -375,14 +353,21 @@ pub fn update_game_hud(
         **score_text = format!("{}{}", GameHUDText::SCORE_LABEL, score);
     }
 
-    // 更新距离显示
-    if let Ok(mut distance_text) = distance_text_query.single_mut() {
-        **distance_text = format!(
-            "{}{}{}",
-            GameHUDText::DISTANCE_LABEL,
-            game_stats.distance_traveled as u32,
-            GameHUDText::METERS_UNIT
-        );
+    if let Ok(mut label) = distance_text_query.single_mut() {
+        if let Some(level) = sky.as_deref().filter(|l| l.active) {
+            if let Some(arena) = encounters.as_deref().and_then(|e| e.active_arena) {
+                **label = format!("Arena {arena}   /   Defeat the sentinels");
+            } else {
+                **label = format!("Windheart   /   Lantern {}", level.checkpoint_id + 1);
+            }
+        } else {
+            **label = format!(
+                "{}{}{}",
+                GameHUDText::DISTANCE_LABEL,
+                game_stats.distance_traveled as u32,
+                GameHUDText::METERS_UNIT
+            );
+        }
     }
 
     // 更新生命值显示

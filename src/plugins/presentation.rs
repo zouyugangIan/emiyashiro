@@ -89,7 +89,6 @@ impl Plugin for PresentationPlugin {
                 systems::visual_effects::trigger_run_effect,
                 systems::visual_effects::trigger_crouch_effect,
                 systems::visual_effects::update_visual_effects,
-                systems::visual_effects::update_blinking_text,
             )
                 .in_set(GameSystemSet::Animation)
                 .run_if(in_state(GameState::Playing)),

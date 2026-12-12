@@ -30,6 +30,7 @@ type PlayerJumpItem<'a> = (
     Option<&'a mut crate::systems::collision::CollisionBox>,
     Option<&'a AttackMomentum>,
     Option<&'a LedgeTraversal>,
+    Option<&'a mut SkyMotion>,
 );
 
 type PlayerLedgeTraversalItem<'a> = (
@@ -224,6 +225,7 @@ pub fn player_jump(
         mut collision_box,
         attack_momentum,
         traversal,
+        mut motion,
     )) = player_query.single_mut()
     {
         if traversal.is_some_and(LedgeTraversal::is_active) {
@@ -231,7 +233,6 @@ pub fn player_jump(
             velocity.y = 0.0;
             return;
         }
-        let traversal_jump_locked = traversal.is_some_and(|state| state.regrab_cooldown_secs > 0.0);
         let was_grounded = player_state.is_grounded;
         let delta_time = time.delta_secs();
         let sky_level_active = sky_level.as_deref().is_some_and(|level| level.active);
@@ -247,11 +248,29 @@ pub fn player_jump(
             || keyboard_input.just_pressed(KeyCode::ArrowUp)
             || keyboard_input.just_pressed(KeyCode::Numpad8)
             || keyboard_input.just_pressed(KeyCode::Space);
-        let wants_jump = direct_jump_pressed
-            || direct_jump_just_pressed
-            || game_input.jump
+        let wants_jump = direct_jump_just_pressed
             || game_input.jump_pressed_this_frame
             || game_input.jump_buffer_seconds > 0.0;
+        let mut can_jump = was_grounded || near_ground;
+        if sky_level_active && let Some(motion) = motion.as_deref_mut() {
+            motion.grace = if was_grounded {
+                0.09
+            } else {
+                (motion.grace - delta_time).max(0.0)
+            };
+            can_jump |= motion.grace > 0.0;
+            // 下 + 跳只穿过有下层落点的支路，不能穿过救援底板。
+            if wants_jump && game_input.crouch && was_grounded && motion.can_drop {
+                transform.translation.y -= 3.0;
+                velocity.y = -100.0;
+                player_state.is_grounded = false;
+                motion.grace = 0.0;
+                can_jump = false;
+                game_input.jump_pressed_this_frame = false;
+                game_input.jump_buffer_seconds = 0.0;
+            }
+            motion.previous_feet = Some(transform.translation.y - GameConfig::PLAYER_SIZE.y * 0.5);
+        }
 
         // 提升容错：若角色处于蹲伏且玩家请求跳跃，先自动起身再进入跳跃判定。
         if wants_jump && player_state.is_grounded && player_state.is_crouching {
@@ -261,11 +280,17 @@ pub fn player_jump(
             }
         }
 
-        let can_jump_now = (player_state.is_grounded || near_ground)
-            && !player_state.is_crouching
-            && !traversal_jump_locked;
-        if wants_jump && can_jump_now {
-            velocity.y = GameConfig::JUMP_VELOCITY;
+        if wants_jump && can_jump && !player_state.is_crouching {
+            // 最高常规台阶为 4 格 (128 px)，满跳需要留出落点余量。
+            velocity.y = if sky_level_active {
+                460.0
+            } else {
+                GameConfig::JUMP_VELOCITY
+            };
+            if let Some(motion) = motion.as_deref_mut() {
+                motion.grace = 0.0;
+                motion.cutting_jump = true;
+            }
             player_state.is_grounded = false;
             game_stats.jump_count += 1;
             game_input.jump_pressed_this_frame = false;
@@ -280,9 +305,14 @@ pub fn player_jump(
             crate::debug_log!("🗡️ 士郎跳跃！(第{}次)", game_stats.jump_count);
         }
 
-        // 可变跳跃高度 - 如果松开跳跃键，减少向上速度
-        if !direct_jump_pressed && !game_input.jump && velocity.y > 0.0 {
-            velocity.y *= 0.5; // 减少50%的向上速度，实现可变跳跃高度
+        // 松开只截短自主起跳一次，避免逐帧削掉上升气流和击退速度。
+        if let Some(mut motion) = motion {
+            if velocity.y <= 0.0 {
+                motion.cutting_jump = false;
+            } else if motion.cutting_jump && !direct_jump_pressed && !game_input.jump {
+                velocity.y = velocity.y.min(260.0);
+                motion.cutting_jump = false;
+            }
         }
 
         // 应用重力（改进的重力系统）
@@ -367,7 +397,7 @@ pub fn player_ledge_traversal(
                 FacingDirection::Right
             };
 
-            if game_input.crouch {
+            if game_input.crouch || game_input.get_horizontal_input() * direction < 0.0 {
                 traversal.phase = LedgeTraversalPhase::Inactive;
                 traversal.regrab_cooldown_secs = 0.24;
                 transform.translation.y -= 8.0;
@@ -376,7 +406,10 @@ pub fn player_ledge_traversal(
             }
 
             if elapsed_secs >= LEDGE_HANG_COMMIT_SECS
-                && (game_input.jump || game_input.jump_pressed_this_frame)
+                && (game_input.jump
+                    || game_input.jump_pressed_this_frame
+                    || elapsed_secs >= 0.20
+                    || game_input.get_horizontal_input() * direction > 0.0)
             {
                 let target = anchor
                     + Vec2::new(
@@ -445,7 +478,11 @@ pub fn player_ledge_traversal(
         LedgeTraversalPhase::Inactive => {}
     }
 
-    if traversal.regrab_cooldown_secs > 0.0 || player_state.is_grounded || velocity.y > 80.0 {
+    if traversal.regrab_cooldown_secs > 0.0
+        || game_input.crouch
+        || player_state.is_grounded
+        || velocity.y >= 0.0
+    {
         return;
     }
 
@@ -458,8 +495,12 @@ pub fn player_ledge_traversal(
                 IVec2::splat(SKY_LEVEL_GRID),
             );
             let delta = position - player_position;
+            // Only catch from the open side, below the landing plane.
             (delta.x.abs() <= LEDGE_GRAB_HORIZONTAL_RANGE
-                && delta.y.abs() <= LEDGE_GRAB_VERTICAL_RANGE)
+                && delta.x * anchor.direction >= -14.0
+                && game_input.get_horizontal_input() * anchor.direction >= 0.0
+                && delta.y > -32.0
+                && delta.y <= LEDGE_GRAB_VERTICAL_RANGE)
                 .then_some((delta.length_squared(), position, anchor.direction))
         })
         .min_by(|left, right| left.0.total_cmp(&right.0));
@@ -602,11 +643,8 @@ fn handle_player_death(
 /// 统一处理所有物理相关的计算，确保物理模拟的一致性。
 pub fn physics_update_system(
     mut player_query: Query<(&mut Transform, &mut Velocity), With<Player>>,
-    time: Res<Time<Fixed>>,
 ) {
     if let Ok((mut transform, mut velocity)) = player_query.single_mut() {
-        let _delta_time = time.delta_secs();
-
         // 应用空气阻力（轻微的水平减速）
         if velocity.x.abs() > 0.1 {
             let air_resistance = 0.98; // 98% 保留速度，2% 空气阻力
@@ -638,13 +676,6 @@ pub fn physics_update_system(
             transform.translation = GameConfig::PLAYER_START_POS;
         }
     }
-}
-
-/// 游戏时间更新系统
-///
-/// 更新游戏统计中的游戏时间。
-pub fn update_game_time(mut game_stats: ResMut<GameStats>, time: Res<Time>) {
-    game_stats.play_time += time.delta_secs();
 }
 
 /// 玩家趴下系统

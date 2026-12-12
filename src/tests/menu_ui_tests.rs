@@ -37,59 +37,6 @@ fn create_mock_game_assets() -> GameAssets {
 mod property_tests {
     use super::*;
 
-    /// Feature: menu-ui-refactor, Property 2: Cover images use UI Node components
-    /// Validates: Requirements 1.2, 3.4
-    ///
-    /// Tests that all CoverImage entities have Node and ImageNode components
-    /// and do not have Sprite components.
-    #[test]
-    fn test_cover_images_use_ui_node_components() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for CoverImage1 entities
-        let mut cover1_query = app
-            .world_mut()
-            .query_filtered::<Entity, With<CoverImage1>>();
-        let cover1_entities: Vec<Entity> = cover1_query.iter(app.world()).collect();
-
-        // Query for CoverImage2 entities
-        let mut cover2_query = app
-            .world_mut()
-            .query_filtered::<Entity, With<CoverImage2>>();
-        let cover2_entities: Vec<Entity> = cover2_query.iter(app.world()).collect();
-
-        let all_cover_entities: Vec<Entity> =
-            cover1_entities.into_iter().chain(cover2_entities).collect();
-
-        // For each cover image entity, verify it has Node but not Sprite
-        for entity in all_cover_entities {
-            let has_node = app.world().entity(entity).contains::<Node>();
-            let has_sprite = app.world().entity(entity).contains::<Sprite>();
-
-            assert!(
-                has_node,
-                "CoverImage entity {:?} should have Node component",
-                entity
-            );
-            assert!(
-                !has_sprite,
-                "CoverImage entity {:?} should NOT have Sprite component",
-                entity
-            );
-        }
-    }
-
     #[test]
     fn test_menu_settings_button_opens_settings_overlay() {
         let mut app = App::new();
@@ -227,450 +174,134 @@ mod property_tests {
         );
     }
 
-    /// Feature: menu-ui-refactor, Property 2: Cover images use UI Node components (with assets)
-    /// Validates: Requirements 1.2, 3.4
-    ///
-    /// Tests that cover images with loaded assets use UI Node components.
     #[test]
-    fn test_cover_images_with_assets_use_ui_nodes() {
+    fn both_covers_fit_the_artwork_column_without_cropping() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for CoverImage1 entities
-        let mut cover1_query = app
-            .world_mut()
-            .query_filtered::<Entity, With<CoverImage1>>();
-        let cover1_entities: Vec<Entity> = cover1_query.iter(app.world()).collect();
-
-        // Query for CoverImage2 entities
-        let mut cover2_query = app
-            .world_mut()
-            .query_filtered::<Entity, With<CoverImage2>>();
-        let cover2_entities: Vec<Entity> = cover2_query.iter(app.world()).collect();
-
-        assert!(
-            !cover1_entities.is_empty(),
-            "Should have CoverImage1 entities"
-        );
-        assert!(
-            !cover2_entities.is_empty(),
-            "Should have CoverImage2 entities"
-        );
-
-        let all_cover_entities: Vec<Entity> =
-            cover1_entities.into_iter().chain(cover2_entities).collect();
-
-        // For each cover image entity, verify it has Node and ImageNode, but not Sprite
-        for entity in all_cover_entities {
-            let has_node = app.world().entity(entity).contains::<Node>();
-            let has_image_node = app.world().entity(entity).contains::<ImageNode>();
-            let has_sprite = app.world().entity(entity).contains::<Sprite>();
-
-            assert!(
-                has_node,
-                "CoverImage entity {:?} should have Node component",
-                entity
-            );
-            assert!(
-                has_image_node,
-                "CoverImage entity {:?} should have ImageNode component",
-                entity
-            );
-            assert!(
-                !has_sprite,
-                "CoverImage entity {:?} should NOT have Sprite component",
-                entity
-            );
-        }
-    }
-
-    /// Feature: menu-ui-refactor, Property 3: Cover images fill entire window
-    /// Validates: Requirements 1.3
-    ///
-    /// Tests that CoverImage nodes have width and height set to Val::Percent(100.0)
-    /// and position_type set to PositionType::Absolute.
-    #[test]
-    fn test_cover_images_fill_entire_window() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for CoverImage1 entities with Node component
-        let mut cover1_query = app
-            .world_mut()
-            .query_filtered::<(Entity, &Node), With<CoverImage1>>();
-        let cover1_entities: Vec<(Entity, Node)> = cover1_query
-            .iter(app.world())
-            .map(|(e, n)| (e, n.clone()))
-            .collect();
-
-        // Query for CoverImage2 entities with Node component
-        let mut cover2_query = app
-            .world_mut()
-            .query_filtered::<(Entity, &Node), With<CoverImage2>>();
-        let cover2_entities: Vec<(Entity, Node)> = cover2_query
-            .iter(app.world())
-            .map(|(e, n)| (e, n.clone()))
-            .collect();
-
-        let all_cover_entities: Vec<(Entity, Node)> =
-            cover1_entities.into_iter().chain(cover2_entities).collect();
-
-        assert!(
-            !all_cover_entities.is_empty(),
-            "Should have cover image entities"
-        );
-
-        // For each cover image entity, verify Node properties
-        for (entity, node) in all_cover_entities {
-            assert_eq!(
-                node.width,
-                Val::Percent(100.0),
-                "CoverImage entity {:?} should have width Val::Percent(100.0), got {:?}",
-                entity,
-                node.width
-            );
-            assert_eq!(
-                node.height,
-                Val::Percent(100.0),
-                "CoverImage entity {:?} should have height Val::Percent(100.0), got {:?}",
-                entity,
-                node.height
-            );
-            assert_eq!(
-                node.position_type,
-                PositionType::Absolute,
-                "CoverImage entity {:?} should have position_type PositionType::Absolute, got {:?}",
-                entity,
-                node.position_type
-            );
-        }
-    }
-
-    #[test]
-    fn test_cover_images_stretch_the_center_crop_to_the_full_node() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-        app.insert_resource(create_mock_game_assets());
         app.add_systems(Startup, setup_menu);
         app.update();
-
-        let mut cover_query = app
-            .world_mut()
-            .query_filtered::<&ImageNode, Or<(With<CoverImage1>, With<CoverImage2>)>>();
-        for image in cover_query.iter(app.world()) {
-            assert_eq!(
-                image.image_mode,
-                bevy::ui::widget::NodeImageMode::Stretch,
-                "the cropped source must stretch exactly to the responsive cover node"
-            );
+        let world = app.world_mut();
+        let mut covers = world.query_filtered::<(&Node, &ImageNode, &ZIndex), Or<(With<CoverImage1>,With<CoverImage2>)>>();
+        let mut layers = Vec::new();
+        for (node, image, z) in covers.iter(world) {
+            assert_eq!(node.position_type, PositionType::Absolute);
+            assert_eq!(node.width, Val::Percent(100.0));
+            assert_eq!(node.height, Val::Percent(100.0));
+            assert!(matches!(node.padding.left, Val::Percent(w) if w > 0.0 && w < 50.0));
+            assert_eq!(image.image_mode, bevy::ui::widget::NodeImageMode::Auto);
+            assert_eq!(image.rect, None);
+            layers.push((z.0, image.color.alpha()));
         }
-    }
-
-    #[test]
-    fn test_cover_crop_preserves_aspect_ratio_for_wide_and_tall_windows() {
-        let source = Vec2::new(1000.0, 800.0);
-        let wide = cover_source_rect(source, Vec2::new(1600.0, 900.0)).expect("wide crop");
-        assert_eq!(wide.width(), 1000.0);
-        assert!((wide.height() - 562.5).abs() < 0.01);
-        assert!((wide.center().y - 400.0).abs() < 0.01);
-
-        let tall = cover_source_rect(source, Vec2::new(900.0, 1600.0)).expect("tall crop");
-        assert!((tall.width() - 450.0).abs() < 0.01);
-        assert_eq!(tall.height(), 800.0);
-        assert!((tall.center().x - 500.0).abs() < 0.01);
-    }
-
-    /// Feature: menu-ui-refactor, Property 6: Z-axis layering maintained
-    /// Validates: Requirements 2.4
-    ///
-    /// Tests that CoverImage2 entity has a higher ZIndex value than CoverImage1 entity.
-    #[test]
-    fn test_z_axis_layering_correct() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for CoverImage1 entities with ZIndex component
-        let mut cover1_query = app
-            .world_mut()
-            .query_filtered::<&ZIndex, With<CoverImage1>>();
-        let cover1_zindices: Vec<ZIndex> = cover1_query.iter(app.world()).copied().collect();
-
-        // Query for CoverImage2 entities with ZIndex component
-        let mut cover2_query = app
-            .world_mut()
-            .query_filtered::<&ZIndex, With<CoverImage2>>();
-        let cover2_zindices: Vec<ZIndex> = cover2_query.iter(app.world()).copied().collect();
-
-        assert!(
-            !cover1_zindices.is_empty(),
-            "Should have CoverImage1 entities with ZIndex"
-        );
-        assert!(
-            !cover2_zindices.is_empty(),
-            "Should have CoverImage2 entities with ZIndex"
-        );
-
-        // Verify that CoverImage2 has higher ZIndex than CoverImage1
-        for cover1_z in &cover1_zindices {
-            for cover2_z in &cover2_zindices {
-                assert!(
-                    cover2_z.0 > cover1_z.0,
-                    "CoverImage2 ZIndex ({}) should be higher than CoverImage1 ZIndex ({})",
-                    cover2_z.0,
-                    cover1_z.0
-                );
-            }
-        }
-    }
-
-    /// Feature: menu-ui-refactor, Property 8: Menu entities use Node components
-    /// Validates: Requirements 3.1
-    ///
-    /// Tests that all MenuUI entities have Node components, confirming use of Bevy's UI system.
-    #[test]
-    fn test_menu_entities_use_node_components() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for all MenuUI entities
-        let mut menu_query = app.world_mut().query_filtered::<Entity, With<MenuUI>>();
-        let menu_entities: Vec<Entity> = menu_query.iter(app.world()).collect();
-
-        assert!(!menu_entities.is_empty(), "Should have MenuUI entities");
-
-        // For each MenuUI entity, verify it has a Node component
-        for entity in menu_entities {
-            let has_node = app.world().entity(entity).contains::<Node>();
-            assert!(
-                has_node,
-                "MenuUI entity {:?} should have Node component (using Bevy's UI system)",
-                entity
-            );
-        }
-    }
-
-    /// Feature: menu-ui-refactor, Property 4: Animation system queries BackgroundColor not Sprite
-    /// Validates: Requirements 2.1
-    ///
-    /// Tests that the animation system queries BackgroundColor components and not Sprite components.
-    #[test]
-    fn test_animation_system_queries_background_color() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for CoverImage1 entities
-        let mut cover1_query = app
-            .world_mut()
-            .query_filtered::<Entity, With<CoverImage1>>();
-        let cover1_entities: Vec<Entity> = cover1_query.iter(app.world()).collect();
-
-        // Query for CoverImage2 entities
-        let mut cover2_query = app
-            .world_mut()
-            .query_filtered::<Entity, With<CoverImage2>>();
-        let cover2_entities: Vec<Entity> = cover2_query.iter(app.world()).collect();
-
-        let all_cover_entities: Vec<Entity> =
-            cover1_entities.into_iter().chain(cover2_entities).collect();
-
-        assert!(
-            !all_cover_entities.is_empty(),
-            "Should have cover image entities"
-        );
-
-        // For each cover image entity, verify it has BackgroundColor but not Sprite
-        for entity in all_cover_entities {
-            let has_background_color = app.world().entity(entity).contains::<BackgroundColor>();
-            let has_sprite = app.world().entity(entity).contains::<Sprite>();
-
-            assert!(
-                has_background_color,
-                "CoverImage entity {:?} should have BackgroundColor component for animation",
-                entity
-            );
-            assert!(
-                !has_sprite,
-                "CoverImage entity {:?} should NOT have Sprite component (animation uses BackgroundColor)",
-                entity
-            );
-        }
+        layers.sort_by_key(|v| v.0);
+        assert_eq!(layers, [(0, 1.0), (1, 0.0)]);
     }
 }
 
 #[cfg(test)]
-mod smoothstep_property_tests {
-    use proptest::prelude::*;
+mod cover_tests {
+    use super::*;
+    use std::time::Duration;
 
-    /// Helper function to compute smoothstep easing
-    fn smoothstep(alpha: f32) -> f32 {
-        alpha * alpha * (3.0 - 2.0 * alpha)
+    fn menu() -> App {
+        let mut app = App::new();
+        let mut assets = create_mock_game_assets();
+        assets.cover_textures.clear();
+        app.init_resource::<Time>()
+            .init_resource::<Assets<Image>>()
+            .insert_resource(assets)
+            .add_systems(Startup, setup_menu)
+            .add_systems(Update, cover_fade_animation);
+        app
     }
 
-    // Feature: menu-ui-refactor, Property 5: Smoothstep easing function applied correctly
-    // Validates: Requirements 2.3
-    //
-    // Tests that for any cycle progress value between 0.0 and 1.0,
-    // the calculated alpha value follows the smoothstep formula: alpha * alpha * (3.0 - 2.0 * alpha)
-    proptest! {
-        #[test]
-        fn test_smoothstep_easing_function(final_alpha in 0.0f32..=1.0f32) {
-            // Apply smoothstep formula
-            let eased_alpha = smoothstep(final_alpha);
+    fn add_cover(app: &mut App, width: u32, height: u32) -> Handle<Image> {
+        let mut image = Image::default();
+        image.texture_descriptor.size.width = width;
+        image.texture_descriptor.size.height = height;
+        let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        app.world_mut()
+            .resource_mut::<GameAssets>()
+            .cover_textures
+            .push(handle.clone());
+        handle
+    }
 
-            // Verify the formula is applied correctly
-            let expected = final_alpha * final_alpha * (3.0 - 2.0 * final_alpha);
+    fn tick(app: &mut App, millis: u64) -> (ImageNode, ImageNode) {
+        let world = app.world_mut();
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(millis));
+        app.update();
+        let world = app.world_mut();
+        let base = world
+            .query_filtered::<&ImageNode, With<CoverImage1>>()
+            .single(world)
+            .unwrap()
+            .clone();
+        let top = world
+            .query_filtered::<&ImageNode, With<CoverImage2>>()
+            .single(world)
+            .unwrap()
+            .clone();
+        assert!(base.rect.is_none() && top.rect.is_none());
+        (base, top)
+    }
 
-            // Use a small epsilon for floating point comparison
-            let epsilon = 1e-6;
-            prop_assert!((eased_alpha - expected).abs() < epsilon,
-                "Smoothstep formula not applied correctly: got {}, expected {}",
-                eased_alpha, expected);
+    #[test]
+    fn fades_in_order_and_wraps_without_flashing_the_following_image() {
+        use bevy::image::{CompressedImageFormats, ImageType};
+        use std::path::Path;
 
-            // Verify smoothstep properties
-            // 1. Output should be in [0, 1] for input in [0, 1]
-            prop_assert!((0.0..=1.0).contains(&eased_alpha),
-                "Smoothstep output {} should be in [0, 1]", eased_alpha);
-
-            // 2. Smoothstep(0) = 0
-            if final_alpha == 0.0 {
-                prop_assert!((eased_alpha - 0.0).abs() < epsilon,
-                    "Smoothstep(0) should be 0, got {}", eased_alpha);
-            }
-
-            // 3. Smoothstep(1) = 1
-            if final_alpha == 1.0 {
-                prop_assert!((eased_alpha - 1.0).abs() < epsilon,
-                    "Smoothstep(1) should be 1, got {}", eased_alpha);
-            }
+        let mut app = menu();
+        let covers: Vec<_> = crate::asset_paths::UI_COVER_IMAGES
+            .iter()
+            .map(|path| {
+                let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("assets")
+                    .join(path);
+                let image = Image::from_buffer(
+                    &std::fs::read(&file).unwrap(),
+                    ImageType::Extension(file.extension().unwrap().to_str().unwrap()),
+                    CompressedImageFormats::NONE,
+                    true,
+                    default(),
+                    default(),
+                )
+                .unwrap_or_else(|err| panic!("{path}: {err}"));
+                app.world_mut().resource_mut::<Assets<Image>>().add(image)
+            })
+            .collect();
+        assert!(covers.len() >= 2);
+        app.world_mut().resource_mut::<GameAssets>().cover_textures = covers.clone();
+        for (current, next) in covers.iter().zip(covers.iter().cycle().skip(1)) {
+            let (base, top) = tick(&mut app, 4000);
+            assert_eq!(&base.image, current);
+            assert_eq!(top.color.alpha(), 0.0);
+            let (base, top) = tick(&mut app, 500);
+            assert_eq!(&base.image, current);
+            assert_eq!(&top.image, next);
+            assert_eq!(top.color.alpha(), 0.5);
+            assert!(base.color.alpha() > 0.0 && base.color.alpha() < 1.0);
+            let (base, top) = tick(&mut app, 500);
+            assert_eq!(&base.image, next);
+            assert_eq!(top.color.alpha(), 0.0);
         }
     }
 
-    // Feature: menu-ui-refactor, Property 7: Complementary fade pattern preserved
-    // Validates: Requirements 2.5
-    //
-    // Tests that at any point in the animation cycle, the two cover images maintain
-    // a complementary alpha relationship.
-    proptest! {
-        #[test]
-        fn test_complementary_fade_pattern(cycle_progress in 0.0f32..=1.0f32) {
-            // Simulate the animation logic from cover_fade_animation
-            let base_alpha = (cycle_progress * 2.0 * std::f32::consts::PI).sin();
-
-            // Calculate alpha for first image (fade_direction > 0.0)
-            let final_alpha_1 = (base_alpha + 1.0) * 0.5;
-            let eased_alpha_1 = smoothstep(final_alpha_1);
-            let clamped_alpha_1 = eased_alpha_1.clamp(0.1, 0.9);
-
-            // Calculate alpha for second image (fade_direction < 0.0)
-            let final_alpha_2 = ((-base_alpha) + 1.0) * 0.5;
-            let eased_alpha_2 = smoothstep(final_alpha_2);
-            let clamped_alpha_2 = eased_alpha_2.clamp(0.1, 0.9);
-
-            // Verify complementary relationship
-            // Before clamping, the alphas should be complementary (sum to 1.0)
-            let epsilon = 1e-5;
-            let sum_before_clamp = final_alpha_1 + final_alpha_2;
-            prop_assert!((sum_before_clamp - 1.0).abs() < epsilon,
-                "Before clamping, alpha values should sum to 1.0, got {} + {} = {}",
-                final_alpha_1, final_alpha_2, sum_before_clamp);
-
-            // After smoothstep, they should still maintain a relationship
-            // (though not necessarily sum to 1.0 due to the non-linear transformation)
-            // But they should move in opposite directions
-            let mid_point = 0.5;
-            if final_alpha_1 > mid_point {
-                prop_assert!(final_alpha_2 < mid_point,
-                    "When image1 alpha ({}) is above mid-point, image2 alpha ({}) should be below",
-                    final_alpha_1, final_alpha_2);
-            } else if final_alpha_1 < mid_point {
-                prop_assert!(final_alpha_2 > mid_point,
-                    "When image1 alpha ({}) is below mid-point, image2 alpha ({}) should be above",
-                    final_alpha_1, final_alpha_2);
-            }
-
-            // Verify both alphas are within valid range after clamping
-            prop_assert!((0.1..=0.9).contains(&clamped_alpha_1),
-                "Image1 clamped alpha {} should be in [0.1, 0.9]", clamped_alpha_1);
-            prop_assert!((0.1..=0.9).contains(&clamped_alpha_2),
-                "Image2 clamped alpha {} should be in [0.1, 0.9]", clamped_alpha_2);
-        }
+    #[test]
+    fn empty_or_single_cover_waits_and_missing_images_are_skipped() {
+        let mut app = menu();
+        tick(&mut app, 6000);
+        let a = add_cover(&mut app, 8, 8);
+        let (base, top) = tick(&mut app, 6000);
+        assert_eq!(base.image, a);
+        assert_eq!(top.color.alpha(), 0.0);
+        let missing = add_cover(&mut app, 8, 8);
+        app.world_mut()
+            .resource_mut::<Assets<Image>>()
+            .remove(missing.id());
+        let b = add_cover(&mut app, 8, 8);
+        assert_eq!(tick(&mut app, 4500).1.image, b);
+        assert_eq!(tick(&mut app, 500).0.image, b);
     }
 }
 
@@ -976,101 +607,6 @@ mod button_interaction_tests {
 }
 
 #[cfg(test)]
-mod responsive_layout_tests {
-    use super::*;
-
-    /// Feature: menu-ui-refactor, Property 1: UI elements scale proportionally with window size
-    /// Validates: Requirements 1.1
-    ///
-    /// Tests that UI elements using percentage-based sizing maintain their proportional
-    /// relationships regardless of window size.
-    #[test]
-    fn test_ui_elements_use_percentage_based_sizing() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add the setup_menu system
-        app.add_systems(Startup, setup_menu);
-
-        // Run the app for one frame to execute startup systems
-        app.update();
-
-        // Query for cover image nodes - these should use percentage-based sizing
-        let mut cover_query = app
-            .world_mut()
-            .query_filtered::<&Node, Or<(With<CoverImage1>, With<CoverImage2>)>>();
-        let cover_nodes: Vec<Node> = cover_query.iter(app.world()).cloned().collect();
-
-        assert!(!cover_nodes.is_empty(), "Should have cover image nodes");
-
-        // Verify all cover nodes use Val::Percent for width and height
-        for node in &cover_nodes {
-            match node.width {
-                Val::Percent(pct) => {
-                    assert_eq!(pct, 100.0, "Cover node width should be 100%, got {}%", pct);
-                }
-                _ => panic!(
-                    "Cover node width should use Val::Percent, got {:?}",
-                    node.width
-                ),
-            }
-
-            match node.height {
-                Val::Percent(pct) => {
-                    assert_eq!(pct, 100.0, "Cover node height should be 100%, got {}%", pct);
-                }
-                _ => panic!(
-                    "Cover node height should use Val::Percent, got {:?}",
-                    node.height
-                ),
-            }
-        }
-
-        // Query for the main UI root node - should also use percentage-based sizing
-        let mut ui_root_query = app.world_mut().query_filtered::<&Node, (
-            With<MenuUI>,
-            Without<CoverImage1>,
-            Without<CoverImage2>,
-        )>();
-        let ui_root_nodes: Vec<Node> = ui_root_query.iter(app.world()).cloned().collect();
-
-        // Find nodes that are likely the main UI container (100% width/height)
-        let full_size_nodes: Vec<&Node> = ui_root_nodes
-            .iter()
-            .filter(|n| {
-                matches!(n.width, Val::Percent(100.0)) && matches!(n.height, Val::Percent(100.0))
-            })
-            .collect();
-
-        assert!(
-            !full_size_nodes.is_empty(),
-            "Should have at least one UI root node with 100% width and height for responsive layout"
-        );
-
-        // Verify these nodes use percentage-based sizing
-        for node in full_size_nodes {
-            assert!(
-                matches!(node.width, Val::Percent(_)),
-                "UI root node should use percentage-based width"
-            );
-            assert!(
-                matches!(node.height, Val::Percent(_)),
-                "UI root node should use percentage-based height"
-            );
-        }
-    }
-}
-
-#[cfg(test)]
 mod cleanup_tests {
     use super::*;
 
@@ -1230,65 +766,6 @@ mod integration_tests {
             menu_entities_after.is_empty(),
             "All menu entities should be cleaned up"
         );
-    }
-
-    /// Integration test: Animation system with UI system
-    /// Validates: Requirements 4.3
-    ///
-    /// Tests that the animation system works correctly with UI nodes.
-    #[test]
-    fn test_animation_system_integration() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
-
-        // Add required resources
-        app.init_resource::<CharacterSelection>();
-        app.init_state::<GameState>();
-        app.init_resource::<Time>();
-
-        // Create mock GameAssets
-        let game_assets = create_mock_game_assets();
-
-        app.insert_resource(game_assets);
-
-        // Add systems
-        app.add_systems(Startup, setup_menu);
-        app.add_systems(Update, cover_fade_animation);
-
-        // Initialize menu
-        app.update();
-
-        // Get initial alpha values
-        let mut cover_query = app.world_mut().query_filtered::<(&BackgroundColor, &CoverFadeState), Or<(With<CoverImage1>, With<CoverImage2>)>>();
-        let initial_alphas: Vec<(f32, f32)> = cover_query
-            .iter(app.world())
-            .map(|(bg, fade)| (bg.0.alpha(), fade.alpha))
-            .collect();
-
-        assert_eq!(initial_alphas.len(), 2, "Should have two cover images");
-
-        // Run animation for a few frames
-        for _ in 0..5 {
-            app.update();
-        }
-
-        // Verify animation is working (alphas should have changed or stayed within valid range)
-        let mut cover_query_after = app
-            .world_mut()
-            .query_filtered::<&BackgroundColor, Or<(With<CoverImage1>, With<CoverImage2>)>>();
-        let final_alphas: Vec<f32> = cover_query_after
-            .iter(app.world())
-            .map(|bg| bg.0.alpha())
-            .collect();
-
-        // Verify all alphas are within valid range
-        for alpha in final_alphas {
-            assert!(
-                (0.0..=1.0).contains(&alpha),
-                "Alpha should be in valid range [0, 1], got {}",
-                alpha
-            );
-        }
     }
 
     /// Integration test: Fallback when assets not loaded

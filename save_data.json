@@ -1,0 +1,48 @@
+{
+  "version": "2.0",
+  "metadata": {
+    "name": "autosave",
+    "score": 128009,
+    "distance": 12060.937,
+    "play_time": 323.38342,
+    "save_timestamp": "2026-12-12T16:36:09.449941Z",
+    "file_path": "save_data.json",
+    "selected_character": "Shirou"
+  },
+  "game_state": {
+    "player_position": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "player_velocity": {
+      "x": 0.0,
+      "y": 0.0
+    },
+    "player_grounded": true,
+    "player_crouching": false,
+    "player_animation_state": "idle",
+    "camera_position": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "camera_target": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "score": 128009,
+    "distance_traveled": 12060.937,
+    "jump_count": 148,
+    "play_time": 323.38342,
+    "selected_character": "Shirou",
+    "player_count": "Single",
+    "music_position": 0.0,
+    "music_playing": false,
+    "audio_volume": 0.5,
+    "entities_snapshot": [],
+    "save_timestamp": "2026-12-12T16:36:09.449941Z"
+  },
+  "checksum": "f716f5372e4f50eff95e9238525a002d6da9af2935bfb71a48be0b84301b14c1"
+}

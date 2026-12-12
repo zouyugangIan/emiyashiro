@@ -19,10 +19,7 @@ pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
-        crate::systems::interfaces::SystemConfig::configure_all_systems(app);
-        crate::systems::system_sets::configure_save_system_scheduling(app);
-        crate::systems::system_sets::configure_performance_scheduling(app);
-
+        systems::interfaces::configure_system_sets(app);
         app.init_state::<GameState>()
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .add_message::<StartSaveGame>()

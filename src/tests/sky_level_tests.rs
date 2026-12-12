@@ -505,3 +505,287 @@ fn authored_enemy_keeps_floating_island_anchor_and_fights_bidirectionally() {
         "authored enemies may engage from either side"
     );
 }
+
+#[test]
+fn active_gate_stays_closed_at_contact() {
+    // Gate center x=336, half-width 12, player half-width 20.
+    let mut app = gate_test_app(368., Some(1));
+    app.update();
+    assert_eq!(
+        app.world().resource::<SkyEncounterState>().active_arena,
+        Some(1)
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<Ground>>()
+            .iter(app.world())
+            .count(),
+        2
+    );
+}
+
+mod traversal {
+    use super::*;
+    use crate::{
+        components::{SkyMergedCollider, SkyMotion, SkyWindCell},
+        resources::{GameConfig, GameStats},
+        systems::{collision::collision_detection_system, input::GameInput, player::*},
+    };
+
+    fn level() -> (App, Vec<sky_level::SkySurface>) {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<GameStats>()
+            .init_resource::<GameInput>()
+            .init_resource::<Time<Fixed>>()
+            .insert_resource(SkyLevelRuntime {
+                level_ready: true,
+                ..default()
+            })
+            .add_systems(
+                Update,
+                (
+                    player_movement,
+                    player_jump,
+                    sky_level::apply_wind_lifts,
+                    player_ledge_traversal,
+                    player_crouch,
+                    physics_update_system,
+                    collision_detection_system,
+                )
+                    .chain(),
+            );
+        app.world_mut()
+            .resource_mut::<Time<Fixed>>()
+            .advance_by(Duration::from_secs_f32(1. / 60.));
+        let map = sky_project();
+        let layers = map["levels"][0]["layerInstances"].as_array().unwrap();
+        let layer = |name: &str| layers.iter().find(|l| l["__identifier"] == name).unwrap();
+        let mut cells = HashSet::new();
+        for (i, value) in layer("Collision")["intGridCsv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let coords = GridCoords::new(i as i32 % 384, 47 - i as i32 / 384);
+            match value.as_i64().unwrap() {
+                1 | 2 => {
+                    cells.insert(coords);
+                }
+                4 => {
+                    app.world_mut().spawn((SkyWindCell, coords));
+                }
+                _ => {}
+            }
+        }
+        let mut surfaces = sky_level::sky_surfaces(&cells);
+        surfaces.sort_by(|a, b| a.left.total_cmp(&b.left));
+        for s in &surfaces {
+            app.world_mut().spawn((
+                Ground,
+                SkyMergedCollider {
+                    can_drop: s.can_drop,
+                },
+                Transform::from_xyz(s.left + s.width * 0.5, s.top - 4., 0.),
+                CollisionBox::new(Vec2::new(s.width, 8.)),
+            ));
+        }
+        for entity in layer("Gameplay")["entityInstances"].as_array().unwrap() {
+            let grid = &entity["__grid"];
+            let coords = GridCoords::new(
+                grid[0].as_i64().unwrap() as i32,
+                47 - grid[1].as_i64().unwrap() as i32,
+            );
+            if entity["__identifier"] == "ClimbAnchor" {
+                app.world_mut().spawn((
+                    SkyClimbAnchor {
+                        direction: field_value(entity, "direction").as_i64().unwrap() as f32,
+                    },
+                    coords,
+                ));
+            } else if entity["__identifier"] == "Checkpoint" {
+                let x = coords.x as f32 * 32. + 16.;
+                assert!(surfaces.iter().any(|s| !s.can_drop
+                    && s.left < x
+                    && x < s.left + s.width
+                    && s.top == coords.y as f32 * 32.));
+            }
+        }
+        (app, surfaces)
+    }
+
+    fn place(app: &mut App, x: f32, floor: f32) -> Entity {
+        *app.world_mut().resource_mut::<GameInput>() = default();
+        let id = app
+            .world_mut()
+            .spawn((
+                Player,
+                Transform::from_xyz(x, floor + 30., 1.),
+                Velocity { x: 0., y: 0. },
+                PlayerState::new(true, false),
+                SkyMotion::default(),
+                CollisionBox::new(GameConfig::PLAYER_SIZE),
+                FacingDirection::Right,
+                AttackAnimationState::default(),
+                LedgeTraversal::default(),
+            ))
+            .id();
+        app.update();
+        id
+    }
+
+    fn feet(app: &App, id: Entity) -> Vec2 {
+        app.world()
+            .get::<Transform>(id)
+            .unwrap()
+            .translation
+            .truncate()
+            - Vec2::Y * 30.
+    }
+
+    #[test]
+    fn all_eleven_gaps_are_jumpable_in_both_directions() {
+        let (mut app, surfaces) = level();
+        let road: Vec<_> = surfaces.iter().filter(|s| s.width > 600.).collect();
+        assert_eq!(road.len(), 12);
+        for pair in road.windows(2) {
+            for (from, to, right) in [(pair[0], pair[1], true), (pair[1], pair[0], false)] {
+                let x = if right {
+                    from.left + from.width - 30.
+                } else {
+                    from.left + 30.
+                };
+                let id = place(&mut app, x, from.top);
+                *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                    move_right: right,
+                    move_left: !right,
+                    jump: true,
+                    jump_pressed_this_frame: true,
+                    ..default()
+                };
+                for i in 0..110 {
+                    if i == 35 {
+                        app.world_mut().resource_mut::<GameInput>().jump = false;
+                    }
+                    if i == 58 {
+                        *app.world_mut().resource_mut::<GameInput>() = default();
+                    }
+                    app.update();
+                }
+                let pos = feet(&app, id);
+                assert!(
+                    app.world().get::<PlayerState>(id).unwrap().is_grounded
+                        && pos.x > to.left
+                        && pos.x < to.left + to.width
+                        && pos.y >= to.top,
+                    "from {from:?} to {to:?}, stopped at {pos:?}"
+                );
+                app.world_mut().despawn(id);
+            }
+        }
+    }
+
+    #[test]
+    fn jump_through_balcony_then_drop_back_to_road() {
+        let (mut app, _) = level();
+        let id = place(&mut app, 320., 288.);
+        *app.world_mut().resource_mut::<GameInput>() = GameInput {
+            jump: true,
+            jump_pressed_this_frame: true,
+            ..default()
+        };
+        for _ in 0..90 {
+            app.update();
+        }
+        assert_eq!(feet(&app, id).y, 384.);
+        *app.world_mut().resource_mut::<GameInput>() = GameInput {
+            crouch: true,
+            jump: true,
+            jump_pressed_this_frame: true,
+            ..default()
+        };
+        for _ in 0..60 {
+            app.update();
+        }
+        assert_eq!(feet(&app, id).y, 288.);
+        assert!(!app.world().get::<SkyMotion>(id).unwrap().can_drop);
+    }
+
+    #[test]
+    fn all_rescue_floors_allow_a_return_to_the_lower_bank() {
+        let (mut app, surfaces) = level();
+        let road: Vec<_> = surfaces.iter().filter(|s| s.width > 600.).collect();
+        for banks in road.windows(2) {
+            let center = banks[1].left - 48.;
+            let left = banks[0].top <= banks[1].top;
+            let lower = banks[0].top.min(banks[1].top);
+            let id = place(&mut app, center, lower - 160.);
+            assert!(app.world().get::<PlayerState>(id).unwrap().is_grounded);
+            // Take a vertical jump to the intermediate shelf, then jump to the bank.
+            for step in 0..2 {
+                *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                    move_left: step == 1 && left,
+                    move_right: step == 1 && !left,
+                    jump: true,
+                    jump_pressed_this_frame: true,
+                    ..default()
+                };
+                for tick in 0..100 {
+                    if tick == 37 {
+                        *app.world_mut().resource_mut::<GameInput>() = default();
+                    }
+                    app.update();
+                }
+                assert!(
+                    app.world().get::<PlayerState>(id).unwrap().is_grounded,
+                    "gap {center}, step {step}"
+                );
+                assert!(
+                    feet(&app, id).y >= lower - if step == 0 { 64. } else { 0. },
+                    "gap {center}, step {step}"
+                );
+            }
+            app.world_mut().despawn(id);
+        }
+    }
+
+    #[test]
+    fn late_jump_works_once_after_walking_off_a_ledge() {
+        let (mut app, _) = level();
+        let id = place(&mut app, 1214., 288.);
+        app.world_mut().resource_mut::<GameInput>().move_right = true;
+        for _ in 0..12 {
+            app.update();
+        }
+        assert!(!app.world().get::<PlayerState>(id).unwrap().is_grounded);
+        for _ in 0..2 {
+            app.world_mut()
+                .resource_mut::<GameInput>()
+                .jump_pressed_this_frame = true;
+            app.update();
+        }
+        assert!(app.world().get::<Velocity>(id).unwrap().y > 0.);
+        assert_eq!(app.world().resource::<GameStats>().jump_count, 1);
+    }
+
+    #[test]
+    fn release_jump_in_wind_returns_to_ground() {
+        let (mut app, _) = level();
+        let id = place(&mut app, 164.5 * 32., 352.);
+        *app.world_mut().resource_mut::<GameInput>() = GameInput {
+            jump: true,
+            jump_pressed_this_frame: true,
+            ..default()
+        };
+        for _ in 0..54 {
+            app.update();
+        }
+        assert!(feet(&app, id).y > 580.);
+        *app.world_mut().resource_mut::<GameInput>() = default();
+        for _ in 0..110 {
+            app.update();
+        }
+        assert_eq!(feet(&app, id).y, 352.);
+    }
+}

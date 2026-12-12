@@ -54,17 +54,17 @@ mod tests {
     }
 
     #[test]
-    fn test_cover_fade_state_default() {
-        let fade_state = CoverFadeState::default();
-        assert_eq!(fade_state.alpha, 1.0);
-        assert_eq!(fade_state.fade_direction, -1.0);
+    fn cover_holds_before_fading_in() {
+        let mut fade = CoverFadeState::default();
+        assert_eq!(fade.advance(4.0), 0.0);
+        assert_eq!(fade.advance(0.25), 0.15625);
+        assert_eq!(fade.advance(0.25), 0.5);
+        assert_eq!(fade.advance(0.5), 1.0);
     }
 
     #[test]
-    fn test_cover_fade_state_new() {
-        let fade_state = CoverFadeState::new(0.5, 1.0);
-        assert_eq!(fade_state.alpha, 0.5);
-        assert_eq!(fade_state.fade_direction, 1.0);
+    fn cover_fade_clamps_late_frames() {
+        assert_eq!(CoverFadeState::default().advance(6.0), 1.0);
     }
 
     #[test]

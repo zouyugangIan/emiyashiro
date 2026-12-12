@@ -457,7 +457,7 @@ def build_project() -> dict:
         add_gameplay(
             "Checkpoint",
             x,
-            surface_y(collision, x),
+            next(top for left, right, top, _ in MAIN_ISLANDS if left <= x <= right),
             [field_instance("id", checkpoint_id_uid, "Int", checkpoint_id)],
             "#FFD166",
         )

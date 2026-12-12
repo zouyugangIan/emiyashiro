@@ -264,18 +264,6 @@ fn remove_effect_scale(transform: &mut Transform, applied_scale: Vec3) {
     }
 }
 
-/// 清理过期的视觉效果
-pub fn cleanup_visual_effects(
-    mut commands: Commands,
-    effect_query: Query<(Entity, &VisualEffect)>,
-) {
-    for (entity, effect) in effect_query.iter() {
-        if effect.is_finished() {
-            commands.entity(entity).remove::<VisualEffect>();
-        }
-    }
-}
-
 /// 简单的UI反馈效果
 pub fn button_hover_effect(mut button_query: ButtonHoverTransformQuery) {
     for (interaction, mut transform) in button_query.iter_mut() {
@@ -290,38 +278,6 @@ pub fn button_hover_effect(mut button_query: ButtonHoverTransformQuery) {
                 transform.scale = Vec3::splat(1.0); // 恢复正常
             }
         }
-    }
-}
-
-/// 文本闪烁效果
-#[derive(Component)]
-pub struct BlinkingText {
-    pub blink_speed: f32,
-    pub min_alpha: f32,
-    pub max_alpha: f32,
-}
-
-impl Default for BlinkingText {
-    fn default() -> Self {
-        Self {
-            blink_speed: 2.0,
-            min_alpha: 0.3,
-            max_alpha: 1.0,
-        }
-    }
-}
-
-/// 更新闪烁文本
-pub fn update_blinking_text(
-    mut text_query: Query<(&mut TextColor, &BlinkingText)>,
-    time: Res<Time>,
-) {
-    for (mut text_color, blink) in text_query.iter_mut() {
-        let alpha = blink.min_alpha
-            + (blink.max_alpha - blink.min_alpha)
-                * (0.5 + 0.5 * (time.elapsed_secs() * blink.blink_speed).sin());
-
-        text_color.0.set_alpha(alpha);
     }
 }
 

@@ -48,33 +48,29 @@ pub struct SkyEncounterState {
 pub struct SkyWallCell;
 
 #[derive(Component, Debug, Default, Clone, Copy)]
-pub struct SkyStoneCell;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct SkyCloudCell;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
 pub struct SkyHazardCell;
 
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct SkyWindCell;
 
-#[derive(Component, Debug, Default)]
-pub struct SkyCellDecorated;
+/// One-way surface shared by the artwork and the landing test.
+#[derive(Component, Debug)]
+pub struct SkyMergedCollider {
+    pub can_drop: bool,
+}
 
+/// Fixed-step state, local to a single player and reset on respawn.
 #[derive(Component, Debug, Default)]
-pub struct SkyMergedCollider;
-
-#[derive(Default, Bundle, LdtkIntCell)]
-pub struct SkyStoneCellBundle {
-    pub wall: SkyWallCell,
-    pub stone: SkyStoneCell,
+pub struct SkyMotion {
+    pub previous_feet: Option<f32>,
+    pub grace: f32,
+    pub can_drop: bool,
+    pub cutting_jump: bool,
 }
 
 #[derive(Default, Bundle, LdtkIntCell)]
-pub struct SkyCloudCellBundle {
+pub struct SkyWallCellBundle {
     pub wall: SkyWallCell,
-    pub cloud: SkyCloudCell,
 }
 
 #[derive(Default, Bundle, LdtkIntCell)]
@@ -251,68 +247,6 @@ pub struct SkyGoalBundle {
     #[grid_coords]
     pub grid_coords: GridCoords,
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SkyBackdropKind {
-    #[default]
-    Cloud,
-    Island,
-    Tower,
-    Windmill,
-    Aqueduct,
-    Tree,
-    Waterfall,
-    Temple,
-    Crystal,
-}
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct SkyBackdrop {
-    pub kind: SkyBackdropKind,
-    pub scale: f32,
-    pub depth: i32,
-}
-
-impl SkyBackdrop {
-    fn from_entity(entity: &EntityInstance) -> Self {
-        let kind = match entity
-            .get_enum_field("kind")
-            .map(String::as_str)
-            .unwrap_or("Cloud")
-        {
-            "Island" => SkyBackdropKind::Island,
-            "Tower" => SkyBackdropKind::Tower,
-            "Windmill" => SkyBackdropKind::Windmill,
-            "Aqueduct" => SkyBackdropKind::Aqueduct,
-            "Tree" => SkyBackdropKind::Tree,
-            "Waterfall" => SkyBackdropKind::Waterfall,
-            "Temple" => SkyBackdropKind::Temple,
-            "Crystal" => SkyBackdropKind::Crystal,
-            _ => SkyBackdropKind::Cloud,
-        };
-
-        Self {
-            kind,
-            scale: entity
-                .get_float_field("scale")
-                .copied()
-                .unwrap_or(1.0)
-                .max(0.1),
-            depth: entity.get_int_field("depth").copied().unwrap_or_default(),
-        }
-    }
-}
-
-#[derive(Default, Bundle, LdtkEntity)]
-pub struct SkyBackdropBundle {
-    #[with(SkyBackdrop::from_entity)]
-    pub backdrop: SkyBackdrop,
-    #[grid_coords]
-    pub grid_coords: GridCoords,
-}
-
-#[derive(Component, Debug, Default)]
-pub struct SkyEntityDecorated;
 
 #[derive(Component, Debug, Default)]
 pub struct SkyLevelWorld;

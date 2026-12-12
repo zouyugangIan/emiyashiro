@@ -23,6 +23,7 @@ type RevivePlayerItem<'a> = (
     Option<&'a mut FacingDirection>,
     Option<&'a mut DamageInvulnerability>,
     Option<&'a mut LedgeTraversal>,
+    Option<&'a mut crate::components::SkyMotion>,
 );
 
 #[derive(Component)]
@@ -135,6 +136,7 @@ pub fn revive_player(
         mut facing,
         mut invulnerability,
         mut traversal,
+        motion,
     )) = player_query.iter_mut().next()
     {
         let is_sky_level = sky_level.as_deref().is_some_and(|level| level.active);
@@ -165,6 +167,9 @@ pub fn revive_player(
             traversal.reset();
         }
 
+        if let Some(mut motion) = motion {
+            *motion = default();
+        }
         game_stats.distance_traveled = 0.0;
         game_stats.jump_count = 0;
         game_stats.play_time = 0.0;

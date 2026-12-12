@@ -4,11 +4,16 @@
 
 use crate::{
     components::*, resources::*, states::*, systems::settings_ui::MenuSettingsButton,
-    systems::ui::LoadButton,
+    systems::text_constants::MainMenuText, systems::ui::LoadButton,
 };
 use bevy::prelude::*;
 use bevy::ui::widget::NodeImageMode;
-use bevy::window::PrimaryWindow;
+
+const MENU_WIDTH: f32 = 34.0;
+const GOLD: Color = Color::srgb_u8(230, 192, 129);
+const EDGE: Color = Color::srgb_u8(80, 110, 127);
+const SURFACE: Color = Color::srgb_u8(19, 35, 51);
+const ACTIVE: Color = Color::srgb_u8(37, 66, 81);
 
 type StartButtonInteractionQuery<'w, 's> = Query<
     'w,
@@ -31,420 +36,152 @@ type MenuSettingsButtonInteractionQuery<'w, 's> = Query<
     (Changed<Interaction>, With<MenuSettingsButton>),
 >;
 
-type CoverFadeQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut BackgroundColor,
-        &'static mut ImageNode,
-        &'static mut CoverFadeState,
-    ),
-    Or<(With<CoverImage1>, With<CoverImage2>)>,
->;
-
-type CoverLayoutQuery<'w, 's> =
-    Query<'w, 's, &'static mut ImageNode, Or<(With<CoverImage1>, With<CoverImage2>)>>;
-
-fn fullscreen_cover_image(image: Handle<Image>) -> ImageNode {
-    ImageNode {
-        image,
-        image_mode: NodeImageMode::Auto,
+fn fullscreen_node() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        top: Val::Px(0.0),
+        left: Val::Px(0.0),
         ..default()
     }
 }
 
-/// Returns the centered source rectangle that fills `viewport_size` without
-/// distorting the image. Excess pixels are cropped like CSS `object-fit: cover`.
-pub fn cover_source_rect(source_size: Vec2, viewport_size: Vec2) -> Option<Rect> {
-    if source_size.min_element() <= 0.0 || viewport_size.min_element() <= 0.0 {
-        return None;
+fn cover_layer(z: i32, alpha: f32) -> impl Bundle {
+    (
+        MenuUI,
+        Node {
+            // Auto 在内容区内等比缩放。为左侧菜单留出空间，不裁切原图。
+            padding: UiRect::left(Val::Percent(MENU_WIDTH)),
+            ..fullscreen_node()
+        },
+        ZIndex(z),
+        ImageNode {
+            image_mode: NodeImageMode::Auto,
+            color: Color::WHITE.with_alpha(alpha),
+            ..default()
+        },
+    )
+}
+
+fn menu_button_node(width: f32, height: f32) -> Node {
+    Node {
+        width: Val::Px(width),
+        height: Val::Px(height),
+        border: UiRect::all(Val::Px(1.0)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        margin: UiRect::all(Val::Px(5.0)),
+        ..default()
     }
-
-    let source_aspect = source_size.x / source_size.y;
-    let viewport_aspect = viewport_size.x / viewport_size.y;
-    let crop_size = if source_aspect > viewport_aspect {
-        Vec2::new(source_size.y * viewport_aspect, source_size.y)
-    } else {
-        Vec2::new(source_size.x, source_size.x / viewport_aspect)
-    };
-    let crop_min = (source_size - crop_size) * Vec2::new(0.5, 0.0);
-    Some(Rect::from_corners(crop_min, crop_min + crop_size))
 }
 
-/// Keeps both fading menu covers flush with the current window on resize.
-pub fn update_menu_cover_layout(
-    primary_window: Query<&Window, With<PrimaryWindow>>,
-    images: Res<Assets<Image>>,
-    mut cover_query: CoverLayoutQuery,
-) {
-    let Ok(window) = primary_window.single() else {
-        return;
-    };
-    let viewport_size = Vec2::new(window.width(), window.height());
-
-    // for mut image_node in &mut cover_query {
-    //     image_node.image_mode = NodeImageMode::Stretch;
-    //     if let Some(image) = images.get(&image_node.image) {
-    //         image_node.rect = cover_source_rect(image.size_f32(), viewport_size);
-    //     }
-    // }
-}
-
-/// 设置主菜单界面
-///
-/// 创建主菜单的UI元素，包括标题、按钮、背景图片等。
-/// 支持角色选择和封面图片渐变动画。
-///
-/// # 参数
-/// * `commands` - 用于生成实体的命令缓冲区
-/// * `game_assets` - 游戏资源句柄（可选）
-/// * `camera_query` - 摄像机查询
+/// 创建主菜单，封面与前景共用全窗口布局。
 pub fn setup_menu(
     mut commands: Commands,
     game_assets: Option<Res<GameAssets>>,
     camera_query: Query<Entity, With<Camera2d>>,
 ) {
-    // 只有在没有摄像机时才创建
     if camera_query.is_empty() {
         commands.spawn(Camera2d);
     }
 
-    // 创建封面背景 - 即使资源未加载也创建占位符
-    // 第一张封面图片 - 使用UI节点实现响应式布局
-    let cover1_image = game_assets
-        .as_ref()
-        .map(|assets| assets.get_current_cover())
-        .unwrap_or_default();
-
     commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Auto,
-            height: Val::Auto,
-            max_width: Val::Auto,
-            max_height: Val::Auto,
-            margin: UiRect::all(Val::Auto),
-            ..default()
-        },
-        fullscreen_cover_image(cover1_image),
-        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 1.0)),
-        ZIndex(0),
         MenuUI,
-        CoverImage1,
-        CoverFadeState::default(),
+        fullscreen_node(),
+        ZIndex(-1),
+        BackgroundGradient::from(LinearGradient::to_right(vec![
+            Color::srgb_u8(9, 15, 28).into(),
+            Color::srgb_u8(27, 42, 59).into(),
+            Color::srgb_u8(11, 16, 29).into(),
+        ])),
     ));
+    commands.spawn((cover_layer(0, 1.0), CoverImage1));
+    commands.spawn((cover_layer(1, 0.0), CoverImage2, CoverFadeState::default()));
 
-    // 第二张封面图片 - 使用UI节点实现响应式布局，从透明开始
-    let cover2_image = if let Some(ref assets) = game_assets {
-        let next_cover_index = (assets.current_cover_index + 1) % assets.cover_textures.len();
-        assets.cover_textures[next_cover_index].clone()
-    } else {
-        Handle::default()
+    let label = |text: &'static str, size, color| {
+        let mut font = TextFont {
+            font_size: FontSize::Px(size),
+            ..default()
+        };
+        if let Some(assets) = &game_assets {
+            font.font = assets.font.clone().into();
+        }
+        (Text::new(text), font, TextColor(color))
     };
 
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            top: Val::Px(0.0),
-            left: Val::Px(0.0),
-            ..default()
-        },
-        fullscreen_cover_image(cover2_image),
-        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.0)), // 从透明开始
-        ZIndex(1),
-        MenuUI,
-        CoverImage2,
-        CoverFadeState {
-            alpha: 0.0,           // 从0.0开始
-            fade_direction: -1.0, // 负方向表示第二张图片
-        },
-    ));
-
-    // 创建UI根节点 - 确保在封面图片之上
     commands
         .spawn((
             Node {
-                width: Val::Auto,
-                height: Val::Auto,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 flex_direction: FlexDirection::Column,
-                position_type: PositionType::Absolute,
-                ..default()
+                padding: UiRect::right(Val::Percent(100.0 - MENU_WIDTH)),
+                ..fullscreen_node()
             },
-            ZIndex(2), // 确保在封面图片之上
+            ZIndex(2),
             MenuUI,
         ))
         .with_children(|parent| {
-            // 游戏标题 - 使用英文文本常量
-            if let Some(assets) = &game_assets {
-                parent.spawn((
-                    Text::new(crate::systems::text_constants::MainMenuText::TITLE),
-                    TextFont {
-                        font: assets.font.clone().into(),
-                        font_size: FontSize::Px(48.0),
-                        ..default()
-                    },
-                    TextColor(Color::WHITE),
-                    Node {
-                        margin: UiRect::all(Val::Px(20.0)),
-                        ..default()
-                    },
-                ));
-            } else {
-                parent.spawn((
-                    Text::new(crate::systems::text_constants::MainMenuText::TITLE),
-                    TextFont {
-                        font_size: FontSize::Px(48.0),
-                        ..default()
-                    },
-                    TextColor(Color::WHITE),
-                    Node {
-                        margin: UiRect::all(Val::Px(20.0)),
-                        ..default()
-                    },
-                ));
-            }
-
-            // 按钮容器
-            parent
-                .spawn((Node {
-                    flex_direction: FlexDirection::Column,
-                    margin: UiRect::all(Val::Px(20.0)),
+            parent.spawn((
+                label(MainMenuText::TITLE, 30.0, Color::srgb_u8(242, 236, 218)),
+                TextLayout::justify(Justify::Center),
+            ));
+            parent.spawn((
+                label(MainMenuText::SUBTITLE, 16.0, GOLD),
+                Node {
+                    margin: UiRect::vertical(Val::Px(10.0)),
                     ..default()
-                },))
-                .with_children(|parent| {
-                    // 开始按钮
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(60.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BorderColor::all(Color::WHITE),
-                            BackgroundColor(Color::srgba(0.2, 0.2, 0.2, 0.8)),
-                            StartButton,
-                        ))
-                        .with_children(|parent| {
-                            if let Some(assets) = &game_assets {
-                                parent.spawn((
-                                    Text::new(
-                                        crate::systems::text_constants::MainMenuText::START_GAME,
-                                    ),
-                                    TextFont {
-                                        font: assets.font.clone().into(),
-                                        font_size: FontSize::Px(24.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            } else {
-                                parent.spawn((
-                                    Text::new(
-                                        crate::systems::text_constants::MainMenuText::START_GAME,
-                                    ),
-                                    TextFont {
-                                        font_size: FontSize::Px(24.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            }
-                        });
+                },
+            ));
 
-                    // 加载存档按钮
-                    parent
-                        .spawn((
+            parent
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    margin: UiRect::vertical(Val::Px(14.0)),
+                    ..default()
+                })
+                .with_children(|buttons| {
+                    let action = |name, primary| {
+                        (
                             Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BorderColor::all(Color::WHITE),
-                            BackgroundColor(Color::srgba(0.1, 0.2, 0.1, 0.8)),
-                            LoadButton,
-                        ))
-                        .with_children(|parent| {
-                            if let Some(assets) = &game_assets {
-                                parent.spawn((
-                                    Text::new(
-                                        crate::systems::text_constants::MainMenuText::LOAD_GAME,
-                                    ),
-                                    TextFont {
-                                        font: assets.font.clone().into(),
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            } else {
-                                parent.spawn((
-                                    Text::new(
-                                        crate::systems::text_constants::MainMenuText::LOAD_GAME,
-                                    ),
-                                    TextFont {
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            }
-                        });
-
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BorderColor::all(Color::srgba(0.75, 0.62, 0.38, 0.9)),
-                            BackgroundColor(Color::srgba(0.14, 0.12, 0.10, 0.85)),
-                            MenuSettingsButton,
-                        ))
-                        .with_children(|parent| {
-                            if let Some(assets) = &game_assets {
-                                parent.spawn((
-                                    Text::new(
-                                        crate::systems::text_constants::MainMenuText::SETTINGS,
-                                    ),
-                                    TextFont {
-                                        font: assets.font.clone().into(),
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::srgba(0.92, 0.88, 0.82, 1.0)),
-                                ));
-                            } else {
-                                parent.spawn((
-                                    Text::new(
-                                        crate::systems::text_constants::MainMenuText::SETTINGS,
-                                    ),
-                                    TextFont {
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::srgba(0.92, 0.88, 0.82, 1.0)),
-                                ));
-                            }
-                        });
+                            menu_button_node(250., if primary { 52. } else { 44. }),
+                            BorderColor::all(if primary { GOLD } else { EDGE }),
+                            BackgroundColor(if primary { ACTIVE } else { SURFACE }),
+                            children![label(
+                                name,
+                                if primary { 21. } else { 18. },
+                                if primary { GOLD } else { Color::WHITE }
+                            )],
+                        )
+                    };
+                    buttons.spawn((StartButton, action(MainMenuText::START_GAME, true)));
+                    buttons.spawn((LoadButton, action(MainMenuText::LOAD_GAME, false)));
+                    buttons.spawn((MenuSettingsButton, action(MainMenuText::SETTINGS, false)));
                 });
 
-            // 角色选择按钮
             parent
-                .spawn((Node {
+                .spawn(Node {
                     flex_direction: FlexDirection::Row,
-                    margin: UiRect::all(Val::Px(20.0)),
+                    margin: UiRect::vertical(Val::Px(14.0)),
                     ..default()
-                },))
-                .with_children(|parent| {
-                    // 角色1按钮
-                    parent
-                        .spawn((
+                })
+                .with_children(|buttons| {
+                    for (character, name) in [
+                        (CharacterType::Shirou, "Shirou 1P"),
+                        (CharacterType::Sakura, "Sakura 2P"),
+                    ] {
+                        buttons.spawn((
                             Button,
-                            Node {
-                                width: Val::Px(120.0),
-                                height: Val::Px(40.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BorderColor::all(Color::WHITE),
-                            BackgroundColor(Color::srgba(0.3, 0.1, 0.1, 0.8)),
-                            CharacterSelectButton {
-                                character_type: CharacterType::Shirou,
-                            },
-                        ))
-                        .with_children(|parent| {
-                            if let Some(assets) = &game_assets {
-                                parent.spawn((
-                                    Text::new("Shirou 1P"),
-                                    TextFont {
-                                        font: assets.font.clone().into(),
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            } else {
-                                parent.spawn((
-                                    Text::new("Shirou 1P"),
-                                    TextFont {
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            }
-                        });
-
-                    // 角色2按钮
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(120.0),
-                                height: Val::Px(40.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BorderColor::all(Color::WHITE),
-                            BackgroundColor(Color::srgba(0.1, 0.1, 0.3, 0.8)),
-                            CharacterSelectButton {
-                                character_type: CharacterType::Sakura,
-                            },
-                        ))
-                        .with_children(|parent| {
-                            if let Some(assets) = &game_assets {
-                                parent.spawn((
-                                    Text::new("Sakura 2P"),
-                                    TextFont {
-                                        font: assets.font.clone().into(),
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            } else {
-                                parent.spawn((
-                                    Text::new("Sakura 2P"),
-                                    TextFont {
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
-                            }
-                        });
+                            CharacterSelectButton::new(character),
+                            menu_button_node(120.0, 40.0),
+                            BorderColor::all(EDGE),
+                            BackgroundColor(SURFACE),
+                            children![label(name, 18.0, Color::WHITE)],
+                        ));
+                    }
                 });
         });
-
-    crate::debug_log!("=== Fate/stay night Heaven's Feel ===");
-    crate::debug_log!("Shirou Runner game started successfully!");
-    crate::debug_log!("Click Start Game button to begin");
 }
 
 /// 处理开始按钮点击
@@ -488,7 +225,7 @@ pub fn handle_start_button(
                 *color = BackgroundColor(Color::srgba(0.3, 0.3, 0.3, 0.8));
             }
             Interaction::None => {
-                *color = BackgroundColor(Color::srgba(0.2, 0.2, 0.2, 0.8));
+                *color = BackgroundColor(ACTIVE);
             }
         }
     }
@@ -514,10 +251,10 @@ pub fn handle_menu_settings_button(
                 *color = BackgroundColor(Color::srgba(0.22, 0.18, 0.14, 0.95));
             }
             Interaction::Hovered => {
-                *color = BackgroundColor(Color::srgba(0.20, 0.17, 0.14, 0.92));
+                *color = BackgroundColor(ACTIVE);
             }
             Interaction::None => {
-                *color = BackgroundColor(Color::srgba(0.14, 0.12, 0.10, 0.85));
+                *color = BackgroundColor(SURFACE);
             }
         }
     }
@@ -551,10 +288,10 @@ pub fn handle_load_button(
                 NextState::set_if_neq(&mut next_state, GameState::LoadTable);
             }
             Interaction::Hovered => {
-                *color = BackgroundColor(Color::srgba(0.2, 0.3, 0.2, 0.8));
+                *color = BackgroundColor(ACTIVE);
             }
             Interaction::None => {
-                *color = BackgroundColor(Color::srgba(0.1, 0.2, 0.1, 0.8));
+                *color = BackgroundColor(SURFACE);
             }
         }
     }
@@ -562,130 +299,99 @@ pub fn handle_load_button(
 
 /// 处理角色选择按钮
 pub fn handle_character_select(
-    mut interaction_query: Query<
-        (&Interaction, &mut BackgroundColor, &CharacterSelectButton),
-        Changed<Interaction>,
-    >,
-    mut character_selection: ResMut<CharacterSelection>,
+    changed: Query<(&Interaction, &CharacterSelectButton), Changed<Interaction>>,
+    mut buttons: Query<(
+        &Interaction,
+        &CharacterSelectButton,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+    mut selection: ResMut<CharacterSelection>,
 ) {
-    for (interaction, mut color, button) in &mut interaction_query {
-        match *interaction {
-            Interaction::Pressed => {
-                character_selection.selected_character = button.character_type.clone();
-                crate::debug_log!("选择角色: {:?}", button.character_type);
-
-                // 更新按钮颜色表示选中状态
-                match button.character_type {
-                    CharacterType::Shirou => {
-                        *color = BackgroundColor(Color::srgba(0.5, 0.2, 0.2, 0.8));
-                    }
-                    CharacterType::Sakura => {
-                        *color = BackgroundColor(Color::srgba(0.2, 0.2, 0.5, 0.8));
-                    }
-                }
-            }
-            Interaction::Hovered => match button.character_type {
-                CharacterType::Shirou => {
-                    *color = BackgroundColor(Color::srgba(0.4, 0.15, 0.15, 0.8));
-                }
-                CharacterType::Sakura => {
-                    *color = BackgroundColor(Color::srgba(0.15, 0.15, 0.4, 0.8));
-                }
-            },
-            Interaction::None => match button.character_type {
-                CharacterType::Shirou => {
-                    *color = BackgroundColor(Color::srgba(0.3, 0.1, 0.1, 0.8));
-                }
-                CharacterType::Sakura => {
-                    *color = BackgroundColor(Color::srgba(0.1, 0.1, 0.3, 0.8));
-                }
-            },
+    for (interaction, button) in &changed {
+        if *interaction == Interaction::Pressed
+            && selection.selected_character != button.character_type
+        {
+            selection.selected_character = button.character_type.clone();
         }
+    }
+    if changed.is_empty() && !selection.is_changed() {
+        return;
+    }
+    for (interaction, button, mut color, mut border) in &mut buttons {
+        let selected = selection.selected_character == button.character_type;
+        color.set_if_neq(BackgroundColor(
+            if selected || *interaction == Interaction::Hovered {
+                ACTIVE
+            } else {
+                SURFACE
+            },
+        ));
+        border.set_if_neq(BorderColor::all(if selected { GOLD } else { EDGE }));
     }
 }
 
-/// 封面渐变动画系统 - 优雅的淡入淡出效果
-///
-/// 实现原理：
-/// - 两张图片层叠显示，通过调整透明度实现淡入淡出
-/// - 当第一张图片完全淡出（alpha=0.1）时，切换其内容为下下张图片
-/// - 当第二张图片完全淡出时，切换其内容为下下张图片
-/// - 这样始终保持两张不同的图片在淡入淡出
+fn show_cover(mut node: Mut<ImageNode>, handle: &Handle<Image>, alpha: f32) {
+    if node.image != *handle {
+        node.image = handle.clone();
+    }
+    if node.color.alpha() != alpha {
+        node.color.set_alpha(alpha);
+    }
+}
+
+/// 两张图的可见范围可能不同，淡入时也要淡出底层，避免切换时边缘突然消失。
 pub fn cover_fade_animation(
-    mut game_assets: Option<ResMut<GameAssets>>,
-    mut cover_query: CoverFadeQuery,
+    game_assets: Option<ResMut<GameAssets>>,
+    images: Res<Assets<Image>>,
+    server: Option<Res<AssetServer>>,
+    base: Single<&mut ImageNode, (With<CoverImage1>, Without<CoverImage2>)>,
+    overlay: Single<(&mut ImageNode, &mut CoverFadeState), With<CoverImage2>>,
     time: Res<Time>,
-    mut initialized: Local<bool>,
 ) {
-    // 如果资源未加载，跳过
-    let Some(ref mut assets) = game_assets else {
+    let Some(mut assets) = game_assets else {
+        return;
+    };
+    let (mut top, mut fade) = overlay.into_inner();
+    let Some(current) =
+        assets.loaded_cover_from(assets.current_cover_index, &images, server.as_deref())
+    else {
         return;
     };
 
-    // 首次初始化时立即加载图片
-    if !*initialized {
-        for (mut background_color, mut image_node, fade_state) in cover_query.iter_mut() {
-            if fade_state.fade_direction > 0.0 {
-                // 第一张图片：当前封面，初始完全不透明
-                image_node.image = assets.get_current_cover();
-                background_color.0.set_alpha(0.9);
-            } else {
-                // 第二张图片：下一张封面，初始完全透明
-                let next_index = (assets.current_cover_index + 1) % assets.cover_textures.len();
-                image_node.image = assets.cover_textures[next_index].clone();
-                background_color.0.set_alpha(0.1);
-            }
+    if current != assets.current_cover_index {
+        assets.current_cover_index = current;
+        *fade = CoverFadeState::default();
+    }
+
+    // 淡入开始后锁定目标，避免其他图片加载完成时突然跳图。
+    let start = fade.next_index.unwrap_or(current + 1);
+    let next = assets
+        .loaded_cover_from(start, &images, server.as_deref())
+        .filter(|&i| i != current);
+    if fade.next_index.is_some() && fade.next_index != next {
+        *fade = CoverFadeState::default();
+    }
+
+    let mut alpha = 0.0;
+    if let Some(next) = next {
+        alpha = fade.advance(time.delta_secs());
+        if alpha >= 1.0 {
+            assets.current_cover_index = next;
+            *fade = CoverFadeState::default();
+            alpha = 0.0;
+        } else if alpha > 0.0 {
+            fade.next_index = Some(next);
         }
-        *initialized = true;
-        crate::debug_log!(
-            "🖼️ 初始化封面图片: 当前={}, 下一张={} (共{}张)",
-            assets.current_cover_index,
-            (assets.current_cover_index + 1) % assets.cover_textures.len(),
-            assets.cover_textures.len()
-        );
+        show_cover(top, &assets.cover_textures[next], alpha);
+    } else if top.color.alpha() != 0.0 {
+        top.color.set_alpha(0.0);
     }
-
-    let elapsed_time = time.elapsed_secs();
-    let cycle_duration = 5.0;
-    let fade_duration = 1.0;
-
-    let time_in_cycle = elapsed_time % cycle_duration;
-    let current_cycle = (elapsed_time / cycle_duration).floor() as i32;
-    let last_cycle = ((elapsed_time - time.delta_secs()) / cycle_duration).floor() as i32;
-
-    if current_cycle > last_cycle {
-        assets.next_cover();
-        crate::debug_log!(
-            "🖼️ 切换封面: {} (共{}张)",
-            assets.current_cover_index,
-            assets.cover_textures.len()
-        );
-    }
-
-    let next_idx = (assets.current_cover_index + 1) % assets.cover_textures.len();
-
-    for (mut background_color, mut image_node, mut fade_state) in cover_query.iter_mut() {
-        let is_cover1 = fade_state.fade_direction > 0.0;
-
-        if is_cover1 {
-            image_node.image = assets.get_current_cover();
-        } else {
-            image_node.image = assets.cover_textures[next_idx].clone();
-        }
-
-        let alpha = if time_in_cycle < fade_duration {
-            let t = time_in_cycle / fade_duration;
-            if is_cover1 { t } else { 1.0 - t }
-        } else if time_in_cycle < cycle_duration - fade_duration {
-            if is_cover1 { 1.0 } else { 0.0 }
-        } else {
-            let t = (time_in_cycle - (cycle_duration - fade_duration)) / fade_duration;
-            if is_cover1 { 1.0 - t } else { t }
-        };
-
-        background_color.0.set_alpha(alpha);
-        fade_state.alpha = alpha;
-    }
+    show_cover(
+        base.into_inner(),
+        &assets.cover_textures[assets.current_cover_index],
+        1.0 - alpha * alpha,
+    );
 }
 
 /// 清理菜单界面

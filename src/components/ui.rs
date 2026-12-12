@@ -41,96 +41,28 @@ impl CharacterSelectButton {
     }
 }
 
-/// 封面图片1组件
-///
-/// 标识主菜单的第一张封面图片。
-///
-/// 此组件用于UI节点（Node + ImageNode），实现响应式布局。
-/// 封面图片使用绝对定位填充整个窗口（100% 宽度和高度）。
-///
-/// # 使用
-/// 与 `Node`, `ImageNode`, `BackgroundColor`, 和 `CoverFadeState` 组件配合使用。
+/// 当前封面。
 #[derive(Component, Debug)]
 pub struct CoverImage1;
 
-/// 封面图片2组件
-///
-/// 标识主菜单的第二张封面图片。
-///
-/// 此组件用于UI节点（Node + ImageNode），实现响应式布局。
-/// 封面图片使用绝对定位填充整个窗口（100% 宽度和高度）。
-///
-/// # 使用
-/// 与 `Node`, `ImageNode`, `BackgroundColor`, 和 `CoverFadeState` 组件配合使用。
+/// 叠在当前封面上方、逐渐显现的下一张封面。
 #[derive(Component, Debug)]
 pub struct CoverImage2;
 
-/// 封面渐变状态组件
-///
-/// 控制封面图片的渐变动画效果。
-///
-/// 此组件与 `BackgroundColor` 配合使用，通过修改 UI 节点的背景颜色透明度
-/// 来实现平滑的渐变动画效果。动画使用 smoothstep 缓动函数，
-/// 在 15 秒的周期内实现两张封面图片的互补渐变。
-///
-/// # 字段
-/// * `alpha` - 当前透明度 (0.0-1.0)
-/// * `fade_direction` - 渐变方向 (1.0 为第一张图片, -1.0 为第二张图片)
-///
-/// # 示例
-///
-/// ```rust
-/// use emiyashiro::components::CoverFadeState;
-///
-/// // 第一张图片从完全不透明开始
-/// let fade_state_1 = CoverFadeState::default();
-///
-/// // 第二张图片从透明开始
-/// let fade_state_2 = CoverFadeState::new(0.0, -1.0);
-/// ```
-#[derive(Component, Debug, Clone)]
+/// 只挂在上层，退出菜单时随节点销毁。
+#[derive(Component, Debug, Default)]
 pub struct CoverFadeState {
-    pub alpha: f32,
-    pub fade_direction: f32,
-}
-
-impl Default for CoverFadeState {
-    fn default() -> Self {
-        Self {
-            alpha: 1.0,
-            fade_direction: -1.0,
-        }
-    }
+    pub next_index: Option<usize>,
+    elapsed: f32,
 }
 
 impl CoverFadeState {
-    /// 创建新的渐变状态
-    ///
-    /// # 参数
-    /// * `alpha` - 初始透明度
-    /// * `fade_direction` - 渐变方向
-    ///
-    /// # 返回
-    /// 新的 CoverFadeState 实例
-    pub fn new(alpha: f32, fade_direction: f32) -> Self {
-        Self {
-            alpha,
-            fade_direction,
-        }
-    }
-
-    /// 更新渐变状态
-    ///
-    /// # 参数
-    /// * `delta_time` - 时间增量
-    /// * `fade_speed` - 渐变速度
-    pub fn update(&mut self, delta_time: f32, fade_speed: f32) {
-        self.alpha += self.fade_direction * fade_speed * delta_time;
-        self.alpha = self.alpha.clamp(0.0, 1.0);
-
-        // 到达边界时反转方向
-        if self.alpha <= 0.0 || self.alpha >= 1.0 {
-            self.fade_direction *= -1.0;
-        }
+    /// 每张图停留 4 秒，最后 1 秒平滑淡入下一张。
+    pub fn advance(&mut self, delta_secs: f32) -> f32 {
+        const HOLD: f32 = 4.0;
+        const FADE: f32 = 1.0;
+        self.elapsed += delta_secs;
+        let t = ((self.elapsed - HOLD) / FADE).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
     }
 }

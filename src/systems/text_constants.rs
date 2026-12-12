@@ -5,7 +5,8 @@
 pub struct MainMenuText;
 
 impl MainMenuText {
-    pub const TITLE: &'static str = "Fate/stay night Heaven's Feel - Shirou Runner";
+    pub const TITLE: &'static str = "Fate/stay night\nHeaven's Feel";
+    pub const SUBTITLE: &'static str = "SHIROU RUNNER";
     pub const START_GAME: &'static str = "Start Game";
     pub const LOAD_GAME: &'static str = "Load Game";
     pub const SETTINGS: &'static str = "Settings";
@@ -40,8 +41,7 @@ impl PauseMenuText {
     pub const SETTINGS: &'static str = "Settings";
     pub const ESC_RESUME: &'static str = "ESC: Resume";
     pub const Q_MAIN_MENU: &'static str = "Q: Main Menu";
-    pub const CONTROLS_HINT: &'static str =
-        "WASD/Arrow Keys: Move | J/Z/L: Light | K: Heavy | X: Skill | Shift/Ctrl+V: Overedge";
+    pub const CONTROLS_HINT: &'static str = "A/D Move   Space Jump / Hold still in wind   Down + Jump Drop   J Light   K Heavy   X Skill";
 }
 
 /// 存档/读档系统文本常量

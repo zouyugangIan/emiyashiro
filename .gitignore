@@ -53,3 +53,7 @@ Desktop.ini
 *.log
 *.out
 *.err
+
+# Python tooling
+__pycache__/
+*.py[cod]

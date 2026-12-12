@@ -52,18 +52,6 @@ pub const IMAGE_HF_SHIROU_IDLE: &str = "images/characters/hf_idle.png";
 
 // CHARACTER ASSETS - SAKURA (2P角色精灵动画)
 pub const IMAGE_CHAR_SAKURA_IDLE01: &str = "images/characters/sakura_jk/base_frames/f01.png";
-pub const IMAGE_CHAR_SAKURA_IDLE02: &str = "images/characters/sakura_idle02.png";
-pub const IMAGE_CHAR_SAKURA_IDLE03: &str = "images/characters/sakura_idle03.png";
-pub const IMAGE_CHAR_SAKURA_IDLE04: &str = "images/characters/sakura_idle04.png";
-pub const IMAGE_CHAR_SAKURA_IDLE05: &str = "images/characters/sakura_idle05.png";
-pub const IMAGE_CHAR_SAKURA_IDLE06: &str = "images/characters/sakura_idle06.png";
-pub const IMAGE_CHAR_SAKURA_IDLE07: &str = "images/characters/sakura_idle07.png";
-pub const IMAGE_CHAR_SAKURA_IDLE08: &str = "images/characters/sakura_idle08.png";
-pub const IMAGE_CHAR_SAKURA_IDLE09: &str = "images/characters/sakura_idle9.jpg"; // 注意：实际文件名是 sakura_idle9.jpg
-pub const IMAGE_CHAR_SAKURA_IDLE10: &str = "images/characters/sakura_idle10.png";
-pub const IMAGE_CHAR_SAKURA_IDLE11: &str = "images/characters/sakura_idle11.png";
-pub const IMAGE_CHAR_SAKURA_IDLE13: &str = "images/characters/sakura_idle13.jpg";
-pub const IMAGE_CHAR_SAKURA_IDLE14: &str = "images/characters/sakura_idle14.png";
 
 // Sakura JK redesign: every gameplay state switches standalone 256x256 images.
 pub const SAKURA_IDLE_FRAMES: &[&str] = &[
@@ -128,7 +116,6 @@ pub fn sakura_attack_frame_path(group: &str, row: u8, frame: usize) -> String {
 }
 
 pub const IMAGE_HF_SHIROU_CORE_SHEET: &str = "images/characters/shirou_repaired/locomotion.png";
-pub const IMAGE_HF_SHIROU_RUN_SHEET: &str = IMAGE_HF_SHIROU_CORE_SHEET;
 pub const IMAGE_HF_SHIROU_REPAIRED_GROUND_ATTACKS: &str =
     "images/characters/shirou_repaired/ground_attacks.png";
 pub const IMAGE_HF_SHIROU_ATTACK_SHEET: &str = "images/characters/hf_shirou_attack_sheet.png";
@@ -203,9 +190,6 @@ pub const REFERENCE_BOARD_WEAPON_PROJ_COLS: u32 = 6;
 pub const REFERENCE_BOARD_WEAPON_PROJ_ROWS: u32 = 4;
 pub const REFERENCE_BOARD_WEAPON_PROJ_CELL: (u32, u32) = (256, 256);
 pub const REFERENCE_BOARD_WEAPON_PROJ_OFFSET: (u32, u32) = (0, 0);
-pub const REFERENCE_BOARD_OVERVIEW_COLS: u32 = 8;
-pub const REFERENCE_BOARD_OVERVIEW_ROWS: u32 = 5;
-pub const REFERENCE_BOARD_OVERVIEW_CELL: (u32, u32) = (256, 256);
 pub const REFERENCE_BOARD_ADVANCED_OVERVIEW_COLS: u32 = 6;
 pub const REFERENCE_BOARD_ADVANCED_OVERVIEW_ROWS: u32 = 4;
 pub const REFERENCE_BOARD_ADVANCED_OVERVIEW_CELL: (u32, u32) = (256, 256);

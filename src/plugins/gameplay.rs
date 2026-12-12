@@ -12,6 +12,12 @@ impl Plugin for GameplayPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(GameState::Playing), systems::game::setup_game)
             .add_systems(
+                PreUpdate,
+                systems::input::update_game_input
+                    .after(bevy::input::InputSystems)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
                 OnEnter(GameState::GameOver),
                 systems::death::setup_game_over_ui,
             )
@@ -33,7 +39,6 @@ impl Plugin for GameplayPlugin {
             .add_systems(
                 Update,
                 (
-                    systems::input::update_game_input,
                     systems::player::update_player_facing_from_input,
                     systems::shirou::handle_shroud_input,
                     systems::combat::player_knife_attack,
@@ -79,6 +84,7 @@ impl Plugin for GameplayPlugin {
                     (
                         systems::player::player_movement,
                         systems::player::player_jump,
+                        systems::sky_level::apply_wind_lifts,
                         systems::player::player_ledge_traversal,
                         systems::player::player_crouch,
                         systems::player::update_player_damage_invulnerability,

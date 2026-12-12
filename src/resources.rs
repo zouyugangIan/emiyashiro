@@ -323,13 +323,25 @@ pub struct GameAssets {
 }
 
 impl GameAssets {
-    pub fn get_current_cover(&self) -> Handle<Image> {
-        self.cover_textures[self.current_cover_index].clone()
-    }
-
-    pub fn next_cover(&mut self) -> Handle<Image> {
-        self.current_cover_index = (self.current_cover_index + 1) % self.cover_textures.len();
-        self.get_current_cover()
+    /// 按列表顺序轮播。等待正在加载的图片，跳过加载失败的图片。
+    pub fn loaded_cover_from(
+        &self,
+        start: usize,
+        images: &Assets<Image>,
+        server: Option<&AssetServer>,
+    ) -> Option<usize> {
+        let count = self.cover_textures.len();
+        let start = start.min(count);
+        for i in (start..count).chain(0..start) {
+            let handle = &self.cover_textures[i];
+            if images.contains(handle) {
+                return Some(i);
+            }
+            if server.is_some_and(|s| s.load_state(handle.id()).is_loading()) {
+                break;
+            }
+        }
+        None
     }
 
     pub fn hf_shirou_sprite_animation_sheets(&self) -> Option<SpriteAnimationSheets> {

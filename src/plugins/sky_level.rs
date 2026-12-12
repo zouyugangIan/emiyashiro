@@ -11,16 +11,18 @@ impl Plugin for SkyLevelPlugin {
         app.add_plugins(LdtkPlugin)
             .insert_resource(LevelSelection::index(0))
             .insert_resource(LdtkSettings {
-                level_spawn_behavior: LevelSpawnBehavior::UseWorldTranslation {
-                    load_level_neighbors: false,
+                level_spawn_behavior: LevelSpawnBehavior::UseZeroTranslation,
+                level_background: LevelBackground::Nonexistent,
+                int_grid_rendering: IntGridRendering::Invisible,
+                exclusions: SpawnExclusions {
+                    layer_identifiers: vec!["TerrainTiles".into(), "Decor".into()],
                 },
-                set_clear_color: SetClearColor::FromLevelBackground,
                 ..default()
             })
             .init_resource::<SkyLevelRuntime>()
             .init_resource::<SkyEncounterState>()
-            .register_ldtk_int_cell::<SkyStoneCellBundle>(1)
-            .register_ldtk_int_cell::<SkyCloudCellBundle>(2)
+            .register_ldtk_int_cell::<SkyWallCellBundle>(1)
+            .register_ldtk_int_cell::<SkyWallCellBundle>(2)
             .register_ldtk_int_cell::<SkyHazardCellBundle>(3)
             .register_ldtk_int_cell::<SkyWindCellBundle>(4)
             .register_ldtk_entity::<SkyPlayerStartBundle>("PlayerStart")
@@ -29,7 +31,6 @@ impl Plugin for SkyLevelPlugin {
             .register_ldtk_entity::<SkyEnemySpawnBundle>("EnemySpawn")
             .register_ldtk_entity::<SkyCombatGateBundle>("CombatGate")
             .register_ldtk_entity::<SkyGoalBundle>("Goal")
-            .register_ldtk_entity::<SkyBackdropBundle>("Backdrop")
             .add_systems(
                 OnEnter(GameState::Playing),
                 systems::sky_level::spawn_sky_level_world,
@@ -38,17 +39,21 @@ impl Plugin for SkyLevelPlugin {
                 Update,
                 (
                     systems::sky_level::build_merged_sky_colliders,
-                    systems::sky_level::decorate_sky_cells,
                     systems::sky_level::decorate_sky_entities,
                     systems::sky_level::initialize_player_from_ldtk,
                     systems::sky_level::activate_map_enemies,
                     systems::sky_level::update_combat_gates,
                     systems::sky_level::activate_checkpoints,
-                    systems::sky_level::apply_wind_lifts,
                     systems::sky_level::damage_sky_hazards,
                     systems::sky_level::detect_sky_goal,
                 )
                     .chain()
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                systems::sky_level::follow_sky_vista
+                    .after(systems::interfaces::GameSystemSet::Camera)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(

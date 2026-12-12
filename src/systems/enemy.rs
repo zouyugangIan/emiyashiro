@@ -1,6 +1,5 @@
 //! 敌人系统
 
-use crate::asset_paths;
 use crate::components::*;
 use crate::resources::{EnemyArchetypeTuning, EnemyDirectorTuning, GameConfig, GameplayTuning};
 use bevy::ecs::system::SystemParam;
@@ -13,7 +12,7 @@ const SLIME_RENDER_SIZE: Vec2 = Vec2::new(56.0, 44.0);
 const SLIME_COLLISION_SIZE: Vec2 = Vec2::new(42.0, 30.0);
 const FAMILIAR_RENDER_SIZE: Vec2 = Vec2::new(72.0, 40.0);
 const FAMILIAR_COLLISION_SIZE: Vec2 = Vec2::new(48.0, 28.0);
-const HEROIC_SPIRIT_RENDER_SIZE: Vec2 = Vec2::new(52.0, 110.0);
+const HEROIC_SPIRIT_RENDER_SIZE: Vec2 = Vec2::new(68.0, 110.0);
 const HEROIC_SPIRIT_COLLISION_SIZE: Vec2 = Vec2::new(40.0, 78.0);
 const ENEMY_RETIRE_BEHIND_DISTANCE: f32 = 96.0;
 
@@ -49,14 +48,6 @@ struct EnemyArchetype {
     base_speed: f32,
     contact_damage: f32,
     spawn_y_offset: f32,
-}
-
-fn enemy_base_color(enemy_type: EnemyType) -> Color {
-    match enemy_type {
-        EnemyType::Slime => Color::srgba(0.45, 0.95, 0.58, 0.96),
-        EnemyType::Familiar => Color::srgba(0.62, 0.64, 0.97, 0.92),
-        EnemyType::EnemyHeroicSpirit => Color::srgba(0.38, 0.42, 0.52, 0.96),
-    }
 }
 
 fn enemy_type_for_roll(roll: f32, tuning: &EnemyDirectorTuning) -> EnemyType {
@@ -120,173 +111,51 @@ fn lerp_color(base: Color, target: Color, t: f32, alpha: f32) -> Color {
     )
 }
 
-fn spawn_slime(
+fn spawn_enemy(
     commands: &mut Commands,
-    asset_server: &Res<AssetServer>,
-    spawn_x: f32,
-    spawn_y: f32,
-    enemy_state: EnemyState,
+    assets: &AssetServer,
+    kind: EnemyType,
+    position: Vec3,
+    state: EnemyState,
 ) -> Entity {
-    let slime_texture = asset_server.load(asset_paths::IMAGE_CLOUD_01);
-
+    let (path, size, body) = match kind {
+        EnemyType::Slime => (
+            "images/levels/carapace.png",
+            SLIME_RENDER_SIZE,
+            SLIME_COLLISION_SIZE,
+        ),
+        EnemyType::Familiar => (
+            "images/levels/moth.png",
+            FAMILIAR_RENDER_SIZE,
+            FAMILIAR_COLLISION_SIZE,
+        ),
+        EnemyType::EnemyHeroicSpirit => (
+            "images/levels/sentinel.png",
+            HEROIC_SPIRIT_RENDER_SIZE,
+            HEROIC_SPIRIT_COLLISION_SIZE,
+        ),
+    };
     commands
         .spawn((
             Sprite {
-                image: slime_texture,
-                color: enemy_base_color(EnemyType::Slime),
-                custom_size: Some(SLIME_RENDER_SIZE),
+                image: assets.load(path),
+                custom_size: Some(size),
                 ..default()
             },
-            Transform::from_xyz(spawn_x, spawn_y, 1.0),
+            Transform::from_translation(position),
             Enemy,
-            EnemyType::Slime,
-            enemy_state,
-            Velocity { x: 0.0, y: 0.0 },
-            crate::systems::collision::CollisionBox::new(SLIME_COLLISION_SIZE),
+            kind,
+            state,
+            Velocity { x: 0., y: 0. },
+            crate::systems::collision::CollisionBox::new(body),
         ))
-        .with_children(|parent| {
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(1.0, 1.0, 1.0, 0.42),
-                    custom_size: Some(Vec2::new(14.0, 8.0)),
-                    ..default()
-                },
-                Transform::from_xyz(-8.0, 10.0, 0.2),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.06, 0.16, 0.12, 0.95),
-                    custom_size: Some(Vec2::new(4.0, 5.0)),
-                    ..default()
-                },
-                Transform::from_xyz(-8.0, 3.0, 0.2),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.06, 0.16, 0.12, 0.95),
-                    custom_size: Some(Vec2::new(4.0, 5.0)),
-                    ..default()
-                },
-                Transform::from_xyz(6.0, 3.0, 0.2),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.08, 0.20, 0.16, 0.88),
-                    custom_size: Some(Vec2::new(12.0, 2.5)),
-                    ..default()
-                },
-                Transform::from_xyz(-1.0, -5.0, 0.2),
-            ));
-        })
-        .id()
-}
-
-fn spawn_familiar(
-    commands: &mut Commands,
-    asset_server: &Res<AssetServer>,
-    spawn_x: f32,
-    spawn_y: f32,
-    enemy_state: EnemyState,
-) -> Entity {
-    let familiar_texture = asset_server.load(asset_paths::IMAGE_CLOUD_02);
-
-    commands
-        .spawn((
-            Sprite {
-                image: familiar_texture,
-                color: enemy_base_color(EnemyType::Familiar),
-                custom_size: Some(FAMILIAR_RENDER_SIZE),
-                ..default()
-            },
-            Transform::from_xyz(spawn_x, spawn_y, 1.2),
-            Enemy,
-            EnemyType::Familiar,
-            enemy_state,
-            Velocity { x: 0.0, y: 0.0 },
-            crate::systems::collision::CollisionBox::new(FAMILIAR_COLLISION_SIZE),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.90, 0.92, 1.0, 0.76),
-                    custom_size: Some(Vec2::new(18.0, 10.0)),
-                    ..default()
-                },
-                Transform::from_xyz(-16.0, 0.0, 0.2),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.90, 0.92, 1.0, 0.76),
-                    custom_size: Some(Vec2::new(18.0, 10.0)),
-                    ..default()
-                },
-                Transform::from_xyz(16.0, 0.0, 0.2),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.15, 0.12, 0.26, 0.96),
-                    custom_size: Some(Vec2::new(6.0, 8.0)),
-                    ..default()
-                },
-                Transform::from_xyz(-8.0, -2.0, 0.3),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.15, 0.12, 0.26, 0.96),
-                    custom_size: Some(Vec2::new(6.0, 8.0)),
-                    ..default()
-                },
-                Transform::from_xyz(8.0, -2.0, 0.3),
-            ));
-        })
-        .id()
-}
-
-fn spawn_enemy_heroic_spirit(
-    commands: &mut Commands,
-    spawn_x: f32,
-    spawn_y: f32,
-    enemy_state: EnemyState,
-) -> Entity {
-    commands
-        .spawn((
-            Sprite {
-                color: enemy_base_color(EnemyType::EnemyHeroicSpirit),
-                custom_size: Some(HEROIC_SPIRIT_RENDER_SIZE),
-                ..default()
-            },
-            Transform::from_xyz(spawn_x, spawn_y, 1.4),
-            Enemy,
-            EnemyType::EnemyHeroicSpirit,
-            enemy_state,
-            Velocity { x: 0.0, y: 0.0 },
-            crate::systems::collision::CollisionBox::new(HEROIC_SPIRIT_COLLISION_SIZE),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.92, 0.94, 0.99, 0.98),
-                    custom_size: Some(Vec2::new(18.0, 14.0)),
-                    ..default()
-                },
-                Transform::from_xyz(0.0, 35.0, 0.25),
-            ));
-            parent.spawn((
-                Sprite {
-                    color: Color::srgba(0.88, 0.18, 0.24, 0.90),
-                    custom_size: Some(Vec2::new(8.0, 60.0)),
-                    ..default()
-                },
-                Transform::from_xyz(26.0, -6.0, 0.2).with_rotation(Quat::from_rotation_z(0.28)),
-            ));
-        })
         .id()
 }
 
 /// Spawns an enemy from an authored LDtk placement instead of the endless runner director.
 pub fn spawn_authored_enemy(
     commands: &mut Commands,
-    asset_server: &Res<AssetServer>,
+    asset_server: &AssetServer,
     position: Vec3,
     kind: crate::components::SkyEnemyKind,
     health_multiplier: f32,
@@ -308,17 +177,7 @@ pub fn spawn_authored_enemy(
             position.x * 0.013,
         );
 
-    match enemy_type {
-        EnemyType::Slime => {
-            spawn_slime(commands, asset_server, position.x, position.y, enemy_state)
-        }
-        EnemyType::Familiar => {
-            spawn_familiar(commands, asset_server, position.x, position.y, enemy_state)
-        }
-        EnemyType::EnemyHeroicSpirit => {
-            spawn_enemy_heroic_spirit(commands, position.x, position.y, enemy_state)
-        }
-    }
+    spawn_enemy(commands, asset_server, enemy_type, position, enemy_state)
 }
 
 /// 根据导演配置生成敌人。
@@ -383,32 +242,13 @@ pub fn spawn_enemies(mut commands: Commands, mut params: EnemySpawnParams) {
         .with_spawn_origin(spawn_x)
         .with_movement(archetype.base_speed, archetype.contact_damage, hover_phase);
 
-    match archetype.enemy_type {
-        EnemyType::Slime => {
-            spawn_slime(
-                &mut commands,
-                &params.asset_server,
-                spawn_x,
-                spawn_y,
-                enemy_state,
-            );
-            crate::debug_log!("🟢 生成史莱姆敌人 at x={:.1}", spawn_x);
-        }
-        EnemyType::Familiar => {
-            spawn_familiar(
-                &mut commands,
-                &params.asset_server,
-                spawn_x,
-                spawn_y,
-                enemy_state,
-            );
-            crate::debug_log!("🟣 生成使魔敌人 at x={:.1}", spawn_x);
-        }
-        EnemyType::EnemyHeroicSpirit => {
-            spawn_enemy_heroic_spirit(&mut commands, spawn_x, spawn_y, enemy_state);
-            crate::debug_log!("🔴 生成敌方英灵 at x={:.1}", spawn_x);
-        }
-    }
+    spawn_enemy(
+        &mut commands,
+        &params.asset_server,
+        archetype.enemy_type,
+        Vec3::new(spawn_x, spawn_y, 1.3),
+        enemy_state,
+    );
 
     let min_spawn_interval = enemy_tuning.spawn_interval_min_secs.max(0.15);
     let max_spawn_interval = enemy_tuning
@@ -482,9 +322,9 @@ pub fn enemy_patrol_ai(
 
                 let (patrol_left, patrol_right) = state.patrol_world_bounds();
 
-                if state.move_direction > 0.0 && transform.translation.x > patrol_right {
+                if state.move_direction > 0.0 && transform.translation.x >= patrol_right {
                     state.move_direction = -1.0;
-                } else if state.move_direction < 0.0 && transform.translation.x < patrol_left {
+                } else if state.move_direction < 0.0 && transform.translation.x <= patrol_left {
                     state.move_direction = 1.0;
                 }
 
@@ -558,9 +398,11 @@ pub fn enemy_patrol_ai(
                     .map(|(left, right)| player_x.clamp(left, right))
                     .unwrap_or(player_x);
                 let player_delta = target_x - transform.translation.x;
-                let base_y = authored.map(|enemy| enemy.anchor_y).unwrap_or(
-                    GameConfig::GROUND_LEVEL + enemy_tuning.heroic_spirit.spawn_y_offset,
-                ) + (elapsed * 8.0 + state.hover_phase).sin() * 3.0;
+                let base_y = authored.map(|enemy| enemy.anchor_y).unwrap_or_else(|| {
+                    GameConfig::GROUND_LEVEL
+                        + enemy_tuning.heroic_spirit.spawn_y_offset
+                        + (elapsed * 8.0 + state.hover_phase).sin() * 3.0
+                });
 
                 if authored.is_none() && enemy_has_passed_player(transform.translation.x, player_x)
                 {
@@ -729,7 +571,7 @@ pub fn update_enemy_telegraph_visuals(
     let elapsed = time.elapsed_secs();
 
     for (enemy_type, enemy_state, mut sprite, mut transform) in enemy_query.iter_mut() {
-        let base_color = enemy_base_color(*enemy_type);
+        let base_color = Color::WHITE;
         transform.scale = Vec3::ONE;
 
         if !enemy_state.is_alive {
@@ -834,10 +676,12 @@ pub fn cleanup_dead_enemies(
     }
 }
 
+type RoamingEnemy = (With<Enemy>, Without<SkyEncounterEnemy>);
+
 /// 清理离屏敌人
 pub fn cleanup_offscreen_enemies(
     mut commands: Commands,
-    enemy_query: Query<(Entity, &Transform), With<Enemy>>,
+    enemy_query: Query<(Entity, &Transform), RoamingEnemy>,
     player_query: Query<&Transform, With<Player>>,
 ) {
     let player_x = player_query

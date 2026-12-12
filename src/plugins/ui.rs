@@ -34,7 +34,6 @@ impl Plugin for UiPlugin {
                 systems::menu::handle_load_button,
                 systems::menu::handle_menu_settings_button,
                 systems::menu::cover_fade_animation,
-                systems::menu::update_menu_cover_layout.after(systems::menu::cover_fade_animation),
                 systems::visual_effects::button_hover_effect,
             )
                 .in_set(GameSystemSet::UI)
