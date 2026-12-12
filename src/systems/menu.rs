@@ -48,7 +48,7 @@ type CoverLayoutQuery<'w, 's> =
 fn fullscreen_cover_image(image: Handle<Image>) -> ImageNode {
     ImageNode {
         image,
-        image_mode: NodeImageMode::Stretch,
+        image_mode: NodeImageMode::Auto,
         ..default()
     }
 }
@@ -67,7 +67,7 @@ pub fn cover_source_rect(source_size: Vec2, viewport_size: Vec2) -> Option<Rect>
     } else {
         Vec2::new(source_size.x, source_size.x / viewport_aspect)
     };
-    let crop_min = (source_size - crop_size) * 0.5;
+    let crop_min = (source_size - crop_size) * Vec2::new(0.5, 0.0);
     Some(Rect::from_corners(crop_min, crop_min + crop_size))
 }
 
@@ -82,12 +82,12 @@ pub fn update_menu_cover_layout(
     };
     let viewport_size = Vec2::new(window.width(), window.height());
 
-    for mut image_node in &mut cover_query {
-        image_node.image_mode = NodeImageMode::Stretch;
-        if let Some(image) = images.get(&image_node.image) {
-            image_node.rect = cover_source_rect(image.size_f32(), viewport_size);
-        }
-    }
+    // for mut image_node in &mut cover_query {
+    //     image_node.image_mode = NodeImageMode::Stretch;
+    //     if let Some(image) = images.get(&image_node.image) {
+    //         image_node.rect = cover_source_rect(image.size_f32(), viewport_size);
+    //     }
+    // }
 }
 
 /// 设置主菜单界面
@@ -119,10 +119,11 @@ pub fn setup_menu(
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            top: Val::Px(0.0),
-            left: Val::Px(0.0),
+            width: Val::Auto,
+            height: Val::Auto,
+            max_width: Val::Auto,
+            max_height: Val::Auto,
+            margin: UiRect::all(Val::Auto),
             ..default()
         },
         fullscreen_cover_image(cover1_image),
@@ -165,8 +166,8 @@ pub fn setup_menu(
     commands
         .spawn((
             Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
+                width: Val::Auto,
+                height: Val::Auto,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 flex_direction: FlexDirection::Column,

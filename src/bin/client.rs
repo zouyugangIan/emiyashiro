@@ -1,4 +1,4 @@
-use bevy::{asset::AssetPlugin, prelude::*};
+use bevy::{asset::AssetPlugin, prelude::*, window::PresentMode};
 use emiyashiro::plugins::EmiyaShiroClientPlugin;
 use std::path::PathBuf;
 
@@ -45,8 +45,15 @@ fn main() {
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "EmiyaShiro(G-Engine)".into(),
-                        resolution: (1024, 768).into(),
+                        title: "EmiyaShiro (G-Engine)".into(),
+                        resolution: (1920, 1024).into(),
+                        resizable: true,
+                        resize_constraints: WindowResizeConstraints {
+                            min_width: 960.0,
+                            min_height: 540.0,
+                            ..default()
+                        },
+                        present_mode: PresentMode::AutoVsync,
                         ..default()
                     }),
                     ..default()

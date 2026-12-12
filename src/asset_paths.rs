@@ -20,6 +20,7 @@ pub const IMAGE_UI_COVER15: &str = "images/ui/cover15.png";
 pub const IMAGE_UI_COVER16: &str = "images/ui/cover16.png";
 pub const IMAGE_UI_COVER17: &str = "images/ui/cover17.png";
 pub const IMAGE_UI_COVER18: &str = "images/ui/cover18.png";
+pub const IMAGE_UI_COVER19: &str = "images/ui/cover19.png";
 pub const IMAGE_UI_VOLUME_ICON: &str = "images/ui/volume_icon.png";
 pub const IMAGE_UI_VOLUME_MUTED_ICON: &str = "images/ui/volume_muted_icon.png";
 
@@ -43,6 +44,7 @@ pub const UI_COVER_IMAGES: &[&str] = &[
     IMAGE_UI_COVER16,
     IMAGE_UI_COVER17,
     IMAGE_UI_COVER18,
+    IMAGE_UI_COVER19,
 ];
 
 // CHARACTER ASSETS - HEAVEN'S FEEL SHIROU
