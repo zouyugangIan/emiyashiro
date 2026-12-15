@@ -1,74 +1,96 @@
-# 2D 角色动画导航
+# 角色动画、招式与素材
 
-这份文档是精灵动画的新手入口。当前有两条正式渲染链：
+[游戏设计与操作](../README.md) · [开发与关卡维护](development.md)
 
-- HF 卫宫士郎：`TextureAtlas` 主链，由 RON 决定基础帧序列和播放速度，修复素材使用逐帧边界与脚底原点。
-- 间桐樱：原画不是规则网格，使用逐张图片链。
+先按角色选素材。士郎使用图集，部分帧由独立矩形替换。樱使用逐张 PNG。两人共享攻击状态，切帧方式各自独立。
 
-## HF 士郎一帧是怎样画出来的
+## 动作从输入到画面
 
-1. `plugins/core.rs` 加载纹理，创建图集布局，组成一个 `SpriteAnimationSheets`。
-2. `systems/game.rs` 生成玩家，附加 `SpriteAnimation`、`SpriteAnimationSheets` 和 `AttackAnimationState`。
-3. `systems/sprite_animation.rs` 每帧依次执行：
-   - 推进攻击剩余时间；
-   - 根据落地、蹲下、移动和攻击状态选择动画；
-   - 选择对应图集并推进帧索引；
-   - 按垂直速度锁定起跳、滞空、下落姿势，并在抓边/上翻时复用专用姿势；
-   - 将普通攻击完整帧数压入实际连招冷却窗口，避免下一招开始时仍在播放起手；
-   - 对起跑、落地和空中姿势施加轻量平滑伸缩，锚点会反向补偿以保持脚底稳定。
-4. `assets/animations/hf_shirou.ron` 是基础动画帧序列的唯一配置源。
+1. [combat.rs](../src/systems/combat.rs) 根据按键、空中或蹲下状态确定招式，处理连段、前摇、位移、命中框与特效。逐招名称和用途见 [攻击行表](../assets/images/characters/reference/hf_shirou_attack_rows.json)。
+2. [presentation.rs](../src/plugins/presentation.rs) 先同步朝向，再更新攻击计时。士郎随后选择动作、推进图集帧。樱在攻击计时更新后按独立序列切图。
+3. 检查动作衔接时，先确认输入选中的 `AttackAnimationStyle`，再核对播放器最终选用的素材。输入行、特效行和角色身体帧可能不同。
 
-`PresentationPlugin` 对上述三个运行系统使用 `.chain()`，因此它们的先后顺序是确定的。
+### 士郎的招式表
 
-基础移动强调快速取消：落地收势可立即被跑动打断；待机进入跑步会从收紧的过渡帧开始，
-避免高挑待机姿势直接跳到最大跨步。跳跃帧不再按固定计时盲播，而是由真实 `Velocity.y`
-驱动，因此短跳、长跳和风场抬升都能保持姿势与轨迹一致。
+下表为普通状态。规格按列 × 行表示，行号从 1 开始。每个标准参考格为 256 × 256 px。
 
-### 1P 撕裂修复素材
+| 动作 | 规格 | 循环输入 | 直接选择 |
+| --- | --- | --- | --- |
+| 地面轻击 | 8 × 5 | 地面 `J/Z/L`，1–5 行 | `Y/U/I/O/P` |
+| 空中连击 | 8 × 5 | 空中 `J/Z/L`，1–5 行 | 空中 `Y/U/I/O/P` |
+| 重击 | 8 × 5 | `K`，1–5 行 | `Shift` 加 `Y/U/I/O/P` |
+| 机动 | 6 × 4 | 蹲下轻击，1–2 行 | 蹲下 `Y/U/I/O`，`P` 同第 4 行 |
+| 忍术 | 8 × 4 | `X`，1–3 行 | `Shift+X` 选第 4 行 |
+| 奥义 | 8 × 3 | 蹲下 `K`，1–3 行 | — |
+| 武器投影 | 6 × 4 | 蹲下 `X`，1–4 行 | — |
 
-`assets/images/characters/shirou_repaired/` 保存 16 帧基础动作和 16 帧突刺/低扫替换动作。
-旧跑步/跳跃原图有透明缺口，旧地面轻攻击第 3、4 行有断开的刀光、脚部和混入下一行的碎片；
-这些部位由新素材替换。冲刺第 5 帧、滑步第 3 帧改用相邻完整姿势。
+替身、墙面移动和分身使用单个角色本体叠加残影或特效。Overedge 的开启条件与计时见 [shirou.rs](../src/systems/shirou.rs)，特殊选行顺序见 `combat.rs` 中的 `OVEREDGE_*_ROWS`。调整时分别验证普通状态、开启瞬间和效果结束后的第一击。
 
-生成图的实际尺寸为 1254×1254，不能按 256×256 等分。
-`systems/authored_sprite.rs` 读取同名 JSON 中的独立矩形、身体原点和缩放比例，创建图集并补偿脚底锚点。
-待机、跑步和替换攻击保持相近人物高度，使用等比尺寸显示。朝向同步先于动画应用，左右转身不会造成一帧横向跳位。
-生成提示词见素材目录的 `generation-prompts.md`。
+## 士郎的图集
 
-只有朝向待机的落地收势会等待播放完成；跳跃、蹲下和已结束的攻击都由实时状态切换，
-避免短跳在滞空帧提前落地后，永远等不到“下落末帧”。
+- **基础动作。** [hf_shirou.ron](../assets/animations/hf_shirou.ron) 编译时嵌入，修改后重新编译。待机、跑步、跳跃、蹲下、攻击、落地六组帧列表均不能为空，计时及速度参考值需为正且有限。`current_frame` 是序列位置，`frames[current_frame]` 才是图集索引。
+- **播放。** [sprite_animation.rs](../src/systems/sprite_animation.rs) 根据垂直速度选择起跳、滞空和下落姿势。落地收势可被移动打断。调整攻击速度后，检查下一击开始前上一击是否已完成关键动作。
+- **修复帧。** [shirou_repaired](../assets/images/characters/shirou_repaired) 下的 `locomotion.png` 有 16 帧，`ground_attacks.png` 有 8 帧突刺和 8 帧低扫，替换轻击第 3、4 行。第 1、2、5 行来自 `reference/v2_generated/rows/`。冲刺第 5 帧和滑步第 3 帧用相邻完整姿势替代。
+- **边界与原点。** 修复图不能按标准格等分。[authored_sprite.rs](../src/systems/authored_sprite.rs) 读取同名 JSON 中的矩形、身体原点和缩放值。换图时同步更新 JSON，左右转身后脚底要贴合碰撞体底边。新增图集还需更新 [asset_paths.rs](../src/asset_paths.rs) 和 [core.rs](../src/plugins/core.rs)。
+
+## 樱的图片序列
+
+[构建脚本](../scripts/build_sakura_jk_attack_frames.py) 从 `assets/images/characters/sakura_jk/` 读取 `base_movement_v3.png` 和 `modules/` 下的七组源图。源图统一朝右，按行从左向右排列，单元边缘留透明间距。
+
+8 张基础动作输出到 `sakura_jk/base_frames/`，224 张攻击帧和 [清单](../assets/images/characters/sakura_attack/frames/manifest.json) 输出到 `sakura_attack/frames/`。每张 256 × 256 px。[播放器](../src/systems/image_sequence_animation.rs) 切换独立图片，进入状态立即显示首帧，卡顿时补进度。不要给樱挂 `TextureAtlas`。
+
+## 重建与检查
+
+在仓库根目录使用安装了 Pillow 的 Python 3。士郎的参考图检查和修复图检查覆盖不同文件，换图后都要运行。
 
 ```bash
+python3 scripts/split_hf_shirou_attack_atlases.py --dry-run --fail-on-edge-contact
+python3 scripts/audit_hf_shirou_attack_atlases.py --out tmp/hf_shirou_attack_audit --fail-on-issues
 python3 scripts/audit_shirou_repaired.py
+cargo test --lib reference_attack_assets_tests
 ```
 
-该检查覆盖运行时实际使用的 32 个新帧，输出对齐脚底的预览到 `tmp/shirou_repaired_review/`。
+需要拆出参考帧时执行 `python3 scripts/split_hf_shirou_attack_atlases.py --out tmp/hf_shirou_attack_frames`。检查 `tmp/hf_shirou_attack_audit/report.json` 与 `tmp/shirou_repaired_review/` 的预览。透明孔洞可能来自特效，也可能来自角色缺损，应对照实际播放帧判断。
 
-## 重要数据结构
+仅在樱的源图变更后运行以下第一行，它会覆盖输出帧和清单。只验证现有文件时执行第二行。
 
-- `AnimationType`：待机、跑步、攻击、跳跃、蹲下和落地。
-- `AnimationClipData`：一个动画的帧列表、帧时长、播放模式和速度联动参数。
-- `SpriteAnimation`：单个角色当前的动画、逻辑帧位置和计时器。
-- `SpriteAnimationSheets`：动画所需的纹理、图集布局和可用帧数。
-- `AttackAnimationState`：攻击动画的总时长、剩余时间、重触发序号和攻击样式。
+```bash
+python3 scripts/build_sakura_jk_attack_frames.py
+cargo test --lib sakura_attack_plan_has_all_standalone_runtime_images
+```
 
-RON 中的 `current_frame` 不是图片序号。运行时的 `current_frame` 先指向帧列表中的位置，再由
-`frames[current_frame]` 得到真正的图集索引。
+试玩时检查转身是否横移、短跳落地是否滑帧、连段能否衔接、分身是否多出角色本体，以及两人切换动作时脚底是否漂移。
 
-## 修改基础动画
+<details>
+<summary>士郎修复图的原始生成记录（尺寸以 PNG 和同名 JSON 为准）</summary>
 
-修改 `assets/animations/hf_shirou.ron` 后重新编译。配置在编译时内嵌，因此可以从任意工作目录启动游戏，
-不会再因相对路径找不到 RON。启动时会检查：
+Tool: built-in `image_gen` (two calls). Source PNGs copied unchanged into assets/images/characters/shirou_repaired/.
 
-- 六个必需动画都存在；
-- 帧列表不为空；
-- 帧时长、最小帧时长和速度参考值是正的有限数。
+## Locomotion
 
-加入新精灵图集时，还要在 `asset_paths.rs` 声明列数/行数，并在 `plugins/core.rs` 创建对应
-`TextureAtlasLayout`。帧索引必须小于该图集的总帧数。
+Use case: identity-preserve.
+Asset type: production transparent PNG 2D side-scrolling game locomotion sprite atlas.
+Input image 1 (core sheet) and image 2 (run sheet) are EDIT TARGETS with damaged transparency and stiff incomplete motions. Input image 3 (ground light attack row) is the AUTHORITATIVE character identity, clothing, proportions and painted anime sprite style reference.
+Primary request: replace the damaged core/run movements with ONE cohesive movement sprite sheet of HF Shirou matching image 3: short red hair, brown open jacket, white shirt, navy jeans, brown shoes, red-black glowing left forearm. Face and move towards the RIGHT. Draw complete opaque body interiors, intact shirt, jeans, both shoes and hands; no holes, fragmented limbs, cut-off weapons or body parts.
+Composition: exactly 1024x1024 pixels, invisible regular 4 columns x 4 rows of 256x256 pixels each. EXACTLY 16 separate full-body figures, one in each cell, never straddling a cell. Horizontal hip anchor at cell x=128, head approximately y=52 for standing figures, standing sole baseline y=236. Keep all body/effects inside x=22..234 and y=20..240 of each cell, with transparent gutters. Identical character scale in every cell, no automatic zoom to fill space.
+Row 1 (cells 0,1,2,3): four subtle relaxed ready idle breathing poses, facing right three-quarter, grounded feet on same baseline.
+Row 2 (cells 4,5,6,7): first half of a RUN cycle, four DISTINCT sequential poses: right foot contact, right leg compression, left leg passing, airborne extension.
+Row 3 (cells 8,9,10,11): second half of SAME RUN cycle: left foot contact, left leg compression, right leg passing, airborne extension returning smoothly to row 2 cell 1. Eight complete and anatomically coherent poses. Preserve constant body size and moderate forward lean.
+Row 4 (cells 12,13,14,15): jump takeoff with extending legs, airborne apex with knees tucked, descending with feet prepared below body, compact grounded crouch/landing with both feet intact. Keep hip x anchor consistent.
+Style: crisp high-quality hand-painted anime game sprites, clean silhouette, restrained shading, consistent lighting matching reference 3, readable at 160px display size.
+Background: genuine alpha transparency, NOT a visible checkerboard, no black or white filled backdrop.
+Constraints: no text, no labels, no numbers, no grid lines, no shadows beyond feet, no extra character, no detached body fragments, no VFX covering torso, no transparency inside solid clothing. One 4x4 sheet only.
 
-## 樱的逐帧图片链
+## Ground thrust and low sweep
 
-`systems/image_sequence_animation.rs` 只处理樱，不会接管 HF 士郎。基础动作和 7 组攻击
-都只切换独立图片；攻击源图会预切为 224 张 `256x256` PNG，运行时不会给樱附加
-`TextureAtlas`。该链使用确定的状态切换、首帧立即应用和卡顿补帧语义。
+Use case: precise-object-edit.
+Asset type: production transparent 2D side-scroller sprite sheet replacing TWO damaged HF Shirou attacks.
+Input image 1 is the edit target/source for the character style and the damaged thrust/low sweep moves in its rows 3 and 4. Input image 2 is the clean identity reference.
+Create ONE square atlas with EXACTLY 16 separate complete character poses, in a uniform 4 columns by 4 rows arrangement, one figure in every cell with very wide clear transparent gutters. Keep each figure fully inside its own cell, centered at the same horizontal hip origin and grounded sole baseline in every frame. All frames face and attack RIGHT. Character scale is identical in all 16 cells.
+Rows 1 and 2 together are an 8-frame grounded FORWARD THRUST: guarded anticipation, draw glowing red-black forearm back, thrust forward, full extension with a short intact red blade, impact held with small red spark, deceleration, retract, return to guard. Keep both feet and body intact and grounded; no detached boot, no separate floating blade tip.
+Rows 3 and 4 together are an 8-frame LOW HORIZONTAL SWEEP: crouch guard, coil, sweep forward near knee height, full sweeping red arc, follow through, settle weight, lift to ready, return to guard. Clean body fully visible through all frames; red arc stays compact and away from cell boundaries.
+Identity: red-haired anime young man, brown jacket, white shirt, navy jeans, brown shoes, red-black glowing arm, same as clean reference.
+Style: detailed sharp painted anime game sprite matching provided reference. Black outlines and subtle cel shading. A complete consistent person in each cell. Complete opaque clothing and skin, NO accidental transparent holes.
+Output actual transparent PNG background, square 4x4 sheet, no checker pattern, no labels, no text, no lines, no scenery, no detached effects or extra characters. Leave at least 12% of each cell dimension clear all round; the whole character and any slash must fit in the central 76% of each cell. Character standing height around 58% of cell height, consistent throughout, sole line around 87% of cell height. Absolutely no limbs, hair, blade tips or effects crossing any cell boundary.
+
+</details>

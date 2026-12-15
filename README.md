@@ -1,95 +1,42 @@
-# Fate/stay night Heaven's Feel - EmiyaShiro Runner
+# EmiyaShiro · 游戏设计与试玩
 
-基于 Rust + Bevy 的 2D 横版动作跑酷原型，主角为卫宫士郎（1P）与樱（2P）。
+以《Fate/stay night [Heaven's Feel]》为背景的 **2D 横版动作闯关游戏**，角色为卫宫士郎（1P）与间桐樱（2P）。参考 FC《忍者龙剑传 III》的关卡节奏，把跳跃、站位和交锋放在同一个场景里。玩家掌握推进速度，可以停步观察、回撤引敌，也可以抢占高台，用空中连击清出落脚点。
 
-> 文档状态：2026-07-12 已对齐 Bevy 0.19 与 Rust 2024 基线。
+**当前仅「风之浮城」可玩。** 清完第三座战斗场后，靠近终点灯通关。下表是六关主线草案，关卡串联、新机关和六场 Boss 战待实现。
 
-## 当前技术基线
+## 六关主线
 
-- 引擎: `Bevy 0.19`（按需启用 `2d/ui/audio/jpeg`，不携带 3D 默认特性）
-- 语言: `Rust stable`（edition 2024，MSRV `1.95`）
-- 架构: ECS + 状态机 + 领域插件化（`core/gameplay/netcode/persistence/presentation/ui/server`）
+从黄昏的港口出发，穿过泵站闸门进入异境，经峡谷和浮城回到夜晚的都市。终关重访第一关的断桥，玩家终于能走进水面下那条倒映的路。
 
-## 快速启动
+| 关卡草案 | 路线与选择 | 关底战 |
+| --- | --- | --- |
+| 1 · 黄昏海岸 | 沿防波堤练习短跳与长跳。断桥前可留在原地引敌，也可跳上桥头抢攻。 | 守桥人沿地面突进，跳过后趁他转身反击。 |
+| 2 · 潮汐泵站 | 从双层栈道下穿躲开蒸汽，再绕到上层守卫身后。 | 巡闸机交替扫过上下层，看警示灯换层，趁停机近身。 |
+| 3 · 赤岩峡谷 | 沿岩壁抓边上翻。先清掉崖顶飞敌，或改走下方狭窄的岩棚。 | 岩翼兽俯冲前标出落点，松手落到下层，引它撞上岩壁。 |
+| 4 · 风之浮城 | 借风井升上浮岛，提前松手落上阳台，避开高处巡逻的飞敌。 | 风钟守卫轮流封住风井，借另一股气流升空打断蓄力。 |
+| 5 · 月夜都市 | 从屋顶突入塔楼。走高处先解决远程敌人，或下穿广告架从楼内绕行。 | 双影分守两层，引一人离开同伴，利用楼板隔开夹击。 |
+| 6 · 倒悬港湾 | 回到首关断桥，桥下倒影变成可站立的平台。下穿桥面，再借风井绕回桥头。 | 潮镜先重现守桥人的突进，随后倒影延迟出招。换层避开第二击再反击。 |
 
-```bash
-# 客户端（默认 feature 包含 client）
-cargo run --bin client --features client
+## 关卡设计原则
 
-# 服务端（联机与基础设施功能）
-cargo run --bin server --features server
-```
+- **先试再战。** 每关先在安全处教一个动作，再用敌人改变落脚选择，关底让玩家用同一技巧制造反击机会。普通遭遇可以绕过，只在关键战斗封门。
+- **让失误有补救。** 起跳前能看到落点，敌人出招有可辨认的预兆。高路失手可以抓边或转入下路。Boss 门前设检查点，重试直接回到战斗前。
+- **用路线调整难度。** 主路靠基础动作通过，支路给熟练玩家更快的路线或更好的开战位置。后期组合已学动作，避免只靠增加敌人血量提高难度。
+- **让地形一眼可读。** 以 `mapBackground.png` 的海岸、峡谷和都市三幅画作为第 1、3、5 关的远景参考。可站立的平台用清晰的顶边，抓边点保留青色标记。终关沿用首关的断桥轮廓，只给能落脚的倒影加上实线顶边。
 
-## 服务端基础设施（可选）
+**首个试玩目标是黄昏海岸的断桥。** 先做一段无敌人的练习桥，再在同样的落点安排一名守卫。玩家应能在桥头等他靠近，或提前起跳在空中抢攻。失足时可从下层栈道返回。两种打法都能稳定通过后，再用守桥人的突进检验起跳时机。
 
-```bash
-docker-compose up -d
+## 启动与操作
 
-export REDIS_URL="redis://127.0.0.1:6379/"
-export RABBITMQ_URL="amqp://guest:guest@127.0.0.1:5672/%2f"
-export DATABASE_URL="postgresql://username:password@localhost/shirou_runner"
-```
+使用 Rust 1.95+ 和 Bevy 0.19，在仓库根目录运行 `cargo run --bin client`。
 
-## 主要按键
+| 操作 | 按键 |
+| --- | --- |
+| 移动、蹲下 | `A/D` 或 `←/→` 移动，`S` 或 `↓` 蹲下 |
+| 跳跃、下穿 | `W`、`↑` 或 `Space` 轻点小跳，按住大跳。下加跳跃穿过有下层落点的高台 |
+| 抓边、乘风 | 下落靠近青色边沿自动抓边，向内或跳跃上翻，向外或按下松手。风井中松开方向键并按住跳跃上升 |
+| 攻击 | `J/Z/L` 轻击或空连，`K` 重击，`X` 投射。蹲下后分别对应机动、奥义和武器投影 |
+| 绯红圣骸布 | `Shift+V` 或 `Ctrl+V` 消耗 5 HP，开启 10 秒 Overedge |
+| 暂停与重试 | `Esc` 暂停，失败后 `R` 复活或 `M` 返回菜单 |
 
-- `A/D` 或 `←/→`: 移动
-- `W`、`↑` 或 `Space` 跳跃，轻点小跳，按住大跳。在上升气流中松开左右键，持续按住跳跃可借风上升，松开后回落。
-- `S/↓` 加跳跃可从有下层落点的平台下穿。
-- 下落靠近青色边沿会自动抓边并上翻。按跳跃或朝平台移动可提前上翻，按下或反方向可松手。
-- `S` 或 `↓`: 蹲下
-- `J/Z/L`: 轻攻击；地面使用轻攻击表，空中使用空连表，蹲下使用机动表
-- `K`: 重攻击；蹲下 `K` 使用奥义表
-- `X`: 忍术投射；`Shift+X` 使用影分身语义，蹲下 `X` 使用武器投影表
-- `Y/U/I/O/P`: 直接指定当前动作上下文的第 1-5 行；站立为轻攻击，空中为空连，蹲下为机动
-- `Shift+Y/U/I/O/P`: 直接指定重攻击表第 1-5 行
-- `Shift+V` 或 `Ctrl+V`: 绯红圣骸布/Overedge 本体升级，持续 10 秒并消耗 5 HP
-- 绯红圣骸布期间：所有攻击键锁定为本体 Overedge 动作，`J/Z/L/X/Y/U/I/O/P` 走轻攻击连段，`K` 与 `Shift+Y/U/I/O/P` 走重攻击；未开启时默认使用 reference 文件夹下的新动作表，不再生成屏幕中央的参考预览角色
-- `Esc`: 暂停
-- `R`: GameOver 后复活
-- `M`: GameOver 返回主菜单
-
-## 目录结构（核心）
-
-```text
-src/
-  bin/
-    client.rs
-    server.rs
-  plugins/
-    core.rs
-    gameplay.rs
-    netcode.rs
-    persistence.rs
-    presentation.rs
-    server.rs
-    ui.rs
-  systems/
-  components/
-  resources.rs
-  states.rs
-```
-
-## 文档索引
-
-- `docs/animation-system.md`: HF 士郎精灵图集主链、RON 配置和樱的逐帧图片动画
-- `docs/G-ENGINE-SETUP.md`: 联机与基础设施部署指南
-- `docs/SCENE_ENHANCEMENT.md`: 场景视差与装饰系统说明
-- `docs/2026-upgrade-status.md`: 2026 升级状态总览（文档完成状态 SSOT）
-- `docs/ubuntu-dev-workflow.md`: Ubuntu 开发期构建与调试基线
-- `docs/hf-shirou-attack-module-design.md`: HF 士郎攻击模组与资源对应
-- `docs/sky-city-level.md`: LDtk 浮空都市长关卡、实体约定与再生成流程
-
-## CI 门禁
-
-项目包含 GitHub Actions 工作流 `/.github/workflows/rust-ci.yml`：
-
-- `cargo fmt --check`
-- `cargo check`
-- `cargo check --all-features --future-incompat-report`
-- `cargo clippy --lib --all-features -- -D warnings`
-- `cargo test --lib --all-features`
-
-## 架构升级状态（2026）
-
-当前技术基线、已接入的运行链和验证边界统一记录在
-`docs/2026-upgrade-status.md`。仅在测试中运行的原型不再标记为已完成能力。
+[开发与关卡维护](docs/development.md) · [角色动画、招式与素材](docs/animation-system.md)
