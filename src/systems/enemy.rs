@@ -1,5 +1,6 @@
 //! 敌人系统
 
+use super::boss::OrdinaryEnemy;
 use crate::components::*;
 use crate::resources::{EnemyArchetypeTuning, EnemyDirectorTuning, GameConfig, GameplayTuning};
 use bevy::ecs::system::SystemParam;
@@ -26,7 +27,7 @@ type EnemyPatrolQuery<'w, 's> = Query<
         &'static mut Velocity,
         Option<&'static crate::components::SkyEncounterEnemy>,
     ),
-    With<Enemy>,
+    OrdinaryEnemy,
 >;
 type EnemyRangedQuery<'w, 's> = Query<
     'w,
@@ -37,7 +38,7 @@ type EnemyRangedQuery<'w, 's> = Query<
         &'static mut EnemyState,
         Option<&'static crate::components::SkyEncounterEnemy>,
     ),
-    With<Enemy>,
+    OrdinaryEnemy,
 >;
 
 #[derive(Clone, Copy)]
@@ -562,7 +563,7 @@ pub fn enemy_ranged_attack(
 
 /// 敌人攻击预警视觉，提升读招公平性。
 pub fn update_enemy_telegraph_visuals(
-    mut enemy_query: Query<(&EnemyType, &EnemyState, &mut Sprite, &mut Transform), With<Enemy>>,
+    mut enemy_query: Query<(&EnemyType, &EnemyState, &mut Sprite, &mut Transform), OrdinaryEnemy>,
     tuning: Option<Res<GameplayTuning>>,
     time: Res<Time>,
 ) {

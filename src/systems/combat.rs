@@ -1977,6 +1977,9 @@ pub fn player_knife_attack(
         return;
     };
 
+    if attack_animation.is_added() {
+        *runtime = KnifeComboRuntime::default();
+    }
     let overedge_enabled = shroud.is_released;
     let is_airborne = !player_state.is_grounded;
     let is_crouching = player_state.is_crouching;
@@ -2493,7 +2496,7 @@ pub fn player_enemy_collision(
             &EnemyState,
             &crate::systems::collision::CollisionBox,
         ),
-        With<Enemy>,
+        super::boss::OrdinaryEnemy,
     >,
     mut last_damage_time: Local<f32>,
     time: Res<Time>,
@@ -2531,7 +2534,7 @@ pub fn apply_damage_events(
     mut damage_events: MessageReader<DamageEvent>,
     mut player_query: Query<&mut Health, With<Player>>,
     mut player_guard_query: Query<&mut DamageInvulnerability, With<Player>>,
-    mut enemy_query: Query<&mut EnemyState, With<Enemy>>,
+    mut enemy_query: Query<(&mut EnemyState, Option<&super::boss::Duel>), With<Enemy>>,
     mut next_state: ResMut<NextState<GameState>>,
     mut camera_impulse_writer: MessageWriter<CameraImpulseEvent>,
 ) {
@@ -2573,8 +2576,8 @@ pub fn apply_damage_events(
             continue;
         }
 
-        if let Ok(mut enemy_state) = enemy_query.get_mut(event.target) {
-            if !enemy_state.is_alive {
+        if let Ok((mut enemy_state, duel)) = enemy_query.get_mut(event.target) {
+            if !enemy_state.is_alive || duel.is_some_and(|d| !d.vulnerable()) {
                 continue;
             }
 

@@ -1,9 +1,13 @@
 use bevy::prelude::*;
 use bevy_ecs_ldtk::prelude::*;
 
-use crate::{components::*, states::GameState, systems};
+use crate::{
+    components::*,
+    states::GameState,
+    systems::{self, interfaces::GameSystemSet, sky_level::*},
+};
 
-/// Loads the authored LDtk sky-city level and binds its editor data to gameplay.
+/// Owns campaign transitions and the LDtk-to-gameplay boundary.
 pub struct SkyLevelPlugin;
 
 impl Plugin for SkyLevelPlugin {
@@ -19,6 +23,7 @@ impl Plugin for SkyLevelPlugin {
                 },
                 ..default()
             })
+            .init_resource::<StageSelection>()
             .init_resource::<SkyLevelRuntime>()
             .init_resource::<SkyEncounterState>()
             .register_ldtk_int_cell::<SkyWallCellBundle>(1)
@@ -32,41 +37,78 @@ impl Plugin for SkyLevelPlugin {
             .register_ldtk_entity::<SkyCombatGateBundle>("CombatGate")
             .register_ldtk_entity::<SkyGoalBundle>("Goal")
             .add_systems(
+                OnTransition {
+                    exited: GameState::Menu,
+                    entered: GameState::Playing,
+                },
+                begin_campaign,
+            )
+            .add_systems(
+                OnTransition {
+                    exited: GameState::Victory,
+                    entered: GameState::Playing,
+                },
+                (
+                    systems::game::cleanup_game,
+                    cleanup_sky_level,
+                    advance_stage,
+                )
+                    .chain(),
+            )
+            .add_systems(
                 OnEnter(GameState::Playing),
-                systems::sky_level::spawn_sky_level_world,
+                (
+                    cleanup_sky_level.run_if(restoring_save),
+                    spawn_sky_level_world,
+                )
+                    .chain()
+                    .before(systems::game::setup_game),
+            )
+            .add_systems(
+                OnEnter(GameState::Reviving),
+                (clear_combat_effects, systems::boss::reset_duel),
             )
             .add_systems(
                 Update,
                 (
-                    systems::sky_level::build_merged_sky_colliders,
-                    systems::sky_level::decorate_sky_entities,
-                    systems::sky_level::initialize_player_from_ldtk,
-                    systems::sky_level::activate_map_enemies,
-                    systems::sky_level::update_combat_gates,
-                    systems::sky_level::activate_checkpoints,
-                    systems::sky_level::damage_sky_hazards,
-                    systems::sky_level::detect_sky_goal,
+                    build_merged_sky_colliders,
+                    decorate_sky_entities,
+                    initialize_player_from_ldtk,
+                    (
+                        activate_map_enemies,
+                        update_combat_gates,
+                        activate_checkpoints,
+                        detect_sky_goal,
+                    )
+                        .chain()
+                        .run_if(simulation_ready),
                 )
                     .chain()
+                    .after(systems::game::restore_loaded_game_entities)
+                    .in_set(GameSystemSet::GameLogic)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(
                 Update,
-                systems::sky_level::follow_sky_vista
+                (
+                    (systems::boss::attach_signals, systems::boss::update_signals).chain(),
+                    systems::boss::draw_battle,
+                    systems::hazards::draw_vents,
+                )
+                    .in_set(GameSystemSet::Animation)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                follow_sky_vista
                     .after(systems::interfaces::GameSystemSet::Camera)
                     .run_if(in_state(GameState::Playing)),
             )
-            .add_systems(
-                OnEnter(GameState::Victory),
-                systems::sky_level::setup_victory_ui,
-            )
+            .add_systems(OnEnter(GameState::Victory), setup_victory_ui)
             .add_systems(
                 Update,
-                systems::sky_level::handle_victory_input.run_if(in_state(GameState::Victory)),
+                handle_victory_input.run_if(in_state(GameState::Victory)),
             )
-            .add_systems(
-                OnExit(GameState::Victory),
-                systems::sky_level::cleanup_victory_ui,
-            );
+            .add_systems(OnExit(GameState::Victory), cleanup_victory_ui);
     }
 }

@@ -12,9 +12,9 @@ impl Plugin for PersistencePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            systems::save::auto_save_system
+            systems::save::save_game
                 .in_set(GameSystemSet::Persistence)
-                .run_if(in_state(GameState::Playing)),
+                .run_if(in_state(GameState::Playing).and_then(systems::save::autosave_due)),
         )
         .add_systems(
             Update,
@@ -39,14 +39,15 @@ impl Plugin for PersistencePlugin {
         .add_systems(
             Update,
             systems::pause::handle_pause_input
-                .in_set(GameSystemSet::Input)
+                .in_set(GameSystemSet::Persistence)
                 .run_if(in_state(GameState::Playing).or_else(in_state(GameState::Paused))),
         )
         .add_systems(
-            Update,
-            systems::pause::restore_paused_state
-                .in_set(GameSystemSet::Persistence)
-                .run_if(in_state(GameState::Playing)),
+            OnTransition {
+                exited: GameState::Paused,
+                entered: GameState::Playing,
+            },
+            systems::pause::restore_paused_state,
         );
     }
 }

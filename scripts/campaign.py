@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Author and verify the five campaign blockouts using the production LDtk schema."""
+"""Author and verify campaign stages using the production LDtk schema."""
 import argparse
 import json
 import os
-import shutil
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
 from generate_sky_city_ldtk import (
-    HEIGHT, ROOT, WIDTH, LevelPlan, build_project, recovery_routes,
+    HEIGHT, ROOT, WIDTH, OUTPUT, LevelPlan, build_project, recovery_routes, render_windheart,
 )
 
 ASSETS = ROOT / "assets"
@@ -37,7 +36,7 @@ PLANS = {
             (100, H, 0, 0.7), (140, S, 1, 1.0), (154, H, 1, 0.8),
             (194, F, 0, 0.8), (226, S, 0, 1.0), (242, H, 0, 1.0),
             (263, S, 2, 1.0), (280, H, 2, 1.0), (309, F, 0, 1.0),
-            (365, H, 3, 1.5),
+            (365, H, 3, 3.0),
         ],
         arenas=[(1, 132, 171), (2, 257, 287), (3, 350, 375)],
     ),
@@ -60,7 +59,7 @@ PLANS = {
             (80, H, 0, 0.8), (113, F, 1, 1.0), (135, S, 1, 1.0),
             (159, S, 0, 1.0), (182, H, 0, 0.9), (224, F, 0, 1.0),
             (253, H, 2, 1.1), (269, F, 2, 1.0), (281, S, 2, 1.0),
-            (310, H, 0, 1.0), (362, F, 3, 1.4), (372, H, 3, 1.1),
+            (310, H, 0, 1.0), (362, H, 3, 2.6), (367, S, 3, 2.4),
         ],
         arenas=[(1, 105, 141), (2, 244, 284), (3, 350, 375)],
     ),
@@ -89,7 +88,7 @@ PLANS = {
             (128, F, 1, 1.1), (158, F, 0, 1.0), (186, H, 0, 1.0),
             (206, S, 0, 1.1), (237, F, 0, 1.1), (257, H, 2, 1.2),
             (265, F, 2, 1.1), (274, S, 2, 1.2), (294, F, 0, 1.0),
-            (318, H, 0, 1.0), (368, F, 3, 2.0),
+            (318, H, 0, 1.0), (363, F, 3, 7.0),
         ],
         arenas=[(1, 106, 135), (2, 249, 279), (3, 350, 375)],
     ),
@@ -115,7 +114,7 @@ PLANS = {
             (140, H, 0, 1.2), (156, F, 0, 1.0), (198, F, 0, 1.1),
             (225, H, 0, 1.2), (258, H, 2, 1.2), (270, F, 2, 1.2),
             (282, H, 2, 1.1), (308, F, 0, 1.1), (330, H, 0, 1.2),
-            (363, H, 3, 2.0),
+            (363, H, 3, 3.5),
         ],
         arenas=[(1, 90, 125), (2, 248, 286), (3, 350, 375)],
     ),
@@ -140,8 +139,8 @@ PLANS = {
             (143, H, 1, 1.2), (154, F, 1, 1.1), (165, S, 1, 1.2),
             (190, H, 0, 1.1), (217, F, 0, 1.0), (231, H, 0, 1.1),
             (255, F, 2, 1.2), (268, H, 2, 1.2), (281, H, 2, 1.1),
-            (304, F, 0, 1.1), (325, H, 0, 1.1), (358, H, 3, 1.5),
-            (369, F, 3, 1.5),
+            (304, F, 0, 1.1), (325, H, 0, 1.1), (358, S, 3, 2.8),
+            (369, H, 3, 3.5),
         ],
         arenas=[(1, 132, 168), (2, 246, 284), (3, 350, 375)],
     ),
@@ -215,6 +214,10 @@ def validate(plan: LevelPlan, project: dict) -> None:
     require(starts == [4] and goals == [379], "start or goal")
     require(checkpoints == sorted(set(plan.checkpoints)), "checkpoint order")
     require(set(gates) == {1, 2, 3} and set(enemies) - {0} == set(gates), "arena IDs")
+    bosses = [kind for _, kind, arena, _ in plan.enemies if arena == 3]
+    require(sum(kind != S for kind in bosses) == 1, "expected one boss")
+    require(bosses.count(S) == int(plan.identifier in ("Tidal_Station", "Inverted_Harbor")),
+            "missing or unexpected support")
     for arena, (left, right) in gates.items():
         require(all(left < x < right for x in enemies[arena]), f"enemy outside arena {arena}")
         require(not any(left <= x <= right for x in checkpoints), f"checkpoint in arena {arena}")
@@ -225,7 +228,7 @@ def validate(plan: LevelPlan, project: dict) -> None:
             "final checkpoint or exit")
 
 
-def check_vista(stem: str) -> Path:
+def check_vista(stem: str) -> None:
     path = ASSETS / "images" / "levels" / f"{stem}.png"
     with path.open("rb") as stream:
         header = stream.read(24)
@@ -234,60 +237,46 @@ def check_vista(stem: str) -> Path:
     width, height = struct.unpack(">II", header[16:])
     if height < 720 or abs(width / height - 2.5) > 0.03:
         raise ValueError(f"expected a 2.5:1 panorama, got {width}x{height}: {path}")
-    return path
 
 
 def preview(number: int, client: Path) -> None:
-    """Use the client's existing asset paths, with isolated automatic and manual saves."""
+    """Run the actual campaign client without touching player saves."""
     if not client.is_file():
         raise SystemExit(f"missing {client}, build with cargo build --bin client")
-    stem = PLANS[number].identifier.lower() if number != 4 else "windheart"
-    level = stem if number != 4 else "sky_city_of_winds"
-    vista = check_vista(stem)
-    with tempfile.TemporaryDirectory(prefix=f"emiyashiro-{stem}-") as directory:
-        assets = Path(directory) / "assets"
-        # Copy the selected pair under the names expected by the production client.
-        for relative in ("", "images", "images/levels"):
-            (assets / relative).mkdir()
-            for source in (ASSETS / relative).iterdir():
-                if source in (ASSETS / "images", ASSETS / "levels", ASSETS / "images/levels"):
-                    continue
-                if relative == "images/levels" and source.name == "windheart.png":
-                    continue
-                (assets / relative / source.name).symlink_to(source, target_is_directory=source.is_dir())
-        (assets / "levels").mkdir()
-        shutil.copyfile(ASSETS / "levels" / f"{level}.ldtk", assets / "levels/sky_city_of_winds.ldtk")
-        shutil.copyfile(vista, assets / "images/levels/windheart.png")
+    with tempfile.TemporaryDirectory(prefix="emiyashiro-") as directory:
         subprocess.run([client.resolve()], cwd=directory, check=True,
-                       env={**os.environ, "EMIYASHIRO_ASSET_DIR": str(assets)})
+                       env={**os.environ, "EMIYASHIRO_ASSET_DIR": str(ASSETS),
+                            "EMIYASHIRO_STAGE": str(number)})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     options = parser.add_mutually_exclusive_group(required=True)
-    options.add_argument("--write", action="store_true", help="regenerate the five LDtk files")
+    options.add_argument("--write", action="store_true", help="regenerate all six LDtk files")
     options.add_argument("--check", action="store_true", help="check maps and panoramic assets")
-    options.add_argument("--play", type=int, choices=range(1, 7), help="preview one level on Linux")
+    options.add_argument("--play", type=int, choices=range(1, 7), help="start the campaign at this stage with isolated saves")
     parser.add_argument("--client", type=Path, default=ROOT / "target/debug/client")
     args = parser.parse_args()
     if args.play:
         preview(args.play, args.client)
         return
-    if args.check:
-        check_vista("windheart")
-    for number, plan in PLANS.items():
-        stem = plan.identifier.lower()
-        path = ASSETS / "levels" / f"{stem}.ldtk"
-        project = build_project(plan)
-        validate(plan, project)
-        data = json.dumps(project, separators=(",", ":")) + "\n"
+    for number in range(1, 7):
+        if number == 4:
+            stem, path, data = "windheart", OUTPUT, render_windheart()
+        else:
+            plan = PLANS[number]
+            stem = plan.identifier.lower()
+            path = ASSETS / "levels" / f"{stem}.ldtk"
+            project = build_project(plan)
+            validate(plan, project)
+            data = json.dumps(project, separators=(",", ":")) + "\n"
         if args.write:
             path.write_text(data, encoding="utf-8")
         elif not path.is_file() or path.read_text(encoding="utf-8") != data:
             raise SystemExit(f"stale map: {path}")
         else:
             check_vista(stem)
-        print(f"{number} {stem}: {len(plan.islands)-1} gaps, {len(plan.enemies)} spawns")
+        print(f"{number} {stem}: {path.name}")
 
 
 if __name__ == "__main__":

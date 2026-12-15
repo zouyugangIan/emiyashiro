@@ -53,7 +53,6 @@ impl Plugin for CorePlugin {
                     systems::setup::load_gameplay_tuning,
                     setup_game_resources,
                     setup_animation_data,
-                    systems::save::load_game,
                 ),
             );
     }

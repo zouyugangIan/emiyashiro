@@ -1,9 +1,10 @@
-//! LDtk-authored sky-city level components and runtime state.
+//! LDtk-authored campaign components and runtime state.
 
 use bevy::prelude::*;
 use bevy_ecs_ldtk::prelude::*;
 
-pub const SKY_LEVEL_PATH: &str = "levels/sky_city_of_winds.ldtk";
+use super::{CampaignProgress, Stage};
+
 pub const SKY_LEVEL_GRID: i32 = 32;
 pub const SKY_LEVEL_WIDTH: f32 = 12_288.0;
 pub const SKY_LEVEL_HEIGHT: f32 = 1_536.0;
@@ -13,7 +14,10 @@ pub const SKY_LEVEL_KILL_Y: f32 = -160.0;
 /// Runtime facts shared by physics, camera, death and checkpoint systems.
 #[derive(Resource, Debug, Clone)]
 pub struct SkyLevelRuntime {
+    pub stage: Stage,
     pub active: bool,
+    pub resume_checkpoint: Option<i32>,
+    pub elapsed_ticks: u32,
     pub level_ready: bool,
     pub player_initialized: bool,
     pub bounds: Rect,
@@ -26,7 +30,10 @@ pub struct SkyLevelRuntime {
 impl Default for SkyLevelRuntime {
     fn default() -> Self {
         Self {
+            stage: Stage::default(),
             active: true,
+            resume_checkpoint: None,
+            elapsed_ticks: 0,
             level_ready: false,
             player_initialized: false,
             bounds: Rect::new(0.0, 0.0, SKY_LEVEL_WIDTH, SKY_LEVEL_HEIGHT),
@@ -41,7 +48,17 @@ impl Default for SkyLevelRuntime {
 #[derive(Resource, Debug, Default)]
 pub struct SkyEncounterState {
     pub active_arena: Option<i32>,
-    pub completed_arenas: std::collections::HashSet<i32>,
+    pub completed_arenas: std::collections::BTreeSet<i32>,
+}
+
+impl SkyLevelRuntime {
+    pub fn progress(&self, encounters: &SkyEncounterState) -> CampaignProgress {
+        CampaignProgress {
+            stage: self.stage,
+            checkpoint_id: self.checkpoint_id,
+            completed_arenas: encounters.completed_arenas.clone(),
+        }
+    }
 }
 
 #[derive(Component, Debug, Default, Clone, Copy)]
@@ -161,7 +178,7 @@ pub struct SkyEnemySpawn {
 }
 
 impl SkyEnemySpawn {
-    fn from_entity(entity: &EntityInstance) -> Self {
+    pub(crate) fn from_entity(entity: &EntityInstance) -> Self {
         let kind = match entity
             .get_enum_field("kind")
             .map(String::as_str)
@@ -219,7 +236,7 @@ impl Default for SkyCombatGate {
 }
 
 impl SkyCombatGate {
-    fn from_entity(entity: &EntityInstance) -> Self {
+    pub(crate) fn from_entity(entity: &EntityInstance) -> Self {
         Self {
             arena: entity.get_int_field("arena").copied().unwrap_or_default(),
             height: (entity.height as f32).max(SKY_LEVEL_GRID as f32),

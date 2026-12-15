@@ -14,7 +14,7 @@ use crate::{
         AttackAnimationState, Enemy, EnemyState, EnemyType, FacingDirection, Ground,
         LedgeTraversal, LedgeTraversalPhase, Player, PlayerState, SkyCheckpoint, SkyClimbAnchor,
         SkyCombatGate, SkyEncounterEnemy, SkyEncounterState, SkyEnemyKind, SkyEnemySpawn,
-        SkyGateVisual, SkyLevelRuntime, SkyPlayerStart, Velocity,
+        SkyGateVisual, SkyLevelRuntime, SkyPlayerStart, Stage, Velocity,
     },
     systems::{collision::CollisionBox, sky_level},
 };
@@ -26,7 +26,11 @@ fn asset_path(relative: &str) -> PathBuf {
 }
 
 fn sky_project() -> Value {
-    let source = fs::read_to_string(asset_path("levels/sky_city_of_winds.ldtk"))
+    project_for(Stage::SkyCityOfWinds)
+}
+
+fn project_for(stage: Stage) -> Value {
+    let source = fs::read_to_string(asset_path(stage.spec().map))
         .expect("production LDtk project must be readable");
     serde_json::from_str::<bevy_ecs_ldtk::ldtk::LdtkJson>(&source)
         .expect("bevy_ecs_ldtk must deserialize the production project");
@@ -194,7 +198,7 @@ fn sky_city_gameplay_entities_obey_encounter_contract() {
     };
     assert_eq!(count("PlayerStart"), 1);
     assert_eq!(count("Checkpoint"), 5);
-    assert_eq!(count("EnemySpawn"), 32);
+    assert_eq!(count("EnemySpawn"), 29);
     assert_eq!(count("CombatGate"), 6);
     assert_eq!(count("Goal"), 1);
     assert_eq!(count("ClimbAnchor"), 33);
@@ -241,7 +245,7 @@ fn sky_city_gameplay_entities_obey_encounter_contract() {
     }
     assert_eq!(enemies_per_arena.get(&1), Some(&4));
     assert_eq!(enemies_per_arena.get(&2), Some(&4));
-    assert_eq!(enemies_per_arena.get(&3), Some(&5));
+    assert_eq!(enemies_per_arena.get(&3), Some(&2));
 
     let mut iids = HashSet::new();
     assert!(iids.insert(project["iid"].as_str().expect("project IID")));
@@ -533,6 +537,10 @@ mod traversal {
     };
 
     fn level() -> (App, Vec<sky_level::SkySurface>) {
+        level_for(Stage::SkyCityOfWinds)
+    }
+
+    fn level_for(stage: Stage) -> (App, Vec<sky_level::SkySurface>) {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<GameStats>()
@@ -540,6 +548,7 @@ mod traversal {
             .init_resource::<Time<Fixed>>()
             .insert_resource(SkyLevelRuntime {
                 level_ready: true,
+                stage,
                 ..default()
             })
             .add_systems(
@@ -558,7 +567,7 @@ mod traversal {
         app.world_mut()
             .resource_mut::<Time<Fixed>>()
             .advance_by(Duration::from_secs_f32(1. / 60.));
-        let map = sky_project();
+        let map = project_for(stage);
         let layers = map["levels"][0]["layerInstances"].as_array().unwrap();
         let layer = |name: &str| layers.iter().find(|l| l["__identifier"] == name).unwrap();
         let mut cells = HashSet::new();
@@ -645,43 +654,48 @@ mod traversal {
     }
 
     #[test]
-    fn all_eleven_gaps_are_jumpable_in_both_directions() {
-        let (mut app, surfaces) = level();
-        let road: Vec<_> = surfaces.iter().filter(|s| s.width > 600.).collect();
-        assert_eq!(road.len(), 12);
-        for pair in road.windows(2) {
-            for (from, to, right) in [(pair[0], pair[1], true), (pair[1], pair[0], false)] {
-                let x = if right {
-                    from.left + from.width - 30.
-                } else {
-                    from.left + 30.
-                };
-                let id = place(&mut app, x, from.top);
-                *app.world_mut().resource_mut::<GameInput>() = GameInput {
-                    move_right: right,
-                    move_left: !right,
-                    jump: true,
-                    jump_pressed_this_frame: true,
-                    ..default()
-                };
-                for i in 0..110 {
-                    if i == 35 {
-                        app.world_mut().resource_mut::<GameInput>().jump = false;
+    fn all_campaign_gaps_are_jumpable_in_both_directions() {
+        for stage in Stage::ALL {
+            let (mut app, surfaces) = level_for(stage);
+            let road: Vec<_> = surfaces
+                .iter()
+                .filter(|s| !s.can_drop && s.width > 96.)
+                .collect();
+            assert_eq!(road.len(), [10, 8, 13, 12, 9, 11][stage.number() - 1]);
+            for pair in road.windows(2) {
+                for (from, to, right) in [(pair[0], pair[1], true), (pair[1], pair[0], false)] {
+                    let x = if right {
+                        from.left + from.width - 30.
+                    } else {
+                        from.left + 30.
+                    };
+                    let id = place(&mut app, x, from.top);
+                    *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                        move_right: right,
+                        move_left: !right,
+                        jump: true,
+                        jump_pressed_this_frame: true,
+                        ..default()
+                    };
+                    for i in 0..110 {
+                        if i == 35 {
+                            app.world_mut().resource_mut::<GameInput>().jump = false;
+                        }
+                        if i == 58 {
+                            *app.world_mut().resource_mut::<GameInput>() = default();
+                        }
+                        app.update();
                     }
-                    if i == 58 {
-                        *app.world_mut().resource_mut::<GameInput>() = default();
-                    }
-                    app.update();
+                    let pos = feet(&app, id);
+                    assert!(
+                        app.world().get::<PlayerState>(id).unwrap().is_grounded
+                            && pos.x > to.left
+                            && pos.x < to.left + to.width
+                            && pos.y >= to.top,
+                        "{stage:?} from {from:?} to {to:?}, stopped at {pos:?}"
+                    );
+                    app.world_mut().despawn(id);
                 }
-                let pos = feet(&app, id);
-                assert!(
-                    app.world().get::<PlayerState>(id).unwrap().is_grounded
-                        && pos.x > to.left
-                        && pos.x < to.left + to.width
-                        && pos.y >= to.top,
-                    "from {from:?} to {to:?}, stopped at {pos:?}"
-                );
-                app.world_mut().despawn(id);
             }
         }
     }
@@ -714,39 +728,44 @@ mod traversal {
 
     #[test]
     fn all_rescue_floors_allow_a_return_to_the_lower_bank() {
-        let (mut app, surfaces) = level();
-        let road: Vec<_> = surfaces.iter().filter(|s| s.width > 600.).collect();
-        for banks in road.windows(2) {
-            let center = banks[1].left - 48.;
-            let left = banks[0].top <= banks[1].top;
-            let lower = banks[0].top.min(banks[1].top);
-            let id = place(&mut app, center, lower - 160.);
-            assert!(app.world().get::<PlayerState>(id).unwrap().is_grounded);
-            // Take a vertical jump to the intermediate shelf, then jump to the bank.
-            for step in 0..2 {
-                *app.world_mut().resource_mut::<GameInput>() = GameInput {
-                    move_left: step == 1 && left,
-                    move_right: step == 1 && !left,
-                    jump: true,
-                    jump_pressed_this_frame: true,
-                    ..default()
-                };
-                for tick in 0..100 {
-                    if tick == 37 {
-                        *app.world_mut().resource_mut::<GameInput>() = default();
+        for stage in Stage::ALL {
+            let (mut app, surfaces) = level_for(stage);
+            let road: Vec<_> = surfaces
+                .iter()
+                .filter(|s| !s.can_drop && s.width > 96.)
+                .collect();
+            for banks in road.windows(2) {
+                let center = (banks[0].left + banks[0].width + banks[1].left) * 0.5;
+                let left = banks[0].top <= banks[1].top;
+                let lower = banks[0].top.min(banks[1].top);
+                let id = place(&mut app, center, lower - 160.);
+                assert!(app.world().get::<PlayerState>(id).unwrap().is_grounded);
+                // Take a vertical jump to the intermediate shelf, then jump to the bank.
+                for step in 0..2 {
+                    *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                        move_left: step == 1 && left,
+                        move_right: step == 1 && !left,
+                        jump: true,
+                        jump_pressed_this_frame: true,
+                        ..default()
+                    };
+                    for tick in 0..100 {
+                        if tick == 37 {
+                            *app.world_mut().resource_mut::<GameInput>() = default();
+                        }
+                        app.update();
                     }
-                    app.update();
+                    assert!(
+                        app.world().get::<PlayerState>(id).unwrap().is_grounded,
+                        "gap {center}, step {step}"
+                    );
+                    assert!(
+                        feet(&app, id).y >= lower - if step == 0 { 64. } else { 0. },
+                        "gap {center}, step {step}"
+                    );
                 }
-                assert!(
-                    app.world().get::<PlayerState>(id).unwrap().is_grounded,
-                    "gap {center}, step {step}"
-                );
-                assert!(
-                    feet(&app, id).y >= lower - if step == 0 { 64. } else { 0. },
-                    "gap {center}, step {step}"
-                );
+                app.world_mut().despawn(id);
             }
-            app.world_mut().despawn(id);
         }
     }
 

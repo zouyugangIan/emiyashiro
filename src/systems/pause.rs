@@ -11,6 +11,8 @@ pub struct PauseSnapshotParams<'w, 's> {
         Query<'w, 's, (&'static Transform, &'static Velocity, &'static PlayerState), With<Player>>,
     camera_query: Query<'w, 's, &'static Transform, (With<Camera>, Without<Player>)>,
     game_stats: Res<'w, GameStats>,
+    level: Option<Res<'w, SkyLevelRuntime>>,
+    encounters: Option<Res<'w, SkyEncounterState>>,
     character_selection: Res<'w, CharacterSelection>,
     audio_state_manager: Res<'w, AudioStateManager>,
 }
@@ -123,19 +125,22 @@ pub fn handle_pause_input(
     let quit_just_pressed = keyboard_input.just_pressed(KeyCode::KeyQ);
     *last_escape_state = escape_pressed;
 
-    if !settings_overlay_query.is_empty() {
+    if !settings_overlay_query.is_empty() || !matches!(*next_state, NextState::Unchanged) {
         return;
     }
 
     match current_state.get() {
         GameState::Playing if escape_just_pressed => {
-            let state = capture_game_state(
+            let mut state = capture_game_state(
                 snapshot.player_query,
                 snapshot.camera_query,
                 snapshot.game_stats,
                 snapshot.character_selection,
                 snapshot.audio_state_manager,
             );
+            if let (Some(level), Some(encounters)) = (snapshot.level, snapshot.encounters) {
+                state.campaign = Some(level.progress(&encounters));
+            }
             pause_manager.pause_game(state);
             NextState::set_if_neq(&mut next_state, GameState::Paused);
         }
@@ -150,19 +155,9 @@ pub fn handle_pause_input(
     }
 }
 
-pub fn restore_paused_state(
-    mut pause_manager: ResMut<PauseManager>,
-    current_state: Res<State<GameState>>,
-    next_state: Res<NextState<GameState>>,
-    restore: RestorePausedParams,
-) {
-    if matches!(next_state.as_ref(), NextState::Pending(GameState::Paused))
-        || *current_state.get() != GameState::Playing
-        || !pause_manager.is_paused
-    {
-        return;
-    }
-
+/// Run only when resuming. Consuming the snapshot during the frame that
+/// requests a pause would leave the save dialog with no state to write.
+pub fn restore_paused_state(mut pause_manager: ResMut<PauseManager>, restore: RestorePausedParams) {
     if let Some(state) = pause_manager.resume_game() {
         restore_game_state(
             state,

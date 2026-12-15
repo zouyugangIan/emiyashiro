@@ -13,6 +13,7 @@ impl Plugin for UiPlugin {
         app.add_systems(
             OnEnter(GameState::Menu),
             (
+                systems::save::load_game.run_if(run_once),
                 systems::game::cleanup_game,
                 systems::ui::cleanup_game_hud,
                 systems::scene_decoration::cleanup_scene_decorations,
@@ -27,6 +28,8 @@ impl Plugin for UiPlugin {
             Update,
             (
                 (
+                    systems::menu::select_stage,
+                    systems::menu::continue_run,
                     systems::menu::handle_character_select,
                     systems::menu::handle_start_button,
                 )
@@ -50,7 +53,7 @@ impl Plugin for UiPlugin {
         .add_systems(OnEnter(GameState::Playing), systems::ui::setup_game_hud)
         .add_systems(
             Update,
-            systems::ui::update_game_hud
+            (systems::ui::update_game_hud, systems::ui::update_boss_hud)
                 .in_set(GameSystemSet::UI)
                 .run_if(in_state(GameState::Playing)),
         )

@@ -170,9 +170,9 @@ pub fn revive_player(
         if let Some(mut motion) = motion {
             *motion = default();
         }
-        game_stats.distance_traveled = 0.0;
-        game_stats.jump_count = 0;
-        game_stats.play_time = 0.0;
+        if !is_sky_level {
+            *game_stats = GameStats::default();
+        }
 
         NextState::set_if_neq(&mut next_state, GameState::Playing);
     }

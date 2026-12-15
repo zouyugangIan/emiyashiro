@@ -15,8 +15,9 @@ use bevy::prelude::*;
 use std::path::PathBuf;
 
 use crate::{
+    components::{SkyEncounterState, SkyLevelRuntime},
     resources::{CompleteGameState, GameStats, SaveFileData, SaveFileMetadata, SaveManager},
-    states::{CharacterSelection, GameState},
+    states::CharacterSelection,
     systems::error_handling::SaveSystemError,
 };
 
@@ -27,54 +28,34 @@ pub fn save_game(
     game_stats: Res<GameStats>,
     character_selection: Res<CharacterSelection>,
     mut save_manager: ResMut<SaveManager>,
+    level: Option<Res<SkyLevelRuntime>>,
+    encounters: Option<Res<SkyEncounterState>>,
 ) {
-    let previous_state = save_manager
-        .current_save
-        .as_ref()
-        .map(|save| &save.game_state);
     let save_timestamp = chrono::Utc::now();
-    let best_distance = game_stats.distance_traveled.max(
-        previous_state
-            .map(|state| state.distance_traveled)
-            .unwrap_or(0.0),
-    );
-    let total_jumps =
-        game_stats.jump_count + previous_state.map(|state| state.jump_count).unwrap_or(0);
-    let total_play_time =
-        game_stats.play_time + previous_state.map(|state| state.play_time).unwrap_or(0.0);
-
+    let campaign = level
+        .zip(encounters)
+        .map(|(level, arenas)| level.progress(&arenas));
     let save_path = PathBuf::from(&save_manager.save_file_path);
-    let mut metadata = save_manager
-        .current_save
-        .as_ref()
-        .map(|save| save.metadata.clone())
-        .unwrap_or_else(|| SaveFileMetadata {
-            name: AUTOSAVE_NAME.to_string(),
-            score: 0,
-            distance: 0.0,
-            play_time: 0.0,
-            save_timestamp,
-            file_path: save_path.to_string_lossy().to_string(),
-            selected_character: character_selection.selected_character.clone(),
-        });
-
     let mut state = CompleteGameState {
         selected_character: character_selection.selected_character.clone(),
-        distance_traveled: best_distance,
-        jump_count: total_jumps,
-        play_time: total_play_time,
+        campaign,
+        distance_traveled: game_stats.distance_traveled,
+        jump_count: game_stats.jump_count,
+        play_time: game_stats.play_time,
         save_timestamp,
         ..Default::default()
     };
     state.score = (state.distance_traveled * 10.0) as u32 + state.jump_count * 50;
 
-    metadata.score = state.score;
-    metadata.distance = state.distance_traveled;
-    metadata.play_time = state.play_time;
-    metadata.save_timestamp = save_timestamp;
-    metadata.file_path = save_path.to_string_lossy().to_string();
-    metadata.selected_character = state.selected_character.clone();
-
+    let metadata = SaveFileMetadata {
+        name: AUTOSAVE_NAME.into(),
+        score: state.score,
+        distance: state.distance_traveled,
+        play_time: state.play_time,
+        save_timestamp,
+        file_path: save_path.to_string_lossy().into_owned(),
+        selected_character: state.selected_character.clone(),
+    };
     let save_data = SaveFileData::new(metadata, state);
     match io::write_save_file(&save_path, &save_data) {
         Ok(()) => {
@@ -111,22 +92,36 @@ pub fn load_game(
     }
 }
 
-/// Saves every 30 seconds while gameplay is active.
-pub fn auto_save_system(
-    mut timer: Local<Timer>,
+/// Save on new lanterns and arena clears, plus a periodic refresh of run statistics.
+pub fn autosave_due(
+    mut timer: Local<f32>,
     time: Res<Time>,
-    game_stats: Res<GameStats>,
-    character_selection: Res<CharacterSelection>,
-    save_manager: ResMut<SaveManager>,
-    current_state: Res<State<GameState>>,
-) {
-    if timer.duration().is_zero() {
-        timer.set_duration(std::time::Duration::from_secs(30));
-        timer.set_mode(bevy::time::TimerMode::Repeating);
+    level: Res<SkyLevelRuntime>,
+    encounters: Res<SkyEncounterState>,
+    saves: Res<SaveManager>,
+) -> bool {
+    if !level.level_ready || !level.player_initialized {
+        return false;
     }
-    timer.tick(time.delta());
-
-    if timer.just_finished() && *current_state.get() == GameState::Playing {
-        save_game(game_stats, character_selection, save_manager);
+    *timer += time.delta_secs();
+    let previous = saves
+        .current_save
+        .as_ref()
+        .and_then(|s| s.game_state.campaign.as_ref());
+    let changed = previous.is_none_or(|p| {
+        p.stage != level.stage
+            || p.checkpoint_id != level.checkpoint_id
+            || p.completed_arenas != encounters.completed_arenas
+    });
+    let advanced = previous.is_some_and(|p| {
+        p.stage.next() == Some(level.stage) && p.completed_arenas.contains(&crate::BOSS_ARENA)
+    });
+    if *timer >= 30.
+        || (changed
+            && (advanced || level.checkpoint_id > 0 || !encounters.completed_arenas.is_empty()))
+    {
+        *timer = 0.;
+        return true;
     }
+    false
 }

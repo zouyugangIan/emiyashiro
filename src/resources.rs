@@ -483,6 +483,9 @@ impl Default for SaveManager {
 /// 完整游戏状态 - 用于暂停存档系统
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct CompleteGameState {
+    // Missing in pre-campaign v2 saves, which always belonged to Windheart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<crate::components::CampaignProgress>,
     // Player state
     #[serde(with = "vec3_serde")]
     pub player_position: Vec3,
@@ -559,6 +562,7 @@ pub enum EntityType {
 impl Default for CompleteGameState {
     fn default() -> Self {
         Self {
+            campaign: None,
             player_position: Vec3::ZERO,
             player_velocity: crate::components::Velocity { x: 0.0, y: 0.0 },
             player_grounded: true,

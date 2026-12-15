@@ -377,8 +377,8 @@ def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
         (306, 315, 18, 2, 2),
         (326, 334, 17, 2, 2),
         (338, 347, 20, 2, 2),
-        (358, 366, 14, 2, 1),
-        (370, 380, 17, 2, 1),
+        (360, 364, 15, 2, 1),
+        (367, 370, 15, 2, 1),
     ]:
         platform(*args)
 
@@ -399,6 +399,9 @@ def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
     wind_column(253, 11, 19)
     wind_column(319, 12, 22)
     wind_column(351, 11, 21)
+    # A sealed shaft always has an accessible twin on the opposite side.
+    wind_column(356, 10, 17)
+    wind_column(372, 10, 17)
 
     # Readable hazard groupings with safe landing space around each group.
     for x, y in [
@@ -411,7 +414,6 @@ def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
         (277, 19), (278, 19),
         (311, 18),
         (343, 20),
-        (373, 17), (374, 17),
     ]:
         hazard(x, y)
 
@@ -476,7 +478,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
                 "#6FE8FF",
             )
 
-    checkpoints = plan.checkpoints if plan else [5, 112, 205, 302, 360]
+    checkpoints = plan.checkpoints if plan else [5, 112, 205, 302, 348]
     for checkpoint_id, x in enumerate(checkpoints):
         add_gameplay(
             "Checkpoint",
@@ -500,10 +502,8 @@ def build_project(plan: LevelPlan | None = None) -> dict:
         (263, "Slime", 2, 1.4), (269, "Familiar", 2, 1.35),
         (275, "Slime", 2, 1.5), (281, "HeroicSpirit", 2, 1.55),
         (297, "Familiar", 0, 1.4), (312, "HeroicSpirit", 0, 1.25),
-        (328, "Slime", 0, 1.5), (344, "Familiar", 0, 1.45),
-        (359, "Slime", 3, 1.7), (364, "Familiar", 3, 1.6),
-        (369, "HeroicSpirit", 3, 1.8), (375, "Familiar", 3, 1.8),
-        (379, "HeroicSpirit", 3, 2.8),
+        (328, "Slime", 0, 1.5), (340, "Slime", 0, 1.45),
+        (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 3.5),
     ]
     for x, kind, arena, health in enemy_spawns:
         patrol_range = 160.0 if arena else {
@@ -511,10 +511,15 @@ def build_project(plan: LevelPlan | None = None) -> dict:
             "Familiar": 144.0,
             "HeroicSpirit": 112.0,
         }[kind]
+        # Walk the tutorial guard to the bridge lip. Runtime clamping still
+        # keeps both feet on the island while the player waits across the gap.
+        if plan and plan.identifier == "Dusk_Coast" and x == 100:
+            patrol_range = 384.0
         add_gameplay(
             "EnemySpawn",
             x,
-            surface_y(collision, x),
+            # The hive and tether sit below the catwalk, the wind seal above it.
+            islands[-1][2] if plan and arena == 3 and kind == "Slime" else surface_y(collision, x),
             [
                 field_instance("kind", enemy_kind_field_uid, "LocalEnum.EnemyKind", kind),
                 field_instance("arena", enemy_arena_field_uid, "Int", arena),
@@ -524,7 +529,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
             {"Slime": "#78D689", "Familiar": "#A8A0FF", "HeroicSpirit": "#E85D75"}[kind],
         )
 
-    arenas = plan.arenas if plan else [(1, 130, 158), (2, 258, 286), (3, 354, 382)]
+    arenas = plan.arenas if plan else [(1, 130, 158), (2, 258, 286), (3, 354, 376)]
     for arena, left, right in arenas:
         for x in (left, right):
             add_gameplay(
@@ -770,6 +775,10 @@ def build_project(plan: LevelPlan | None = None) -> dict:
     }
 
 
+def render_windheart() -> str:
+    return json.dumps(build_project(), ensure_ascii=False, indent=2) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -778,7 +787,7 @@ def main() -> None:
         help="fail when the committed LDtk project differs from deterministic output",
     )
     args = parser.parse_args()
-    rendered = json.dumps(build_project(), ensure_ascii=False, indent=2) + "\n"
+    rendered = render_windheart()
     if args.check:
         if not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != rendered:
             raise SystemExit(f"generated LDtk project is stale: {OUTPUT}")

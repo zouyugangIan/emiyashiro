@@ -46,6 +46,7 @@ impl Plugin for GameplayPlugin {
                     systems::combat::resolve_pending_knife_attacks,
                 )
                     .chain()
+                    .run_if(systems::sky_level::simulation_ready)
                     .in_set(GameSystemSet::Input)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -101,6 +102,8 @@ impl Plugin for GameplayPlugin {
                         systems::combat::knife_enemy_collision,
                         systems::combat::enemy_projectile_player_collision,
                         systems::combat::player_enemy_collision,
+                        systems::boss::tick_duel,
+                        systems::hazards::tick_hazards,
                         systems::death::check_player_fall_death,
                         systems::shirou::shroud_health_drain,
                         systems::combat::apply_damage_events,
@@ -108,6 +111,7 @@ impl Plugin for GameplayPlugin {
                         .chain(),
                 )
                     .chain()
+                    .run_if(systems::sky_level::simulation_ready)
                     .in_set(GameSystemSet::GameLogic)
                     .run_if(in_state(GameState::Playing)),
             );

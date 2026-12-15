@@ -66,6 +66,7 @@ pub fn camera_follow(
     time: Res<Time>,
     sky_level: Option<Res<SkyLevelRuntime>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    duels: Query<(&super::boss::Duel, &EnemyState)>,
 ) {
     let delta_time = time.delta_secs();
 
@@ -80,7 +81,12 @@ pub fn camera_follow(
                 let min = level.bounds.min + half;
                 let max = level.bounds.max - half;
                 let look = Vec2::new((player_velocity.x * 0.45).clamp(-130., 130.), 86.);
-                let target = (player_transform.translation.truncate() + look).clamp(min, max);
+                let target = duels
+                    .iter()
+                    .find(|(_, enemy)| enemy.is_alive)
+                    .map(|(duel, _)| duel.camera_focus(player_transform.translation.y))
+                    .unwrap_or(player_transform.translation.truncate() + look)
+                    .clamp(min, max);
                 let center = camera_transform.translation.truncate();
                 let snap = ((target - center).abs() / view.max(Vec2::ONE)).max_element() > 0.45;
                 let weight = if snap {

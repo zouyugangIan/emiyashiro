@@ -36,29 +36,38 @@ fn main() {
         .unwrap_or_else(|_| resolve_asset_dir());
     eprintln!("[bootstrap] asset_dir={}", asset_dir.display());
 
-    App::new()
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    file_path: asset_dir.to_string_lossy().into_owned(),
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "EmiyaShiro (G-Engine)".into(),
-                        resolution: (1920, 1024).into(),
-                        resizable: true,
-                        resize_constraints: WindowResizeConstraints {
-                            min_width: 960.0,
-                            min_height: 540.0,
-                            ..default()
-                        },
-                        present_mode: PresentMode::AutoVsync,
+    let mut app = App::new();
+    if let Ok(number) = std::env::var("EMIYASHIRO_STAGE") {
+        let stage = number
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|i| emiyashiro::Stage::ALL.get(i))
+            .expect("EMIYASHIRO_STAGE must be in 1..=6");
+        app.insert_resource(emiyashiro::systems::sky_level::StageSelection(*stage));
+    }
+    app.add_plugins(
+        DefaultPlugins
+            .set(AssetPlugin {
+                file_path: asset_dir.to_string_lossy().into_owned(),
+                ..default()
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "EmiyaShiro (G-Engine)".into(),
+                    resolution: (1920, 1024).into(),
+                    resizable: true,
+                    resize_constraints: WindowResizeConstraints {
+                        min_width: 960.0,
+                        min_height: 540.0,
                         ..default()
-                    }),
+                    },
+                    present_mode: PresentMode::AutoVsync,
                     ..default()
                 }),
-        )
-        .add_plugins(EmiyaShiroClientPlugin)
-        .run();
+                ..default()
+            }),
+    )
+    .add_plugins(EmiyaShiroClientPlugin)
+    .run();
 }

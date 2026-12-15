@@ -1,0 +1,454 @@
+//! Exercise serialized placements, the actual gate, hit, retry and goal systems
+//! together. No window, network, real user save or wall-clock waits are involved.
+use crate::{
+    CompleteGameState, GameConfig,
+    components::*,
+    events::*,
+    states::GameState,
+    systems::{
+        boss::{self, BossPart, Duel},
+        collision::CollisionBox,
+        combat, sky_level,
+        ui::LoadedGameState,
+    },
+};
+use bevy::{asset::AssetPlugin, prelude::*};
+use bevy_ecs_ldtk::{
+    ldtk::LdtkJson,
+    prelude::{GridCoords, LdtkProject},
+};
+use std::{fs, path::Path};
+
+fn test_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<LdtkProject>()
+        .init_resource::<SkyLevelRuntime>()
+        .init_resource::<SkyEncounterState>()
+        .init_resource::<LoadedGameState>()
+        .init_resource::<NextState<GameState>>()
+        .add_message::<DamageEvent>()
+        .add_message::<CameraImpulseEvent>();
+    app
+}
+
+fn load_arena(app: &mut App, stage: Stage) -> Entity {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let spec = stage.spec();
+    let map: LdtkJson = serde_json::from_slice(&fs::read(assets.join(spec.map)).unwrap()).unwrap();
+    assert!(assets.join(spec.vista).is_file());
+    let layers = map.levels[0].layer_instances.as_ref().unwrap();
+    let grid = layers.iter().find(|l| l.identifier == "Collision").unwrap();
+    let cells = grid
+        .int_grid_csv
+        .iter()
+        .enumerate()
+        .filter(|(_, tile)| matches!(tile, 1 | 2))
+        .map(|(i, _)| {
+            GridCoords::new(
+                i as i32 % grid.c_wid,
+                grid.c_hei - 1 - i as i32 / grid.c_wid,
+            )
+        })
+        .collect();
+    let world = app.world_mut();
+    world.resource_mut::<SkyLevelRuntime>().stage = stage;
+    for surface in sky_level::sky_surfaces(&cells) {
+        world.spawn((
+            SkyMergedCollider {
+                can_drop: surface.can_drop,
+            },
+            Transform::from_xyz(surface.left + surface.width * 0.5, surface.top - 4., 0.),
+            CollisionBox::new(Vec2::new(surface.width, 8.)),
+        ));
+    }
+    let gameplay = layers.iter().find(|l| l.identifier == "Gameplay").unwrap();
+    let mut gates = vec![];
+    let mut lanterns = vec![];
+    for e in &gameplay.entity_instances {
+        let coords = GridCoords::new(e.grid.x, grid.c_hei - 1 - e.grid.y);
+        match e.identifier.as_str() {
+            "EnemySpawn" => {
+                let spawn = SkyEnemySpawn::from_entity(e);
+                if spawn.arena == BOSS_ARENA {
+                    world.spawn((spawn, coords));
+                }
+            }
+            "CombatGate" => {
+                let gate = SkyCombatGate::from_entity(e);
+                if gate.arena == BOSS_ARENA {
+                    gates.push(coords.x);
+                    world.spawn((gate, coords, SkyGateVisual, Sprite::default()));
+                }
+            }
+            "Checkpoint" => lanterns.push(coords.x),
+            "Goal" => {
+                world.spawn((SkyGoal, coords));
+            }
+            _ => {}
+        }
+    }
+    gates.sort();
+    assert_eq!(gates.len(), 2);
+    assert_eq!(lanterns.len(), 5);
+    assert!((4..=8).contains(&(gates[0] - lanterns[4])));
+    assert!(gates[1] < 379);
+    world
+        .spawn((
+            Player,
+            Transform::from_xyz(344.5 * 32., 350., 1.),
+            CollisionBox::new(GameConfig::PLAYER_SIZE),
+        ))
+        .id()
+}
+
+fn hit(app: &mut App, target: Entity) {
+    app.world_mut().write_message(DamageEvent {
+        target,
+        amount: 999.,
+        source: DamageSource::Knife,
+    });
+    app.update();
+}
+
+#[test]
+fn every_final_gate_requires_a_vulnerable_boss_and_opens_after_the_kill() {
+    for stage in Stage::ALL {
+        let mut app = test_app();
+        let player = load_arena(&mut app, stage);
+        app.add_systems(
+            Update,
+            (
+                sky_level::activate_map_enemies,
+                boss::tick_duel,
+                combat::apply_damage_events,
+                sky_level::update_combat_gates,
+                sky_level::detect_sky_goal,
+            )
+                .chain(),
+        );
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&BossPart>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation
+            .x = 361. * 32.;
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<SkyEncounterState>().active_arena,
+            Some(BOSS_ARENA)
+        );
+        let core = app
+            .world_mut()
+            .query_filtered::<Entity, With<Duel>>()
+            .single(app.world())
+            .unwrap();
+        let ward = app
+            .world_mut()
+            .query::<(Entity, &BossPart)>()
+            .iter(app.world())
+            .find(|(_, part)| **part == BossPart::Ward)
+            .map(|(id, _)| id);
+        assert_eq!(ward.is_some(), stage.spec().support.is_some(), "{stage:?}");
+        hit(&mut app, core);
+        let health = app.world().get::<EnemyState>(core).unwrap();
+        assert_eq!(health.health, health.max_health);
+        if let Some(ward) = ward {
+            hit(&mut app, ward);
+        }
+        for _ in 0..240 {
+            if app.world().get::<Duel>(core).unwrap().vulnerable() {
+                break;
+            }
+            app.update();
+        }
+        hit(&mut app, core);
+        assert!(
+            app.world()
+                .resource::<SkyEncounterState>()
+                .completed_arenas
+                .contains(&BOSS_ARENA),
+            "{stage:?}"
+        );
+        assert_eq!(
+            app.world_mut().query::<&Ground>().iter(app.world()).count(),
+            0
+        );
+        let cell = app
+            .world_mut()
+            .query_filtered::<&GridCoords, With<SkyGoal>>()
+            .single(app.world())
+            .unwrap();
+        let goal = Vec3::new(cell.x as f32 * 32. + 16., cell.y as f32 * 32. + 30., 1.);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = goal;
+        app.update();
+        assert!(matches!(
+            app.world().resource::<NextState<GameState>>(),
+            NextState::PendingIfNeq(GameState::Victory)
+        ));
+    }
+}
+
+#[test]
+fn load_a_different_map_replaces_world_and_restores_only_its_own_arenas() {
+    let mut app = test_app();
+    let world = app.world_mut();
+    let stale = world.spawn((SkyLevelOwned, SkyLevelWorld)).id();
+    let projectile = world.spawn(Projectile).id();
+    world
+        .resource_mut::<SkyEncounterState>()
+        .completed_arenas
+        .insert(3);
+    world.resource_mut::<SkyLevelRuntime>().stage = Stage::DuskCoast;
+    world.resource_mut::<LoadedGameState>().state = Some(CompleteGameState {
+        campaign: Some(CampaignProgress {
+            stage: Stage::MoonCity,
+            checkpoint_id: 3,
+            completed_arenas: [1, 2].into(),
+        }),
+        ..default()
+    });
+    world.resource_mut::<LoadedGameState>().should_restore = true;
+    app.add_systems(
+        Update,
+        (
+            sky_level::cleanup_sky_level,
+            sky_level::spawn_sky_level_world,
+        )
+            .chain(),
+    );
+    app.update();
+    let world = app.world_mut();
+    assert!(world.get_entity(stale).is_err() && world.get_entity(projectile).is_err());
+    assert_eq!(world.query::<&SkyLevelWorld>().iter(world).count(), 1);
+    let level = world.resource::<SkyLevelRuntime>();
+    assert_eq!(level.stage, Stage::MoonCity);
+    assert_eq!(level.resume_checkpoint, Some(3));
+    assert!(!level.level_ready);
+    assert_eq!(
+        world.resource::<SkyEncounterState>().completed_arenas,
+        [1, 2].into()
+    );
+}
+
+#[test]
+fn legacy_v2_saves_restore_windheart_and_preserve_their_checksum_shape() {
+    let mut app = test_app();
+    let state: CompleteGameState =
+        serde_json::from_value(serde_json::to_value(CompleteGameState::default()).unwrap())
+            .unwrap();
+    assert!(
+        serde_json::to_value(&state)
+            .unwrap()
+            .get("campaign")
+            .is_none()
+    );
+    let mut loaded = app.world_mut().resource_mut::<LoadedGameState>();
+    loaded.state = Some(CompleteGameState {
+        player_position: Vec3::new(3400., 400., 1.),
+        ..state
+    });
+    loaded.should_restore = true;
+    app.add_systems(Update, sky_level::spawn_sky_level_world);
+    app.update();
+    let level = app.world().resource::<SkyLevelRuntime>();
+    assert_eq!(level.stage, Stage::SkyCityOfWinds);
+    assert!(level.player_initialized && level.checkpoint_needs_reconciliation);
+}
+
+#[test]
+fn retry_rearms_the_ward_and_removes_attacks_without_erasing_prior_gates() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = test_app();
+    let player = load_arena(&mut app, Stage::InvertedHarbor);
+    let world = app.world_mut();
+    world.resource_mut::<SkyEncounterState>().completed_arenas = [1, 2].into();
+    let start = world.get::<Transform>(player).unwrap().translation;
+    world.get_mut::<Transform>(player).unwrap().translation.x = 361. * 32.;
+    world
+        .run_system_once(sky_level::update_combat_gates)
+        .unwrap();
+    world
+        .run_system_once(sky_level::activate_map_enemies)
+        .unwrap();
+    let mut actors = world.query::<(Entity, &BossPart)>();
+    let ward = actors
+        .iter(world)
+        .find(|(_, p)| **p == BossPart::Ward)
+        .unwrap()
+        .0;
+    world.despawn(ward);
+    let projectile = world.spawn(Projectile).id();
+    world.run_system_once(boss::reset_duel).unwrap();
+    world
+        .run_system_once(sky_level::clear_combat_effects)
+        .unwrap();
+    world.get_mut::<Transform>(player).unwrap().translation = start;
+    world
+        .run_system_once(sky_level::update_combat_gates)
+        .unwrap();
+    assert!(world.get_entity(projectile).is_err());
+    assert_eq!(actors.iter(world).count(), 0);
+    assert_eq!(world.query::<&Ground>().iter(world).count(), 0);
+    assert_eq!(
+        world.resource::<SkyEncounterState>().completed_arenas,
+        [1, 2].into()
+    );
+    world.get_mut::<Transform>(player).unwrap().translation.x = 361. * 32.;
+    world
+        .run_system_once(sky_level::update_combat_gates)
+        .unwrap();
+    world
+        .run_system_once(sky_level::activate_map_enemies)
+        .unwrap();
+    assert_eq!(actors.iter(world).count(), 2);
+    assert_eq!(world.query::<&Duel>().iter(world).count(), 1);
+}
+
+#[test]
+fn stage_clear_advances_once_and_the_final_enter_returns_to_menu() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = test_app();
+    let world = app.world_mut();
+    let mut keys = ButtonInput::default();
+    keys.press(KeyCode::Enter);
+    world.insert_resource(keys);
+    for stage in Stage::ALL {
+        assert_eq!(world.resource::<SkyLevelRuntime>().stage, stage);
+        world.resource_mut::<SkyEncounterState>().completed_arenas = [1, 2, 3].into();
+        world
+            .run_system_once(sky_level::handle_victory_input)
+            .unwrap();
+        let next = world.resource::<NextState<GameState>>();
+        if stage == Stage::InvertedHarbor {
+            assert!(matches!(next, NextState::PendingIfNeq(GameState::Menu)));
+        } else {
+            assert!(matches!(next, NextState::PendingIfNeq(GameState::Playing)));
+            world.run_system_once(sky_level::cleanup_sky_level).unwrap();
+            world.run_system_once(sky_level::advance_stage).unwrap();
+            assert!(
+                world
+                    .resource::<SkyEncounterState>()
+                    .completed_arenas
+                    .is_empty()
+            );
+            assert!(!world.resource::<SkyLevelRuntime>().level_ready);
+        }
+    }
+}
+
+#[test]
+fn saved_lantern_is_resolved_from_the_map_and_backtracking_cannot_undo_it() {
+    let mut app = test_app();
+    app.add_systems(
+        Update,
+        (
+            sky_level::initialize_player_from_ldtk,
+            sky_level::activate_checkpoints,
+        )
+            .chain(),
+    );
+    let world = app.world_mut();
+    world.spawn((SkyPlayerStart, GridCoords::new(4, 9)));
+    world.spawn((SkyCheckpoint { id: 1 }, GridCoords::new(66, 10)));
+    world.spawn((SkyCheckpoint { id: 4 }, GridCoords::new(344, 19)));
+    let player = world
+        .spawn((
+            Player,
+            Transform::default(),
+            PlayerState::default(),
+            Velocity::new(1., 1.),
+        ))
+        .id();
+    world.resource_mut::<SkyLevelRuntime>().resume_checkpoint = Some(4);
+    app.update();
+    assert!(!app.world().resource::<SkyLevelRuntime>().player_initialized);
+    app.world_mut()
+        .resource_mut::<SkyLevelRuntime>()
+        .level_ready = true;
+    app.update();
+    let expected = Vec3::new(344.5 * 32., 19. * 32. + 30., 1.);
+    assert_eq!(
+        app.world().get::<Transform>(player).unwrap().translation,
+        expected
+    );
+    app.world_mut()
+        .get_mut::<Transform>(player)
+        .unwrap()
+        .translation
+        .x = 100.;
+    app.update();
+    let level = app.world().resource::<SkyLevelRuntime>();
+    assert_eq!(level.checkpoint_id, 4);
+    assert_eq!(level.checkpoint_position, expected);
+}
+
+#[test]
+fn pause_preserves_the_campaign_snapshot_for_manual_save_until_resume() {
+    use crate::{AudioStateManager, CharacterSelection, GameStats, PauseManager, systems::pause};
+    let mut app = test_app();
+    app.add_plugins(bevy::state::app::StatesPlugin)
+        .init_state::<GameState>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<GameStats>()
+        .init_resource::<CharacterSelection>()
+        .init_resource::<AudioStateManager>()
+        .init_resource::<PauseManager>()
+        .add_systems(Update, pause::handle_pause_input)
+        .add_systems(
+            OnTransition {
+                exited: GameState::Paused,
+                entered: GameState::Playing,
+            },
+            pause::restore_paused_state,
+        );
+    let world = app.world_mut();
+    world.resource_mut::<SkyLevelRuntime>().stage = Stage::RedCanyon;
+    world.resource_mut::<SkyLevelRuntime>().checkpoint_id = 2;
+    world
+        .resource_mut::<SkyEncounterState>()
+        .completed_arenas
+        .insert(1);
+    world
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Playing);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.update();
+    app.update();
+    let snapshot = app
+        .world()
+        .resource::<PauseManager>()
+        .preserved_state
+        .as_ref()
+        .unwrap();
+    let stored: CompleteGameState =
+        serde_json::from_slice(&serde_json::to_vec(snapshot).unwrap()).unwrap();
+    assert_eq!(
+        stored.campaign.unwrap(),
+        CampaignProgress {
+            stage: Stage::RedCanyon,
+            checkpoint_id: 2,
+            completed_arenas: [1].into()
+        }
+    );
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Playing);
+    app.update();
+    assert!(!app.world().resource::<PauseManager>().is_paused);
+}

@@ -12,6 +12,7 @@ type GroundCollisionQuery<'w, 's> = Query<
         &'static Transform,
         &'static CollisionBox,
         Option<&'static SkyMergedCollider>,
+        Has<SkyCombatGate>,
     ),
     (With<Ground>, Without<Player>),
 >;
@@ -122,11 +123,18 @@ pub fn collision_detection_system(
     let mut bounds = body.world_bounds(transform.translation);
     let mut grounded = false;
     // Gates and legacy solid walls are the only full AABBs.
-    for (pose, collider, surface) in &ground_query {
+    for (pose, collider, surface, gate) in &ground_query {
         if collider.is_trigger || surface.is_some() {
             continue;
         }
-        let hit = check_aabb_collision(&bounds, &collider.world_bounds(pose.translation));
+        let mut wall = collider.world_bounds(pose.translation);
+        if gate {
+            // A closed gate seals the entire vertical route, including a wind
+            // launch above the artwork. Its base must not push feet underground.
+            wall.min.y = SKY_LEVEL_KILL_Y;
+            wall.max.y = SKY_LEVEL_HEIGHT;
+        }
+        let hit = check_aabb_collision(&bounds, &wall);
         if hit.collided {
             resolve_collision(&mut transform, &mut velocity, &hit);
             bounds = body.world_bounds(transform.translation);
@@ -142,7 +150,7 @@ pub fn collision_detection_system(
         .unwrap_or(bounds.min.y);
     let mut landing: Option<(f32, bool)> = None;
     if velocity.y <= 0.0 {
-        for (pose, collider, surface) in &ground_query {
+        for (pose, collider, surface, _) in &ground_query {
             let Some(surface) = surface else { continue };
             let platform = collider.world_bounds(pose.translation);
             let top = platform.max.y;

@@ -1,4 +1,7 @@
-use crate::{StartLoadGame, StartSaveGame};
+use crate::{
+    StartLoadGame, StartSaveGame,
+    systems::boss::{BossPart, Duel},
+};
 use crate::{components::*, resources::*, states::*, systems::settings_ui::PauseSettingsButton};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -21,6 +24,15 @@ pub struct HealthDisplay;
 
 #[derive(Component)]
 pub struct ControlsHint;
+
+#[derive(Component)]
+pub struct BossBar(BossPart);
+
+#[derive(Component)]
+pub struct BossFill(BossPart);
+
+#[derive(Component)]
+pub struct BossName(BossPart);
 
 // Enhanced Pause System UI Components
 #[derive(Component)]
@@ -310,6 +322,57 @@ pub fn setup_game_hud(
                     ),
                 ],
             ));
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(18.),
+                right: Val::Px(18.),
+                width: Val::Px(270.),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.),
+                ..default()
+            })
+            .with_children(|bars| {
+                for part in [BossPart::Core, BossPart::Ward] {
+                    bars.spawn((
+                        BossBar(part),
+                        panel,
+                        Node {
+                            display: Display::None,
+                            flex_direction: FlexDirection::Column,
+                            padding: UiRect::axes(Val::Px(14.), Val::Px(8.)),
+                            row_gap: Val::Px(5.),
+                            ..default()
+                        },
+                        children![
+                            (
+                                BossName(part),
+                                Text::new(""),
+                                font(16.),
+                                TextColor(Color::WHITE)
+                            ),
+                            (
+                                Node {
+                                    height: Val::Px(6.),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb_u8(64, 66, 83)),
+                                children![(
+                                    BossFill(part),
+                                    Node {
+                                        height: Val::Percent(100.),
+                                        ..default()
+                                    },
+                                    BackgroundColor(if part == BossPart::Core {
+                                        Color::srgb_u8(251, 129, 118)
+                                    } else {
+                                        Color::srgb_u8(255, 215, 133)
+                                    })
+                                )]
+                            ),
+                        ],
+                    ));
+                }
+            });
             root.spawn((
                 ControlsHint,
                 Text::new(crate::systems::text_constants::PauseMenuText::CONTROLS_HINT),
@@ -324,9 +387,65 @@ pub fn setup_game_hud(
         });
 }
 
+pub fn update_boss_hud(
+    level: Option<Res<SkyLevelRuntime>>,
+    enemies: Query<(&BossPart, &EnemyState)>,
+    mut bars: Query<(&BossBar, &mut Node), Without<BossFill>>,
+    mut fills: Query<(&BossFill, &mut Node)>,
+    mut names: Query<(&BossName, &mut Text)>,
+) {
+    let Some(level) = level else { return };
+    let spec = level.stage.spec();
+    for (bar, mut node) in &mut bars {
+        let Some((_, state)) = enemies
+            .iter()
+            .find(|(part, enemy)| **part == bar.0 && enemy.is_alive)
+        else {
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
+            continue;
+        };
+        if node.display != Display::Flex {
+            node.display = Display::Flex;
+        }
+        for (fill, mut meter) in &mut fills {
+            if fill.0 == bar.0 {
+                let width = Val::Percent(100. * state.health as f32 / state.max_health as f32);
+                if meter.width != width {
+                    meter.width = width;
+                }
+            }
+        }
+        for (name, mut text) in &mut names {
+            if name.0 == bar.0 {
+                let title = match bar.0 {
+                    BossPart::Core => spec.boss,
+                    BossPart::Ward => spec.support.unwrap_or_default(),
+                };
+                if text.as_str() != title {
+                    **text = title.into();
+                }
+            }
+        }
+    }
+}
+
+type HintQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Visibility, &'static mut Text),
+    (
+        With<ControlsHint>,
+        Without<ScoreDisplay>,
+        Without<DistanceDisplay>,
+        Without<HealthDisplay>,
+    ),
+>;
+
 /// 更新游戏 HUD
 pub fn update_game_hud(
-    mut hints: Query<&mut Visibility, With<ControlsHint>>,
+    mut hints: HintQuery,
     (mut score_text_query, mut distance_text_query, mut health_text_query): (
         ScoreTextQuery,
         DistanceTextQuery,
@@ -336,15 +455,37 @@ pub fn update_game_hud(
     game_stats: Res<GameStats>,
     sky: Option<Res<SkyLevelRuntime>>,
     encounters: Option<Res<SkyEncounterState>>,
+    duels: Query<(&Duel, &EnemyState)>,
 ) {
-    use crate::systems::text_constants::GameHUDText;
-
-    for mut visibility in &mut hints {
-        visibility.set_if_neq(if game_stats.play_time < 8.0 {
-            Visibility::Inherited
+    use crate::systems::text_constants::{GameHUDText, PauseMenuText};
+    let fight = duels.iter().find(|(_, enemy)| enemy.is_alive);
+    let cleared = encounters
+        .as_ref()
+        .is_some_and(|e| e.completed_arenas.contains(&BOSS_ARENA));
+    for (mut visibility, mut text) in &mut hints {
+        let hint = if let Some((duel, _)) = fight {
+            duel.hint()
+        } else if cleared {
+            "Gate open   /   Reach the last lantern"
+        } else if let Some(level) = sky.as_ref() {
+            match level.elapsed_ticks {
+                0..=210 if level.stage == Stage::DuskCoast => PauseMenuText::CONTROLS_HINT,
+                0..=600 => level.stage.spec().hint,
+                _ => "",
+            }
+        } else if game_stats.play_time < 8. {
+            PauseMenuText::CONTROLS_HINT
         } else {
+            ""
+        };
+        visibility.set_if_neq(if hint.is_empty() {
             Visibility::Hidden
+        } else {
+            Visibility::Inherited
         });
+        if text.as_str() != hint {
+            **text = hint.into();
+        }
     }
 
     // 更新分数显示
@@ -355,11 +496,18 @@ pub fn update_game_hud(
 
     if let Ok(mut label) = distance_text_query.single_mut() {
         if let Some(level) = sky.as_deref().filter(|l| l.active) {
-            if let Some(arena) = encounters.as_deref().and_then(|e| e.active_arena) {
-                **label = format!("Arena {arena}   /   Defeat the sentinels");
-            } else {
-                **label = format!("Windheart   /   Lantern {}", level.checkpoint_id + 1);
-            }
+            let stage = level.stage;
+            let status = match encounters.as_deref().and_then(|e| e.active_arena) {
+                Some(BOSS_ARENA) => "Final gate".to_string(),
+                Some(arena) => format!("Arena {arena}"),
+                None if cleared => "Exit open".to_string(),
+                None => format!("Lantern {}", level.checkpoint_id + 1),
+            };
+            **label = format!(
+                "{:02}  {}   /   {status}",
+                stage.number(),
+                stage.spec().title
+            );
         } else {
             **label = format!(
                 "{}{}{}",

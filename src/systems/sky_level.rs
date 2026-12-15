@@ -2,14 +2,19 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use super::boss::{Arena, BossPart, Deployed, Duel};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_ecs_ldtk::prelude::*;
 
 use crate::{
     components::*,
-    events::{DamageEvent, DamageSource},
     states::GameState,
-    systems::collision::CollisionBox,
+    systems::{
+        attack_modules::ReferenceAttackModulePreview,
+        collision::CollisionBox,
+        combat::{AttackReferenceActionVfx, EnemyProjectile, KnifeSlash, PendingKnifeAttack},
+    },
 };
 
 const MAP_ENEMY_ACTIVATION_DISTANCE: f32 = 900.0;
@@ -27,7 +32,7 @@ type RuntimeGateQuery<'w, 's> = Query<
     With<SkyGateVisual>,
 >;
 
-fn grid_translation(coords: GridCoords, z: f32) -> Vec3 {
+pub(super) fn grid_translation(coords: GridCoords, z: f32) -> Vec3 {
     bevy_ecs_ldtk::utils::grid_coords_to_translation(coords, IVec2::splat(SKY_LEVEL_GRID)).extend(z)
 }
 
@@ -36,42 +41,68 @@ fn player_is_inside_arena(player_x: f32, bounds: (f32, f32)) -> bool {
     player_x > bounds.0 + ENTRY_MARGIN && player_x < bounds.1 - ENTRY_MARGIN
 }
 
-/// Spawns the LDtk world and the full-map sky treatment once per play session.
+/// The menu remembers its selection independently of the last save loaded.
+#[derive(Resource, Default)]
+pub struct StageSelection(pub Stage);
+
+pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelRuntime>) {
+    runtime.stage = choice.0;
+}
+
+pub fn advance_stage(mut runtime: ResMut<SkyLevelRuntime>) {
+    if let Some(next) = runtime.stage.next() {
+        runtime.stage = next;
+    }
+}
+
+pub fn restoring_save(loaded: Res<crate::systems::ui::LoadedGameState>) -> bool {
+    loaded.should_restore && loaded.state.is_some()
+}
+
+pub fn simulation_ready(runtime: Option<Res<SkyLevelRuntime>>) -> bool {
+    runtime.is_none_or(|r| !r.active || (r.level_ready && r.player_initialized))
+}
+
+/// Pause/resume and revival keep the world. A load (even into the same map)
+/// explicitly unloads it before this system runs.
 pub fn spawn_sky_level_world(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     existing_world: Query<Entity, With<SkyLevelWorld>>,
-    loaded_game_state: Option<Res<crate::systems::ui::LoadedGameState>>,
+    loaded: Res<crate::systems::ui::LoadedGameState>,
     mut runtime: ResMut<SkyLevelRuntime>,
+    mut encounters: ResMut<SkyEncounterState>,
 ) {
     if !existing_world.is_empty() {
         return;
     }
-
-    runtime.active = true;
-    runtime.level_ready = false;
-    let loaded_position = loaded_game_state
-        .as_deref()
-        .filter(|state| state.should_restore)
-        .and_then(|state| state.state.as_ref())
-        .map(|state| state.player_position);
-    runtime.player_initialized = loaded_position.is_some();
-    runtime.bounds = Rect::new(0.0, 0.0, SKY_LEVEL_WIDTH, SKY_LEVEL_HEIGHT);
-    runtime.start_position = SKY_LEVEL_START;
-    runtime.checkpoint_position = SKY_LEVEL_START;
-    runtime.checkpoint_id = 0;
-    runtime.checkpoint_needs_reconciliation = loaded_position.is_some();
-
+    if let Some(state) = loaded.state.as_ref().filter(|_| loaded.should_restore) {
+        if let Some(progress) = &state.campaign {
+            runtime.stage = progress.stage;
+            runtime.resume_checkpoint = Some(progress.checkpoint_id);
+            encounters
+                .completed_arenas
+                .clone_from(&progress.completed_arenas);
+        } else {
+            runtime.stage = Stage::SkyCityOfWinds;
+            // Legacy manual saves include a live position. The old statistics-only
+            // autosave has zero coordinates and must use the authored start.
+            if state.player_position != Vec3::ZERO {
+                runtime.player_initialized = true;
+                runtime.checkpoint_needs_reconciliation = true;
+            }
+        }
+    }
+    let spec = runtime.stage.spec();
     commands.spawn((
-        Sprite::from_image(asset_server.load("images/levels/windheart.png")),
+        Sprite::from_image(asset_server.load(spec.vista)),
         Transform::from_xyz(0., 0., -50.),
         SkyVista,
         SkyLevelOwned,
     ));
-
     commands.spawn((
         LdtkWorldBundle {
-            ldtk_handle: asset_server.load(SKY_LEVEL_PATH).into(),
+            ldtk_handle: asset_server.load(spec.map).into(),
             ..default()
         },
         SkyLevelWorld,
@@ -86,6 +117,7 @@ pub fn follow_sky_vista(
     cameras: Query<(&Camera, &Transform), Without<SkyVista>>,
     mut vistas: Query<(&mut Sprite, &mut Transform), With<SkyVista>>,
     runtime: Res<SkyLevelRuntime>,
+    images: Res<Assets<Image>>,
 ) {
     let (Ok((camera, pose)), Ok((mut art, mut transform))) =
         (cameras.single(), vistas.single_mut())
@@ -95,7 +127,10 @@ pub fn follow_sky_vista(
     let Some(view) = camera.logical_viewport_size() else {
         return;
     };
-    let source = Vec2::new(1984., 794.);
+    let Some(image) = images.get(&art.image) else {
+        return;
+    };
+    let source = image.size_f32();
     let size = source * (view / source).max_element() * 1.12;
     let center = pose.translation.truncate();
     let progress =
@@ -149,6 +184,7 @@ pub fn build_merged_sky_colliders(
     if runtime.level_ready || walls.is_empty() {
         return;
     }
+    let accent = runtime.stage.spec().accent;
     let arch = assets.load("images/levels/viaduct.png");
     let shelf = assets.load("images/levels/balcony.png");
     for surface in sky_surfaces(&walls.iter().copied().collect()) {
@@ -171,6 +207,12 @@ pub fn build_merged_sky_colliders(
                 Visibility::default(),
             ))
             .with_children(|parent| {
+                // The stripe follows the same merged span as the landing test.
+                let thickness = if surface.can_drop { 4. } else { 2. };
+                parent.spawn((
+                    Sprite::from_color(accent, Vec2::new(surface.width, thickness)),
+                    Transform::from_xyz(0., 4. - thickness * 0.5, 0.4),
+                ));
                 for i in 0..count {
                     let x = (i as f32 + 0.5) * span - surface.width * 0.5;
                     parent.spawn((
@@ -187,6 +229,7 @@ pub fn build_merged_sky_colliders(
 
     for (coords, path) in hazards
         .iter()
+        .filter(|_| runtime.stage != Stage::TidalStation)
         .map(|c| (c, "images/levels/briar.png"))
         .chain(winds.iter().map(|c| (c, "images/levels/updraft.png")))
     {
@@ -252,8 +295,15 @@ pub fn decorate_sky_entities(
     }
 }
 
+fn standing_position(coords: GridCoords) -> Vec3 {
+    let mut position = grid_translation(coords, 1.);
+    position.y += (crate::GameConfig::PLAYER_SIZE.y - SKY_LEVEL_GRID as f32) * 0.5;
+    position
+}
+
 pub fn initialize_player_from_ldtk(
     starts: Query<&GridCoords, With<SkyPlayerStart>>,
+    checkpoints: Query<(&SkyCheckpoint, &GridCoords)>,
     mut players: Query<(&mut Transform, &mut Velocity, &mut PlayerState), With<Player>>,
     mut cameras: Query<&mut Transform, (With<Camera>, Without<Player>)>,
     mut runtime: ResMut<SkyLevelRuntime>,
@@ -264,22 +314,53 @@ pub fn initialize_player_from_ldtk(
     let Some(coords) = starts.iter().next() else {
         return;
     };
-    let mut spawn = grid_translation(*coords, 1.0);
-    spawn.y += 14.0;
-
-    if let Some((mut transform, mut velocity, mut state)) = players.iter_mut().next() {
-        transform.translation = spawn;
-        velocity.x = 0.0;
-        velocity.y = 0.0;
-        state.is_grounded = false;
+    let Ok((mut transform, mut velocity, mut state)) = players.single_mut() else {
+        return;
+    };
+    let start = standing_position(*coords);
+    let mut spawn = start;
+    if let Some(id) = runtime.resume_checkpoint.take()
+        && let Some((checkpoint, cell)) = checkpoints
+            .iter()
+            .find(|(checkpoint, _)| checkpoint.id == id)
+    {
+        runtime.checkpoint_id = checkpoint.id;
+        spawn = standing_position(*cell);
     }
+    transform.translation = spawn;
+    *velocity = Velocity::new(0., 0.);
+    *state = PlayerState::new(false, false);
     for mut camera in cameras.iter_mut() {
         camera.translation = Vec3::new(spawn.x + 190.0, spawn.y + 120.0, camera.translation.z);
     }
 
-    runtime.start_position = spawn;
+    runtime.start_position = start;
     runtime.checkpoint_position = spawn;
     runtime.player_initialized = true;
+}
+
+#[derive(SystemParam)]
+pub struct SpawnContext<'w, 's> {
+    gates: Query<'w, 's, (&'static SkyCombatGate, &'static GridCoords)>,
+    runtime: Res<'w, SkyLevelRuntime>,
+    encounters: Res<'w, SkyEncounterState>,
+    surfaces: Query<'w, 's, (&'static Transform, &'static CollisionBox), With<SkyMergedCollider>>,
+}
+
+impl SpawnContext<'_, '_> {
+    fn boss_arena(&self) -> Option<Arena> {
+        let mut edges = self
+            .gates
+            .iter()
+            .filter(|(gate, _)| gate.arena == BOSS_ARENA)
+            .map(|(_, cell)| grid_translation(*cell, 0.));
+        let (a, b) = (edges.next()?, edges.next()?);
+        Some(Arena {
+            left: a.x.min(b.x),
+            right: a.x.max(b.x),
+            floor: a.y - SKY_LEVEL_GRID as f32 * 0.5,
+        })
+    }
 }
 
 pub fn activate_map_enemies(
@@ -287,8 +368,8 @@ pub fn activate_map_enemies(
     asset_server: Res<AssetServer>,
     tuning: Option<Res<crate::resources::GameplayTuning>>,
     players: Query<&Transform, With<Player>>,
-    spawns: Query<(Entity, &SkyEnemySpawn, &GridCoords)>,
-    surfaces: Query<(&Transform, &CollisionBox), With<SkyMergedCollider>>,
+    spawns: Query<(Entity, &SkyEnemySpawn, &GridCoords), Without<Deployed>>,
+    context: SpawnContext,
 ) {
     let Some(player) = players.iter().next() else {
         return;
@@ -296,7 +377,19 @@ pub fn activate_map_enemies(
     let default_tuning = crate::resources::GameplayTuning::default();
     let tuning = tuning.as_deref().unwrap_or(&default_tuning);
 
+    let encounters = &context.encounters;
+    let arena = context
+        .boss_arena()
+        .filter(|_| encounters.active_arena == Some(BOSS_ARENA));
     for (entity, spawn, coords) in spawns.iter() {
+        if encounters.completed_arenas.contains(&spawn.arena) {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let boss = spawn.arena == BOSS_ARENA;
+        if boss && arena.is_none() {
+            continue;
+        }
         let mut position = grid_translation(*coords, 1.3);
         position.y += match spawn.kind {
             SkyEnemyKind::Slime => 6.0,
@@ -310,7 +403,8 @@ pub fn activate_map_enemies(
         let mut patrol = spawn.patrol_range;
         if spawn.kind != SkyEnemyKind::Familiar {
             let floor = coords.y as f32 * SKY_LEVEL_GRID as f32;
-            let Some(bounds) = surfaces
+            let Some(bounds) = context
+                .surfaces
                 .iter()
                 .map(|(t, c)| c.world_bounds(t.translation))
                 .find(|b| b.max.y == floor && b.min.x <= position.x && position.x <= b.max.x)
@@ -336,14 +430,31 @@ pub fn activate_map_enemies(
                 anchor_y: position.y,
             },
         ));
-        commands.entity(entity).despawn();
+        if boss {
+            commands.entity(entity).insert(Deployed);
+            if spawn.kind == SkyEnemyKind::Slime {
+                commands.entity(enemy).insert(BossPart::Ward);
+            } else if let Some(arena) = arena {
+                commands.entity(enemy).insert((
+                    BossPart::Core,
+                    Duel::new(
+                        context.runtime.stage,
+                        arena,
+                        position.truncate(),
+                        player.translation.truncate(),
+                    ),
+                ));
+            }
+        } else {
+            commands.entity(entity).despawn();
+        }
     }
 }
 
 pub fn update_combat_gates(
     mut commands: Commands,
     players: Query<&Transform, With<Player>>,
-    spawns: Query<&SkyEnemySpawn>,
+    spawns: Query<&SkyEnemySpawn, Without<Deployed>>,
     enemies: Query<(&SkyEncounterEnemy, &EnemyState), With<Enemy>>,
     mut gates: RuntimeGateQuery,
     mut encounters: ResMut<SkyEncounterState>,
@@ -426,11 +537,7 @@ pub fn activate_checkpoints(
     if runtime.checkpoint_needs_reconciliation && !checkpoints.is_empty() {
         let resolved = checkpoints
             .iter()
-            .map(|(checkpoint, coords)| {
-                let mut position = grid_translation(*coords, 1.0);
-                position.y += 14.0;
-                (checkpoint.id, position)
-            })
+            .map(|(checkpoint, coords)| (checkpoint.id, standing_position(*coords)))
             .filter(|(_, position)| position.x <= player.translation.x + 16.0)
             .max_by_key(|(id, _)| *id);
         (runtime.checkpoint_id, runtime.checkpoint_position) =
@@ -439,8 +546,7 @@ pub fn activate_checkpoints(
     }
 
     for (checkpoint, coords) in checkpoints.iter() {
-        let mut position = grid_translation(*coords, 1.0);
-        position.y += 14.0;
+        let position = standing_position(*coords);
         if checkpoint.id > runtime.checkpoint_id && player.translation.x >= position.x {
             runtime.checkpoint_id = checkpoint.id;
             runtime.checkpoint_position = position;
@@ -450,6 +556,7 @@ pub fn activate_checkpoints(
 
 pub fn apply_wind_lifts(
     winds: Query<&GridCoords, With<SkyWindCell>>,
+    duels: Query<&Duel>,
     input: Res<crate::systems::input::GameInput>,
     mut players: Query<(&Transform, &mut Velocity, &PlayerState, &LedgeTraversal), With<Player>>,
 ) {
@@ -468,33 +575,10 @@ pub fn apply_wind_lifts(
     let feet =
         player.translation.truncate() - Vec2::Y * crate::resources::GameConfig::PLAYER_SIZE.y * 0.5;
     let cell = (feet / SKY_LEVEL_GRID as f32).floor().as_ivec2();
-    if winds.iter().any(|c| c.x == cell.x && c.y == cell.y) {
+    if winds.iter().any(|c| c.x == cell.x && c.y == cell.y)
+        && !duels.iter().any(|duel| duel.wind_sealed(feet.x))
+    {
         velocity.y = velocity.y.max(315.);
-    }
-}
-
-pub fn damage_sky_hazards(
-    hazards: Query<&GridCoords, With<SkyHazardCell>>,
-    players: Query<(Entity, &Transform, &CollisionBox), With<Player>>,
-    mut damage_writer: MessageWriter<DamageEvent>,
-) {
-    let Some((player_entity, player, collision)) = players.iter().next() else {
-        return;
-    };
-    let body = collision.world_bounds(player.translation);
-    for coords in hazards.iter() {
-        let spikes = Rect::from_center_size(
-            grid_translation(*coords, 0.).truncate(),
-            Vec2::new(24., 26.),
-        );
-        if !body.intersect(spikes).is_empty() {
-            damage_writer.write(DamageEvent {
-                target: player_entity,
-                amount: 24.0,
-                source: DamageSource::EnemyContact,
-            });
-            break;
-        }
     }
 }
 
@@ -504,7 +588,9 @@ pub fn detect_sky_goal(
     encounters: Res<SkyEncounterState>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if !encounters.completed_arenas.contains(&3) {
+    if !encounters.completed_arenas.contains(&BOSS_ARENA)
+        || !matches!(*next_state, NextState::Unchanged)
+    {
         return;
     }
     let Some(player) = players.iter().next() else {
@@ -520,7 +606,26 @@ pub fn detect_sky_goal(
     }
 }
 
-pub fn setup_victory_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
+pub fn setup_victory_ui(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    runtime: Res<SkyLevelRuntime>,
+    stats: Res<crate::GameStats>,
+) {
+    let stage = runtime.stage;
+    let (heading, prompt) = match stage.next() {
+        Some(next) => (
+            "STAGE CLEAR",
+            format!(
+                "Enter   /   Next   ·   {}        M   /   Menu",
+                next.spec().title
+            ),
+        ),
+        None => (
+            "CAMPAIGN COMPLETE",
+            "Enter or M   /   Return to menu".to_string(),
+        ),
+    };
     let font = asset_server.load("fonts/FiraSans-Bold.ttf");
     commands
         .spawn((
@@ -539,7 +644,7 @@ pub fn setup_victory_ui(mut commands: Commands, asset_server: Res<AssetServer>) 
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("SKY CITY LIBERATED"),
+                Text::new(heading),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(54.0),
@@ -548,7 +653,14 @@ pub fn setup_victory_ui(mut commands: Commands, asset_server: Res<AssetServer>) 
                 TextColor(Color::srgb(0.80, 0.96, 1.0)),
             ));
             parent.spawn((
-                Text::new("Windheart Sanctuary · Complete"),
+                Text::new(format!(
+                    "{:02}   /   {}      ·      {:02}m {:02}s      ·      {} jumps",
+                    stage.number(),
+                    stage.spec().title,
+                    stats.play_time as u32 / 60,
+                    stats.play_time as u32 % 60,
+                    stats.jump_count
+                )),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(28.0),
@@ -557,7 +669,7 @@ pub fn setup_victory_ui(mut commands: Commands, asset_server: Res<AssetServer>) 
                 TextColor(Color::srgb(1.0, 0.82, 0.42)),
             ));
             parent.spawn((
-                Text::new("Press Enter or M to return to the menu"),
+                Text::new(prompt),
                 TextFont {
                     font: font.into(),
                     font_size: FontSize::Px(22.0),
@@ -569,10 +681,13 @@ pub fn setup_victory_ui(mut commands: Commands, asset_server: Res<AssetServer>) 
 }
 
 pub fn handle_victory_input(
+    runtime: Res<SkyLevelRuntime>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::KeyM) {
+    if keyboard.just_pressed(KeyCode::Enter) && runtime.stage.next().is_some() {
+        NextState::set_if_neq(&mut next_state, GameState::Playing);
+    } else if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::KeyM) {
         NextState::set_if_neq(&mut next_state, GameState::Menu);
     }
 }
@@ -583,15 +698,45 @@ pub fn cleanup_victory_ui(mut commands: Commands, query: Query<Entity, With<SkyV
     }
 }
 
+type CombatEffect = Or<(
+    With<Projectile>,
+    With<EnemyProjectile>,
+    With<KnifeSlash>,
+    With<PendingKnifeAttack>,
+    With<AttackReferenceActionVfx>,
+    With<ReferenceAttackModulePreview>,
+    With<AudioTrigger>,
+)>;
+
+pub fn clear_combat_effects(
+    mut commands: Commands,
+    effects: Query<Entity, CombatEffect>,
+    players: Query<Entity, With<Player>>,
+) {
+    for player in &players {
+        // A new animation component also resets the buffered combo on the next input tick.
+        commands
+            .entity(player)
+            .remove::<(AttackMomentum, AttackAnimationState)>()
+            .insert(AttackAnimationState::default());
+    }
+    for entity in &effects {
+        commands.entity(entity).despawn();
+    }
+}
+
 pub fn cleanup_sky_level(
     mut commands: Commands,
-    query: Query<Entity, With<SkyLevelOwned>>,
+    query: Query<Entity, Or<(With<SkyLevelOwned>, CombatEffect)>>,
     mut runtime: ResMut<SkyLevelRuntime>,
     mut encounters: ResMut<SkyEncounterState>,
 ) {
     for entity in query.iter() {
         commands.entity(entity).despawn();
     }
-    *runtime = SkyLevelRuntime::default();
+    *runtime = SkyLevelRuntime {
+        stage: runtime.stage,
+        ..default()
+    };
     *encounters = SkyEncounterState::default();
 }

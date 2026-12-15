@@ -28,7 +28,7 @@ pub struct SetupGameParams<'w, 's> {
     pub player_query: Query<'w, 's, (Entity, &'static Transform), With<Player>>,
     pub ground_query: Query<'w, 's, Entity, With<Ground>>,
     pub loaded_game_state: Res<'w, crate::systems::ui::LoadedGameState>,
-    pub sky_level: Option<ResMut<'w, crate::components::SkyLevelRuntime>>,
+    pub sky_level: Option<Res<'w, crate::components::SkyLevelRuntime>>,
 }
 
 /// Sets up gameplay entities for a fresh start or loaded run.
@@ -55,14 +55,6 @@ pub fn setup_game(mut commands: Commands, mut params: SetupGameParams) {
         && let Some(state) = &params.loaded_game_state.state
     {
         params.character_selection.selected_character = state.selected_character.clone();
-        if let Some(level) = params.sky_level.as_deref_mut().filter(|level| level.active) {
-            // The LDtk start initializer runs asynchronously after the save
-            // handoff. Marking this position initialized prevents it from
-            // overwriting a successfully restored player on a later frame.
-            level.player_initialized = true;
-            level.checkpoint_position = state.player_position;
-            level.checkpoint_needs_reconciliation = true;
-        }
         should_rebuild_player = true;
     }
 
@@ -218,10 +210,13 @@ pub fn restore_loaded_game_entities(
     if let Ok((mut player_transform, mut player_velocity, mut player_state)) =
         player_query.single_mut()
     {
-        player_transform.translation = state.player_position;
-        *player_velocity = state.player_velocity.clone();
-        player_state.is_grounded = state.player_grounded;
-        player_state.is_crouching = state.player_crouching;
+        // Campaign saves resolve the lantern against the newly loaded LDtk map.
+        if state.campaign.is_none() && state.player_position != Vec3::ZERO {
+            player_transform.translation = state.player_position;
+            *player_velocity = state.player_velocity.clone();
+            player_state.is_grounded = state.player_grounded;
+            player_state.is_crouching = state.player_crouching;
+        }
         player_restored = true;
     } else {
         warn!("Player entity not ready yet, retrying save restore next frame");

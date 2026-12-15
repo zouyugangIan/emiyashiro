@@ -1339,6 +1339,7 @@ mod tests {
     #[test]
     fn test_game_state_serialization() {
         let game_state = CompleteGameState {
+            campaign: None,
             player_position: Vec3::new(100.0, 50.0, 0.0),
             player_velocity: Velocity::new(10.0, 5.0),
             score: 1500,
@@ -1462,6 +1463,7 @@ mod tests {
 
         // Test state capture
         let test_state = CompleteGameState {
+            campaign: None,
             player_position: Vec3::new(50.0, 25.0, 0.0),
             player_velocity: Velocity::new(5.0, 2.5),
             score: 750,

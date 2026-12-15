@@ -2,6 +2,7 @@
 //!
 //! 包含主菜单界面的创建、交互处理和动画效果。
 
+use crate::systems::sky_level::StageSelection;
 use crate::{
     components::*, resources::*, states::*, systems::settings_ui::MenuSettingsButton,
     systems::text_constants::MainMenuText, systems::ui::LoadButton,
@@ -76,11 +77,67 @@ fn menu_button_node(width: f32, height: f32) -> Node {
     }
 }
 
+#[derive(Component)]
+pub struct StageLabel;
+
+#[derive(Component)]
+pub struct StageStep(i32);
+
+#[derive(Component)]
+pub struct ContinueRun;
+
+pub fn select_stage(
+    mut choice: ResMut<StageSelection>,
+    mut labels: Query<&mut Text, With<StageLabel>>,
+    steps: Query<(&Interaction, &StageStep), Changed<Interaction>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    settings: Query<(), With<crate::systems::settings_ui::SettingsOverlayRoot>>,
+) {
+    if settings.is_empty() {
+        let step = steps
+            .iter()
+            .find(|(i, _)| **i == Interaction::Pressed)
+            .map(|(_, step)| step.0)
+            .unwrap_or_else(|| {
+                i32::from(keys.just_pressed(KeyCode::ArrowRight))
+                    - i32::from(keys.just_pressed(KeyCode::ArrowLeft))
+            });
+        if step != 0 {
+            let index = (choice.0.number() as i32 - 1 + step).rem_euclid(Stage::ALL.len() as i32);
+            choice.0 = Stage::ALL[index as usize];
+        }
+    }
+    for mut label in &mut labels {
+        if choice.is_changed() || label.is_added() {
+            **label = format!("{:02}  /  {}", choice.0.number(), choice.0.spec().title);
+        }
+    }
+}
+
+pub fn continue_run(
+    buttons: Query<&Interaction, (With<ContinueRun>, Changed<Interaction>)>,
+    saves: Res<SaveManager>,
+    mut loaded: ResMut<crate::systems::ui::LoadedGameState>,
+    mut pause: ResMut<PauseManager>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    if buttons.iter().any(|i| *i == Interaction::Pressed)
+        && let Some(save) = &saves.current_save
+    {
+        loaded.state = Some(save.game_state.clone());
+        loaded.should_restore = true;
+        pause.clear_pause_state();
+        next.set(GameState::Playing);
+    }
+}
+
 /// 创建主菜单，封面与前景共用全窗口布局。
 pub fn setup_menu(
     mut commands: Commands,
     game_assets: Option<Res<GameAssets>>,
     camera_query: Query<Entity, With<Camera2d>>,
+    saves: Option<Res<SaveManager>>,
+    server: Option<Res<AssetServer>>,
 ) {
     if camera_query.is_empty() {
         commands.spawn(Camera2d);
@@ -106,6 +163,10 @@ pub fn setup_menu(
         };
         if let Some(assets) = &game_assets {
             font.font = assets.font.clone().into();
+        } else if let Some(server) = &server {
+            font.font = server
+                .load::<Font>(crate::asset_paths::FONT_FIRA_SANS)
+                .into();
         }
         (Text::new(text), font, TextColor(color))
     };
@@ -137,8 +198,30 @@ pub fn setup_menu(
 
             parent
                 .spawn(Node {
+                    width: Val::Px(260.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                })
+                .with_children(|row| {
+                    let arrow = |step, glyph| {
+                        (
+                            Button,
+                            StageStep(step),
+                            menu_button_node(32., 32.),
+                            BorderColor::all(EDGE),
+                            BackgroundColor(SURFACE),
+                            children![label(glyph, 18., GOLD)],
+                        )
+                    };
+                    row.spawn(arrow(-1, "<"));
+                    row.spawn((StageLabel, label("", 16., Color::WHITE)));
+                    row.spawn(arrow(1, ">"));
+                });
+            parent
+                .spawn(Node {
                     flex_direction: FlexDirection::Column,
-                    margin: UiRect::vertical(Val::Px(14.0)),
+                    margin: UiRect::vertical(Val::Px(6.0)),
                     ..default()
                 })
                 .with_children(|buttons| {
@@ -156,6 +239,26 @@ pub fn setup_menu(
                         )
                     };
                     buttons.spawn((StartButton, action(MainMenuText::START_GAME, true)));
+                    if let Some(progress) = saves
+                        .as_ref()
+                        .and_then(|s| s.current_save.as_ref())
+                        .and_then(|s| s.game_state.campaign.as_ref())
+                    {
+                        let mut caption = label("Continue", 17., GOLD);
+                        caption.0 = Text::new(format!(
+                            "Continue  /  {} · {}",
+                            progress.stage.spec().title,
+                            progress.checkpoint_id + 1
+                        ));
+                        buttons.spawn((
+                            Button,
+                            ContinueRun,
+                            menu_button_node(250., 44.),
+                            BorderColor::all(EDGE),
+                            BackgroundColor(SURFACE),
+                            children![caption],
+                        ));
+                    }
                     buttons.spawn((LoadButton, action(MainMenuText::LOAD_GAME, false)));
                     buttons.spawn((MenuSettingsButton, action(MainMenuText::SETTINGS, false)));
                 });
@@ -163,7 +266,7 @@ pub fn setup_menu(
             parent
                 .spawn(Node {
                     flex_direction: FlexDirection::Row,
-                    margin: UiRect::vertical(Val::Px(14.0)),
+                    margin: UiRect::vertical(Val::Px(5.0)),
                     ..default()
                 })
                 .with_children(|buttons| {
