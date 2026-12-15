@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from generate_sky_city_ldtk import (
-    HEIGHT, ROOT, WIDTH, OUTPUT, LevelPlan, build_project, recovery_routes, render_windheart,
+    HEIGHT, ROOT, WIDTH, OUTPUT, LevelPlan, build_project, expand_route, recovery_routes, render_windheart,
 )
 
 ASSETS = ROOT / "assets"
@@ -31,12 +31,12 @@ PLANS = {
             (187, 200, 15), (221, 231, 14), (234, 244, 17),
             (265, 274, 12), (303, 314, 13), (318, 324, 16),
         ],
-        winds=[], hazards=[], checkpoints=[5, 66, 182, 298, 344],
+        winds=[], hazards=[], checkpoints=[5, 182, 344],
         enemies=[
             (100, H, 0, 0.7), (140, S, 1, 1.0), (154, H, 1, 0.8),
             (194, F, 0, 0.8), (226, S, 0, 1.0), (242, H, 0, 1.0),
             (263, S, 2, 1.0), (280, H, 2, 1.0), (309, F, 0, 1.0),
-            (365, H, 3, 3.0),
+            (365, H, 3, 8.0),
         ],
         arenas=[(1, 132, 171), (2, 257, 287), (3, 350, 375)],
     ),
@@ -54,7 +54,7 @@ PLANS = {
             (354, 369, 13),
         ],
         winds=[], hazards=[(70, 11), (166, 12), (219, 14), (274, 12)],
-        checkpoints=[5, 101, 202, 295, 344],
+        checkpoints=[5, 174, 344],
         enemies=[
             (80, H, 0, 0.8), (113, F, 1, 1.0), (135, S, 1, 1.0),
             (159, S, 0, 1.0), (182, H, 0, 0.9), (224, F, 0, 1.0),
@@ -82,7 +82,7 @@ PLANS = {
             (355, 359, 22), (366, 370, 22),
         ],
         winds=[], hazards=[(44, 17), (125, 22), (267, 20), (326, 24)],
-        checkpoints=[5, 81, 174, 289, 344],
+        checkpoints=[5, 174, 344],
         enemies=[
             (61, F, 0, 0.8), (94, S, 0, 1.0), (115, H, 1, 1.0),
             (128, F, 1, 1.1), (158, F, 0, 1.0), (186, H, 0, 1.0),
@@ -107,7 +107,7 @@ PLANS = {
             (326, 335, 16), (354, 360, 16), (365, 371, 16),
         ],
         winds=[], hazards=[(68, 17), (151, 17), (191, 15), (275, 19)],
-        checkpoints=[5, 86, 171, 296, 344],
+        checkpoints=[5, 171, 344],
         enemies=[
             (33, F, 0, 1.1), (55, H, 0, 1.1), (71, F, 0, 1.1),
             (98, H, 1, 1.2), (113, F, 1, 1.1), (122, S, 1, 1.2),
@@ -133,7 +133,7 @@ PLANS = {
         ],
         winds=[(63, 10, 15), (176, 8, 14), (207, 10, 18), (292, 10, 16)],
         hazards=[(46, 12), (112, 14), (157, 15), (229, 16), (273, 18), (329, 11)],
-        checkpoints=[5, 98, 179, 297, 345],
+        checkpoints=[5, 179, 345],
         enemies=[
             (38, H, 0, 1.1), (76, F, 0, 1.0), (107, H, 0, 1.1),
             (143, H, 1, 1.2), (154, F, 1, 1.1), (165, S, 1, 1.2),
@@ -211,9 +211,9 @@ def validate(plan: LevelPlan, project: dict) -> None:
             starts.append(x)
         elif kind == "Goal":
             goals.append(x)
-    require(starts == [4] and goals == [379], "start or goal")
+    require(starts == [4] and goals == [WIDTH - 5], "start or goal")
     require(checkpoints == sorted(set(plan.checkpoints)), "checkpoint order")
-    require(set(gates) == {1, 2, 3} and set(enemies) - {0} == set(gates), "arena IDs")
+    require(set(gates) == set(range(1, 8)) and set(enemies) - {0} == set(gates), "arena IDs")
     bosses = [kind for _, kind, arena, _ in plan.enemies if arena == 3]
     require(sum(kind != S for kind in bosses) == 1, "expected one boss")
     require(bosses.count(S) == int(plan.identifier in ("Tidal_Station", "Inverted_Harbor")),
@@ -223,7 +223,8 @@ def validate(plan: LevelPlan, project: dict) -> None:
         require(not any(left <= x <= right for x in checkpoints), f"checkpoint in arena {arena}")
         require(any(a <= left < right <= b for a, b, _, _ in plan.islands),
                 f"gap in arena {arena}")
-    require(gates[1][1] < gates[2][0] and gates[2][1] < gates[3][0], "arena order")
+    ordered = sorted(gates.values())
+    require(all(a[1] < b[0] for a, b in zip(ordered, ordered[1:])), "arena order")
     require(4 <= gates[3][0] - checkpoints[-1] <= 8 and gates[3][1] < goals[0],
             "final checkpoint or exit")
 
@@ -264,7 +265,7 @@ def main():
         if number == 4:
             stem, path, data = "windheart", OUTPUT, render_windheart()
         else:
-            plan = PLANS[number]
+            plan = expand_route(PLANS[number])
             stem = plan.identifier.lower()
             path = ASSETS / "levels" / f"{stem}.ldtk"
             project = build_project(plan)

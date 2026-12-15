@@ -288,13 +288,33 @@ pub fn enemy_patrol_ai(
         let was_charging = state.dash_charge_timer > 0.0;
         state.tick_timers(delta);
         let authored_bounds = authored.map(|_| state.patrol_world_bounds());
+        if authored.is_some() && (transform.translation.x - player_x).abs() > 1050. {
+            // Distant actors stay resident for backtracking, but no longer simulate patrols.
+            velocity.x = 0.;
+            velocity.y = 0.;
+            state.pending_ranged_shot = false;
+            state.dash_charge_timer = 0.;
+            state.dash_active_timer = 0.;
+            continue;
+        }
 
         if was_charging && state.dash_charge_timer <= f32::EPSILON {
-            state.dash_active_timer = heroic_behavior.dash_active_secs.max(0.08);
-            velocity.x = state.base_speed
-                * heroic_behavior.dash_speed_multiplier.max(1.2)
-                * state.dash_direction;
-            state.attack_cooldown = heroic_behavior.dash_cooldown_secs.max(0.6);
+            let (duration, speed, cooldown) = if *enemy_type == EnemyType::Slime {
+                (
+                    0.32,
+                    slime_behavior.burst_speed_multiplier * 1.8,
+                    slime_behavior.burst_cooldown_secs,
+                )
+            } else {
+                (
+                    heroic_behavior.dash_active_secs.max(0.08),
+                    heroic_behavior.dash_speed_multiplier.max(1.2),
+                    heroic_behavior.dash_cooldown_secs.max(0.6),
+                )
+            };
+            state.dash_active_timer = duration;
+            velocity.x = state.base_speed * speed * state.dash_direction;
+            state.attack_cooldown = cooldown;
         }
 
         if state.hit_stun_timer > 0.0 {
@@ -330,7 +350,19 @@ pub fn enemy_patrol_ai(
                 }
 
                 let player_delta = player_x - transform.translation.x;
-                if player_delta.abs() < slime_behavior.engage_distance.max(1.0)
+                if authored.is_some() && state.dash_active_timer > 0. {
+                    // Keep the burst velocity set at the end of the warning.
+                    state.move_direction = state.dash_direction;
+                } else if authored.is_some() && state.dash_charge_timer > 0. {
+                    velocity.x = 0.;
+                } else if authored.is_some()
+                    && player_delta.abs() < slime_behavior.engage_distance * 1.45
+                    && state.attack_cooldown <= 0.
+                {
+                    state.dash_direction = player_delta.signum();
+                    state.dash_charge_timer = 0.28;
+                    velocity.x = 0.;
+                } else if player_delta.abs() < slime_behavior.engage_distance.max(1.0)
                     && state.attack_cooldown <= 0.0
                 {
                     state.move_direction = player_delta.signum();
@@ -448,7 +480,13 @@ pub fn enemy_patrol_ai(
                 transform.translation.y = base_y;
 
                 if state.attack_cooldown <= 0.0
-                    && player_delta.abs() > heroic_behavior.dash_trigger_distance.max(1.0)
+                    && player_delta.abs()
+                        > if authored.is_some() {
+                            44.
+                        } else {
+                            heroic_behavior.dash_trigger_distance.max(1.0)
+                        }
+                    && (authored.is_none() || (player_x - transform.translation.x).abs() < 255.)
                 {
                     state.dash_direction = player_delta.signum();
                     state.dash_charge_timer = heroic_behavior.dash_charge_secs.max(0.05);
@@ -532,9 +570,25 @@ pub fn enemy_ranged_attack(
                 familiar_tuning.projectile_lifetime_secs.max(0.2),
             );
 
+            // Later sealed formations bracket the original locked aim. Leave
+            // an opening between bolts and a longer recovery after the volley.
+            let volley = authored.is_some_and(|member| member.arena >= 4);
+            if volley {
+                for angle in [-0.27, 0.27] {
+                    crate::systems::combat::spawn_enemy_projectile(
+                        &mut commands,
+                        spawn_position,
+                        Vec2::from_angle(angle).rotate(fire_direction),
+                        familiar_tuning.projectile_speed,
+                        enemy_state.contact_damage * 0.65,
+                        familiar_tuning.projectile_lifetime_secs,
+                    );
+                }
+            }
             enemy_state.pending_ranged_shot = false;
             enemy_state.ranged_shot_direction = Vec2::ZERO;
-            enemy_state.ranged_cooldown = familiar_tuning.attack_cooldown_secs.max(0.2);
+            enemy_state.ranged_cooldown =
+                familiar_tuning.attack_cooldown_secs.max(0.2) + if volley { 0.48 } else { 0. };
             enemy_state.attack_cooldown = enemy_state.attack_cooldown.max(0.24);
             continue;
         }
@@ -556,7 +610,11 @@ pub fn enemy_ranged_attack(
 
         enemy_state.pending_ranged_shot = true;
         enemy_state.ranged_shot_direction = direction;
-        enemy_state.ranged_windup_timer = familiar_tuning.cast_windup_secs.max(0.01);
+        enemy_state.ranged_windup_timer = if authored.is_some_and(|member| member.arena >= 4) {
+            0.45
+        } else {
+            familiar_tuning.cast_windup_secs.max(0.01)
+        };
         enemy_state.attack_cooldown = enemy_state.attack_cooldown.max(0.32);
     }
 }
@@ -582,6 +640,11 @@ pub fn update_enemy_telegraph_visuals(
 
         match enemy_type {
             EnemyType::Slime => {
+                if enemy_state.dash_charge_timer > 0. {
+                    transform.scale = Vec3::new(1.25, 0.72, 1.);
+                    sprite.color = Color::srgb(1., 0.52, 0.20);
+                    continue;
+                }
                 let cooldown = enemy_tuning.slime_behavior.burst_cooldown_secs.max(0.1);
                 let warning_window = (cooldown * 0.22).clamp(0.08, 0.35);
                 if enemy_state.attack_cooldown > 0.0

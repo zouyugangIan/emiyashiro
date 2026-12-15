@@ -7,6 +7,7 @@ pub mod interfaces;
 
 // 核心游戏系统
 pub mod boss;
+pub mod bow;
 pub mod game;
 pub mod hazards;
 pub mod setup;

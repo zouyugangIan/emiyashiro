@@ -1,23 +1,19 @@
 {
-  "version": "2.0",
+  "version": "2.1",
   "metadata": {
     "name": "autosave",
-    "score": 1190874,
-    "distance": 117807.48,
-    "play_time": 680.59503,
-    "save_timestamp": "2026-12-15T14:28:19.531302314Z",
+    "score": 937269,
+    "distance": 92631.95,
+    "play_time": 645.9107,
+    "save_timestamp": "2026-12-15T15:18:42.164826920Z",
     "file_path": "save_data.json",
     "selected_character": "Shirou"
   },
   "game_state": {
     "campaign": {
-      "stage": "inverted_harbor",
-      "checkpoint_id": 4,
-      "completed_arenas": [
-        1,
-        2,
-        3
-      ]
+      "stage": "red_canyon",
+      "checkpoint_id": 0,
+      "completed_arenas": []
     },
     "player_position": {
       "x": 0.0,
@@ -41,17 +37,17 @@
       "y": 0.0,
       "z": 0.0
     },
-    "score": 1190874,
-    "distance_traveled": 117807.48,
-    "jump_count": 256,
-    "play_time": 680.59503,
+    "score": 937269,
+    "distance_traveled": 92631.95,
+    "jump_count": 219,
+    "play_time": 645.9107,
     "selected_character": "Shirou",
     "player_count": "Single",
     "music_position": 0.0,
     "music_playing": false,
     "audio_volume": 0.5,
     "entities_snapshot": [],
-    "save_timestamp": "2026-12-15T14:28:19.531302314Z"
+    "save_timestamp": "2026-12-15T15:18:42.164826920Z"
   },
-  "checksum": "7578618a6467c5423a7b4a312b53a1d5d7faecf2ab9e872b0e89e7672c0dd840"
+  "checksum": "8cd9a1005a910cc9f5f032303e197f07eb7e95f5e0f0cec7e752a9f4680e11bf"
 }

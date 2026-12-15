@@ -93,7 +93,9 @@ impl Plugin for SkyLevelPlugin {
                 (
                     (systems::boss::attach_signals, systems::boss::update_signals).chain(),
                     systems::boss::draw_battle,
+                    systems::boss::coast::animate,
                     systems::hazards::draw_vents,
+                    animate_lanterns,
                 )
                     .in_set(GameSystemSet::Animation)
                     .run_if(in_state(GameState::Playing)),

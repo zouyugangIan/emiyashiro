@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 GRID = 32
-WIDTH = 384
+BASE_WIDTH = 384
+WIDTH = BASE_WIDTH * 3
 HEIGHT = 48
 LEVEL_UID = 1
 
@@ -309,7 +310,153 @@ class LevelPlan:
     arenas: list[tuple[int, int, int]]  # id, left, right
 
 
-def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
+def windheart_plan() -> LevelPlan:
+    return LevelPlan(
+        identifier="Windheart_Sky_City",
+        islands=MAIN_ISLANDS,
+        balconies=[
+            (8, 15, 12),
+            (18, 27, 15),
+            (30, 36, 18),
+            (47, 55, 14),
+            (58, 63, 17),
+            (72, 80, 15),
+            (84, 92, 18),
+            (102, 110, 13),
+            (114, 123, 16),
+            (136, 144, 16),
+            (147, 155, 19),
+            (166, 172, 15),
+            (175, 181, 18),
+            (184, 189, 21),
+            (198, 207, 17),
+            (211, 220, 20),
+            (230, 238, 14),
+            (242, 251, 17),
+            (262, 270, 16),
+            (274, 283, 19),
+            (294, 302, 15),
+            (306, 315, 18),
+            (326, 334, 17),
+            (338, 347, 20),
+            (360, 364, 15),
+            (367, 370, 15),
+            (168, 172, 24), (177, 181, 27), (186, 190, 30),
+            (195, 200, 33), (204, 211, 36),
+        ],
+        winds=[(164, 12, 27), (192, 14, 34), (223, 11, 19), (253, 11, 19),
+               (319, 12, 22), (351, 11, 21), (356, 10, 17), (372, 10, 17)],
+        hazards=[
+            (52, 14), (53, 14),
+            (86, 18),
+            (117, 16), (118, 16),
+            (149, 19),
+            (215, 20), (216, 20),
+            (247, 17),
+            (277, 19), (278, 19),
+            (311, 18),
+            (343, 20),
+        ],
+        checkpoints=[5, 182, 348],
+        enemies=[
+            (23, "Slime", 0, 1.0), (33, "Familiar", 0, 1.0),
+            (49, "Slime", 0, 1.0), (60, "Familiar", 0, 1.0),
+            (74, "Slime", 0, 1.1), (88, "HeroicSpirit", 0, 0.8),
+            (104, "Slime", 0, 1.1), (120, "Familiar", 0, 1.1),
+            (135, "Slime", 1, 1.2), (141, "Familiar", 1, 1.2),
+            (147, "Slime", 1, 1.3), (153, "HeroicSpirit", 1, 1.35),
+            (169, "Slime", 0, 1.25), (179, "Familiar", 0, 1.2),
+            (188, "HeroicSpirit", 0, 1.05), (201, "Familiar", 0, 1.25),
+            (216, "Slime", 0, 1.35), (234, "Familiar", 0, 1.3),
+            (248, "HeroicSpirit", 0, 1.15),
+            (263, "Slime", 2, 1.4), (269, "Familiar", 2, 1.35),
+            (275, "Slime", 2, 1.5), (281, "HeroicSpirit", 2, 1.55),
+            (297, "Familiar", 0, 1.4), (312, "HeroicSpirit", 0, 1.25),
+            (328, "Slime", 0, 1.5), (340, "Slime", 0, 1.45),
+            (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 3.5),
+        ],
+        arenas=[(1, 130, 158), (2, 258, 286), (3, 354, 376)],
+    )
+
+
+# Each five-height phrase describes one new district, relative to the approach
+# to the old boss. Heights use grid units; successive jumps never exceed three.
+RELIEF = {
+    "Dusk_Coast":        [(0,1,2,0,-1), (0,2,3,1,0), (2,4,2,0,2), (3,1,-1,1,0)],
+    "Tidal_Station":     [(0,-2,0,1,0), (-1,1,-1,-2,0), (2,0,2,1,-1), (0,-2,0,2,0)],
+    "Red_Canyon":        [(0,2,4,5,7), (5,3,1,-1,-3), (-1,1,3,5,7), (6,4,2,1,0)],
+    "Windheart_Sky_City":[(0,2,4,2,1), (3,5,7,5,3), (1,-1,1,3,5), (4,2,0,-2,0)],
+    "Moon_City":         [(0,2,0,-2,0), (2,4,6,4,2), (0,-2,-4,-2,0), (2,4,2,1,0)],
+    "Inverted_Harbor":   [(0,1,2,0,-1), (0,2,4,2,0), (-2,0,2,4,2), (1,-1,1,2,0)],
+}
+
+
+def expand_route(base: LevelPlan) -> LevelPlan:
+    """Preserve the opening and finale. Insert four different traversal districts."""
+    cut, extra = 350, WIDTH - BASE_WIDTH
+    def shift(x):
+        return x + extra if x >= cut else x
+
+    stage = base.identifier
+    road, decks = [], [(shift(a), shift(b), y) for a, b, y in base.balconies]
+    winds = [(shift(x), lo, hi) for x, lo, hi in base.winds]
+    hazards = [(shift(x), y) for x, y in base.hazards]
+    enemies = [(shift(x), kind, arena, hp) for x, kind, arena, hp in base.enemies]
+    arenas = [(arena, shift(a), shift(b)) for arena, a, b in base.arenas]
+    # Keep the last pre-boss lantern as an extra retry point. The other lamps
+    # are spaced by twice the original mean interval, snapped to safe platforms.
+    first, middle, last = base.checkpoints
+    lamps = [first, middle, last, 515, 685, 855, 1025, last + extra]
+    entry = next(i for i in base.islands if i[0] <= cut <= i[1])
+    road.extend(i for i in base.islands if i[1] < cut)
+    slime, flyer, knight = "Slime", "Familiar", "HeroicSpirit"
+    formations = [(knight, flyer, slime), (flyer, knight, flyer),
+                  (knight, slime, knight), (flyer, knight, knight)]
+    # Vary the gap rhythm and the approach to each sealed bridge.
+    spans = [(0, 28), (32, 62), (66, 112), (116, 147), (151, 188)]
+    for district, heights in enumerate(RELIEF[stage]):
+        start = cut + district * 192
+        arena = 4 + district  # 3 is the persistent final-gate identifier
+        arenas.append((arena, start + 34, start + 60))
+        for index, ((a, b), rise) in enumerate(zip(spans, heights)):
+            left, right, y = start + a, start + b, entry[2] + rise
+            if index in (2, 3):
+                right -= (district + index) % 3
+            if index in (3, 4):
+                left -= (district + index - 1) % 3
+            lo = entry[0] if (district, index) == (0, 0) else left
+            hi = entry[1] + extra if (district, index) == (3, 4) else right
+            road.append((lo, hi, y, entry[3]))
+            variant = (index + district) % 4
+            if stage in ("Windheart_Sky_City", "Inverted_Harbor") and variant != 2:
+                winds.append((left + 2, y, y + 7))
+                decks.append((left + 5, left + 14, y + 5))
+                decks.append((left + 17, right - 3, y + 3))
+            elif stage == "Tidal_Station":
+                decks.append((left + 5, right - 4, y + 3))
+                hazards.append((left + 11 + variant, y + 3))
+            elif stage in ("Red_Canyon", "Moon_City") or variant == 2:
+                decks.extend([(left + 4, left + 11, y + 3), (left + 14, right - 5, y + 6)])
+                if variant % 2:
+                    hazards.append((left + 17, y + 6))
+            else:
+                decks.append((left + 6 + variant, right - 6, y + 3))
+            if index == 1:
+                for dx, kind in zip((38, 47, 56), formations[district]):
+                    enemies.append((start + dx, kind, arena, 1.25 + district * 0.12))
+            else:
+                # Preserve a clear landing around every checkpoint.
+                for dx, kind in [(8, (knight, slime, flyer, knight)[variant]),
+                                 (right - left - 6, (flyer, knight, slime, flyer)[variant])]:
+                    x = left + dx
+                    if all(abs(x - lamp) > (17 if kind == flyer else 5) for lamp in lamps):
+                        enemies.append((x, kind, 0, 1.1 + district * 0.12))
+    road.extend((a + extra, b + extra, y, material)
+                for a, b, y, material in base.islands if a > cut)
+    return LevelPlan(stage, road, decks, winds, hazards, lamps, sorted(enemies), sorted(arenas))
+
+
+def build_collision(plan: LevelPlan) -> list[list[int]]:
     cells = [[0 for _ in range(WIDTH)] for _ in range(HEIGHT)]
 
     def platform(left: int, right: int, top: int, depth: int = 3, material: int = 1) -> None:
@@ -330,7 +477,7 @@ def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
                 cells[y][x + 1] = 4
 
 
-    islands = plan.islands if plan else MAIN_ISLANDS
+    islands = plan.islands
     for left, right, top, material in islands:
         platform(left, right, top, 4 if material == 1 else 3, material)
 
@@ -342,81 +489,12 @@ def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
         platform(route["gap_left"], route["gap_right"], route["rescue_top"], 1, 2)
         platform(route["shelf_left"], route["shelf_right"], route["shelf_top"], 1, 2)
 
-    if plan:
-        for left, right, top in plan.balconies:
-            platform(left, right, top, 1, 2)
-        for wind in plan.winds:
-            wind_column(*wind)
-        for point in plan.hazards:
-            hazard(*point)
-        return cells
-
-    # Layered garden routes and secret balconies.
-    for args in [
-        (8, 15, 12, 2, 1),
-        (18, 27, 15, 2, 1),
-        (30, 36, 18, 2, 2),
-        (47, 55, 14, 2, 1),
-        (58, 63, 17, 2, 2),
-        (72, 80, 15, 2, 1),
-        (84, 92, 18, 2, 1),
-        (102, 110, 13, 2, 1),
-        (114, 123, 16, 2, 1),
-        (136, 144, 16, 2, 1),
-        (147, 155, 19, 2, 2),
-        (166, 172, 15, 2, 1),
-        (175, 181, 18, 2, 1),
-        (184, 189, 21, 2, 2),
-        (198, 207, 17, 2, 1),
-        (211, 220, 20, 2, 1),
-        (230, 238, 14, 2, 2),
-        (242, 251, 17, 2, 2),
-        (262, 270, 16, 2, 1),
-        (274, 283, 19, 2, 1),
-        (294, 302, 15, 2, 1),
-        (306, 315, 18, 2, 2),
-        (326, 334, 17, 2, 2),
-        (338, 347, 20, 2, 2),
-        (360, 364, 15, 2, 1),
-        (367, 370, 15, 2, 1),
-    ]:
-        platform(*args)
-
-    # The wind-engine shaft is a generous optional vertical traversal route.
-    for left, right, top in [
-        (168, 172, 24),
-        (177, 181, 27),
-        (186, 190, 30),
-        (195, 200, 33),
-        (204, 211, 36),
-    ]:
-        platform(left, right, top, 2, 2 if top >= 30 else 1)
-    wind_column(164, 12, 27)
-    wind_column(192, 14, 34)
-
-    # Strong vertical drafts on cloud districts.
-    wind_column(223, 11, 19)
-    wind_column(253, 11, 19)
-    wind_column(319, 12, 22)
-    wind_column(351, 11, 21)
-    # A sealed shaft always has an accessible twin on the opposite side.
-    wind_column(356, 10, 17)
-    wind_column(372, 10, 17)
-
-    # Readable hazard groupings with safe landing space around each group.
-    for x, y in [
-        (52, 14), (53, 14),
-        (86, 18),
-        (117, 16), (118, 16),
-        (149, 19),
-        (215, 20), (216, 20),
-        (247, 17),
-        (277, 19), (278, 19),
-        (311, 18),
-        (343, 20),
-    ]:
-        hazard(x, y)
-
+    for left, right, top in plan.balconies:
+        platform(left, right, top, 1, 2)
+    for wind in plan.winds:
+        wind_column(*wind)
+    for point in plan.hazards:
+        hazard(*point)
     return cells
 
 
@@ -425,8 +503,9 @@ def surface_y(cells: list[list[int]], x: int) -> int:
     return max(solids) + 1 if solids else 10
 
 
-def build_project(plan: LevelPlan | None = None) -> dict:
-    islands = plan.islands if plan else MAIN_ISLANDS
+def build_project(plan: LevelPlan) -> dict:
+    sky = plan.identifier == "Windheart_Sky_City"
+    islands = plan.islands
     collision = build_collision(plan)
 
     enemy_kind_uid = 100
@@ -478,8 +557,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
                 "#6FE8FF",
             )
 
-    checkpoints = plan.checkpoints if plan else [5, 112, 205, 302, 348]
-    for checkpoint_id, x in enumerate(checkpoints):
+    for checkpoint_id, x in enumerate(plan.checkpoints):
         add_gameplay(
             "Checkpoint",
             x,
@@ -488,24 +566,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
             "#FFD166",
         )
 
-    enemy_spawns = plan.enemies if plan else [
-        (23, "Slime", 0, 1.0), (33, "Familiar", 0, 1.0),
-        (49, "Slime", 0, 1.0), (60, "Familiar", 0, 1.0),
-        (74, "Slime", 0, 1.1), (88, "HeroicSpirit", 0, 0.8),
-        (104, "Slime", 0, 1.1), (120, "Familiar", 0, 1.1),
-        (135, "Slime", 1, 1.2), (141, "Familiar", 1, 1.2),
-        (147, "Slime", 1, 1.3), (153, "HeroicSpirit", 1, 1.35),
-        (169, "Slime", 0, 1.25), (179, "Familiar", 0, 1.2),
-        (188, "HeroicSpirit", 0, 1.05), (201, "Familiar", 0, 1.25),
-        (216, "Slime", 0, 1.35), (234, "Familiar", 0, 1.3),
-        (248, "HeroicSpirit", 0, 1.15),
-        (263, "Slime", 2, 1.4), (269, "Familiar", 2, 1.35),
-        (275, "Slime", 2, 1.5), (281, "HeroicSpirit", 2, 1.55),
-        (297, "Familiar", 0, 1.4), (312, "HeroicSpirit", 0, 1.25),
-        (328, "Slime", 0, 1.5), (340, "Slime", 0, 1.45),
-        (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 3.5),
-    ]
-    for x, kind, arena, health in enemy_spawns:
+    for x, kind, arena, health in plan.enemies:
         patrol_range = 160.0 if arena else {
             "Slime": 96.0,
             "Familiar": 144.0,
@@ -513,13 +574,13 @@ def build_project(plan: LevelPlan | None = None) -> dict:
         }[kind]
         # Walk the tutorial guard to the bridge lip. Runtime clamping still
         # keeps both feet on the island while the player waits across the gap.
-        if plan and plan.identifier == "Dusk_Coast" and x == 100:
+        if plan.identifier == "Dusk_Coast" and x == 100:
             patrol_range = 384.0
         add_gameplay(
             "EnemySpawn",
             x,
             # The hive and tether sit below the catwalk, the wind seal above it.
-            islands[-1][2] if plan and arena == 3 and kind == "Slime" else surface_y(collision, x),
+            islands[-1][2] if not sky and arena == 3 and kind == "Slime" else surface_y(collision, x),
             [
                 field_instance("kind", enemy_kind_field_uid, "LocalEnum.EnemyKind", kind),
                 field_instance("arena", enemy_arena_field_uid, "Int", arena),
@@ -529,8 +590,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
             {"Slime": "#78D689", "Familiar": "#A8A0FF", "HeroicSpirit": "#E85D75"}[kind],
         )
 
-    arenas = plan.arenas if plan else [(1, 130, 158), (2, 258, 286), (3, 354, 376)]
-    for arena, left, right in arenas:
+    for arena, left, right in plan.arenas:
         for x in (left, right):
             add_gameplay(
                 "CombatGate",
@@ -541,9 +601,9 @@ def build_project(plan: LevelPlan | None = None) -> dict:
                 height=288,
             )
 
-    add_gameplay("Goal", 379, surface_y(collision, 379), color="#8FFFFF")
+    add_gameplay("Goal", WIDTH - 5, surface_y(collision, WIDTH - 5), color="#8FFFFF")
 
-    backdrop_specs = [] if plan else [
+    backdrop_specs = [] if not sky else [
         ("Cloud", 10, 30, 1.1, 0), ("Island", 24, 25, 0.75, 2),
         ("Tower", 36, 22, 0.62, 3), ("Cloud", 52, 35, 1.4, 0),
         ("Waterfall", 62, 17, 0.8, 4), ("Aqueduct", 78, 26, 0.7, 3),
@@ -634,7 +694,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
         field_def("depth", backdrop_depth_field_uid, "Int", "F_Int"),
     ]
 
-    key = plan.identifier if plan else "windheart-sky-city"
+    key = "windheart-sky-city" if sky else plan.identifier
     project_iid = iid(f"project:{key}")
     level_iid = iid(f"level:{key}")
     return {
@@ -749,7 +809,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
         },
         "levels": [
             {
-                "identifier": plan.identifier if plan else "Windheart_Sky_City",
+                "identifier": plan.identifier,
                 "iid": level_iid,
                 "uid": LEVEL_UID,
                 "worldX": 0,
@@ -776,7 +836,7 @@ def build_project(plan: LevelPlan | None = None) -> dict:
 
 
 def render_windheart() -> str:
-    return json.dumps(build_project(), ensure_ascii=False, indent=2) + "\n"
+    return json.dumps(build_project(expand_route(windheart_plan())), separators=(",", ":")) + "\n"
 
 
 def main() -> None:

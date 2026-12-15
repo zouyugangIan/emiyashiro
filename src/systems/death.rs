@@ -29,6 +29,9 @@ type RevivePlayerItem<'a> = (
 #[derive(Component)]
 pub struct GameOverUiRoot;
 
+#[derive(Component)]
+pub struct RespawnDelay(Timer);
+
 /// 检测玩家是否坠落到死亡区并发出伤害事件。
 pub fn check_player_fall_death(
     player_query: Query<(Entity, &Transform), With<Player>>,
@@ -76,10 +79,11 @@ pub fn setup_game_over_ui(
             },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.75)),
             GameOverUiRoot,
+            RespawnDelay(Timer::from_seconds(1.8, TimerMode::Once)),
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("GAME OVER"),
+                Text::new("RETURNING TO LANTERN"),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(56.0),
@@ -88,7 +92,7 @@ pub fn setup_game_over_ui(
                 TextColor(Color::srgb(0.95, 0.2, 0.2)),
             ));
             parent.spawn((
-                Text::new("Press R to Revive"),
+                Text::new("R   /   Revive now"),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(28.0),
@@ -110,13 +114,19 @@ pub fn setup_game_over_ui(
 
 /// 处理失败状态下的输入。
 pub fn handle_game_over_input(
+    time: Res<Time>,
+    mut delays: Query<&mut RespawnDelay>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::KeyR) {
-        NextState::set_if_neq(&mut next_state, GameState::Reviving);
-    } else if keyboard.just_pressed(KeyCode::KeyM) {
-        NextState::set_if_neq(&mut next_state, GameState::Menu);
+    if keyboard.just_pressed(KeyCode::KeyM) {
+        next_state.set(GameState::Menu);
+    } else if keyboard.just_pressed(KeyCode::KeyR)
+        || delays
+            .iter_mut()
+            .any(|mut delay| delay.0.tick(time.delta()).is_finished())
+    {
+        next_state.set(GameState::Reviving);
     }
 }
 
@@ -161,7 +171,7 @@ pub fn revive_player(
         health.current = health.max;
         shroud.disable_release();
         if let Some(invulnerability) = invulnerability.as_deref_mut() {
-            invulnerability.remaining = 0.0;
+            invulnerability.remaining = if is_sky_level { 1.25 } else { 0. };
         }
         if let Some(traversal) = traversal.as_deref_mut() {
             traversal.reset();

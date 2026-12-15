@@ -36,6 +36,7 @@ impl Plugin for PresentationPlugin {
                 systems::enemy::update_enemy_telegraph_visuals,
                 systems::audio::trigger_audio_effects,
                 systems::combat::animate_projectile_visuals,
+                systems::bow::draw_arrows,
                 systems::combat::animate_attack_reference_action_vfx,
                 systems::attack_modules::update_reference_attack_module_previews,
                 systems::audio::handle_music_transitions,

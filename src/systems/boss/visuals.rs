@@ -64,6 +64,9 @@ pub fn draw_battle(
     winds: Query<&GridCoords, With<SkyWindCell>>,
 ) {
     let Ok(duel) = duels.single() else { return };
+    if duel.stage == Stage::DuskCoast {
+        return;
+    }
     let accent = duel.stage.spec().accent;
     let mut core = None;
     let mut ward = None;
@@ -126,6 +129,9 @@ pub fn attach_signals(
     actors: Query<(Entity, &Duel, &Sprite), Added<Duel>>,
 ) {
     for (entity, duel, sprite) in &actors {
+        if duel.stage == Stage::DuskCoast {
+            continue;
+        }
         commands
             .entity(entity)
             .with_child((Signal::Area, Sprite::from_color(Color::NONE, Vec2::ONE)));

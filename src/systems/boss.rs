@@ -7,6 +7,7 @@ use crate::components::*;
 use crate::events::{DamageEvent, DamageSource};
 use bevy::prelude::*;
 
+pub mod coast;
 mod visuals;
 pub use visuals::{attach_signals, draw_battle, update_signals};
 
@@ -14,7 +15,7 @@ const TELL: u16 = 36;
 const ECHO_DELAY: u16 = 42;
 const RECOVERY: u16 = 100;
 
-/// Keep LDtk boss placements for retries, including a previously destroyed ward.
+/// Placement has already produced a live or defeated enemy in this attempt.
 #[derive(Component)]
 pub struct Deployed;
 
@@ -48,6 +49,9 @@ impl Arena {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Attack {
     Rush { from: f32, to: f32 },
+    Dive { from: f32, to: f32 },
+    Breaker { from: f32 },
+    HighTide,
     Tide,
     Swarm,
     Ring(u8),
@@ -80,6 +84,9 @@ pub struct Duel {
     tick: u16,
     round: u32,
     linked: bool,
+    enraged: bool,
+    facing_left: bool,
+    coast_origin: f32,
     // A single hit per strike, independently of player invulnerability duration.
     hit: bool,
 }
@@ -93,6 +100,9 @@ impl Duel {
             tick: 0,
             round: 0,
             linked: stage.spec().support.is_some(),
+            enraged: false,
+            facing_left: true,
+            coast_origin: origin.x,
             hit: false,
         };
         duel.begin_round(origin, player, false);
@@ -113,19 +123,7 @@ impl Duel {
     fn begin_round(&mut self, origin: Vec2, player: Vec2, enraged: bool) {
         let arena = self.arena;
         match self.stage {
-            Stage::DuskCoast => {
-                let from = origin.x;
-                let to = (player.x + (player.x - from).signum() * 112.)
-                    .clamp(arena.left + 56., arena.right - 56.);
-                let area = Rect::new(
-                    from.min(to) - 24.,
-                    arena.floor,
-                    from.max(to) + 24.,
-                    arena.floor + 44.,
-                );
-                let warning = if enraged { TELL + 18 } else { TELL };
-                self.start(Attack::Rush { from, to }, area, warning, 24);
-            }
+            Stage::DuskCoast => self.coast_round(origin.x, player.x, enraged),
             Stage::TidalStation => self.start(Attack::Tide, arena.lane(true, 72.), 60, 14),
             Stage::RedCanyon => self.ring(0, arena.middle() - 176.),
             Stage::SkyCityOfWinds => {
@@ -167,6 +165,9 @@ impl Duel {
     fn after_strike(&mut self, strike: Strike, player: Vec2) {
         let arena = self.arena;
         match strike.attack {
+            Attack::Dive { to, .. } => self.breakers(to),
+            Attack::Rush { to, .. } if self.enraged => self.breakers(to),
+            Attack::HighTide if self.enraged => self.dive(self.coast_origin, player.x),
             Attack::Tide if self.linked => {
                 self.start(Attack::Swarm, arena.lane(false, 42.), 54, 14)
             }
@@ -200,7 +201,9 @@ impl Duel {
             Phase::Strike(strike) if self.tick >= strike.warning + strike.active => {
                 self.after_strike(strike, player);
             }
-            Phase::Recover if self.tick >= RECOVERY => self.begin_round(origin, player, enraged),
+            Phase::Recover if self.tick >= self.recovery_time() => {
+                self.begin_round(origin, player, enraged)
+            }
             _ => {}
         }
     }
@@ -216,14 +219,17 @@ impl Duel {
         if self.tick < strike.warning {
             return None;
         }
-        if let Attack::Rush { .. } = strike.attack {
-            let x = self.rush_x(strike);
+        if let Attack::Rush { from, to } = strike.attack {
+            let x = self.rush_x(strike) + (to - from).signum() * 40.;
             return Some(Rect::new(
-                x - 24.,
+                x - 64.,
                 strike.area.min.y,
-                x + 24.,
+                x + 64.,
                 strike.area.max.y,
             ));
+        }
+        if let Attack::Breaker { from } = strike.attack {
+            return Some(self.wave(strike, from, 1.));
         }
         Some(strike.area)
     }
@@ -238,7 +244,7 @@ impl Duel {
 
     fn pose(&self, anchor: Vec2) -> Vec2 {
         match (self.stage, self.phase) {
-            (Stage::DuskCoast, Phase::Strike(s)) => Vec2::new(self.rush_x(s), anchor.y),
+            (Stage::DuskCoast, Phase::Strike(s)) => self.coast_pose(s),
             (Stage::RedCanyon, Phase::Recover) => {
                 let t = (self.tick as f32 / 14.).min(1.);
                 Vec2::new(anchor.x, anchor.y + (self.arena.floor + 36. - anchor.y) * t)
@@ -271,6 +277,9 @@ impl Duel {
             Phase::Strike(s) => match s.attack {
                 Attack::Rush { .. } if s.warning > TELL => "Delayed rush   /   Wait for the flash",
                 Attack::Rush { .. } => "Jump over the rush",
+                Attack::Dive { .. } => "Reef fall   /   Run clear of the landing",
+                Attack::Breaker { .. } => "Twin breakers   /   Jump the waves",
+                Attack::HighTide => "High tide   /   Crouch beneath the crest",
                 Attack::Tide if self.linked => "Drop through the catwalk and break the hive",
                 Attack::Tide => "Drop below the tide",
                 Attack::Swarm => "Swarm below   /   Jump up",
@@ -305,6 +314,7 @@ pub fn tick_duel(
     wards: Query<(&BossPart, &EnemyState)>,
     players: Query<(Entity, &Transform, &CollisionBox), With<Player>>,
     mut damage: MessageWriter<DamageEvent>,
+    mut impulses: MessageWriter<crate::CameraImpulseEvent>,
 ) {
     let Ok((mut duel, mut transform, enemy, member)) = bosses.single_mut() else {
         return;
@@ -325,13 +335,19 @@ pub fn tick_duel(
         enemy.health * 2 <= enemy.max_health,
     );
     let anchor = Vec2::new(enemy.spawn_origin_x, member.anchor_y);
-    // A completed dash stays at its destination until the next attack.
     if duel.stage != Stage::DuskCoast || matches!(duel.phase, Phase::Strike(_)) {
         transform.translation = duel.pose(anchor).extend(transform.translation.z);
     }
     if let Phase::Strike(s) = duel.phase
         && (duel.tick == 1 || duel.tick == s.warning)
     {
+        if duel.stage == Stage::DuskCoast && duel.tick == s.warning {
+            let heavy = matches!(s.attack, Attack::Dive { .. });
+            impulses.write(crate::CameraImpulseEvent {
+                intensity: if heavy { 8. } else { 3.5 },
+                duration: if heavy { 0.18 } else { 0.08 },
+            });
+        }
         commands.spawn(AudioTrigger::new(if duel.tick == 1 {
             SoundType::Footstep
         } else {
@@ -339,32 +355,48 @@ pub fn tick_duel(
         }));
     }
     if !duel.hit
-        && let Some(area) = duel.active_area()
-        && !area
-            .intersect(body.world_bounds(pose.translation))
-            .is_empty()
+        && [duel.active_area(), duel.return_wave()]
+            .into_iter()
+            .flatten()
+            .any(|area| {
+                !area
+                    .intersect(body.world_bounds(pose.translation))
+                    .is_empty()
+            })
     {
         damage.write(DamageEvent {
             target: player,
-            amount: 18.,
+            amount: if duel.enraged { 23. } else { 18. },
             source: DamageSource::EnemyContact,
         });
         duel.hit = true;
     }
 }
 
+/// Rewind enemy deployments by spawn origin, never by patrol position.
+/// Checkpoints are outside arenas, so each arena lies entirely on one side.
 pub fn reset_duel(
     mut commands: Commands,
+    level: Res<SkyLevelRuntime>,
     mut encounters: ResMut<SkyEncounterState>,
-    actors: Query<Entity, With<BossPart>>,
-    placements: Query<Entity, With<Deployed>>,
+    actors: Query<(Entity, &EnemyState), With<SkyEncounterEnemy>>,
+    placements: Query<
+        (Entity, &SkyEnemySpawn, &bevy_ecs_ldtk::prelude::GridCoords),
+        With<Deployed>,
+    >,
 ) {
+    let restart = level.checkpoint_position.x;
     encounters.active_arena = None;
-    for entity in &actors {
-        commands.entity(entity).despawn();
+    for (entity, state) in &actors {
+        if state.spawn_origin_x >= restart {
+            commands.entity(entity).despawn();
+        }
     }
-    for entity in &placements {
-        commands.entity(entity).remove::<Deployed>();
+    for (entity, spawn, cell) in &placements {
+        if super::sky_level::grid_translation(*cell, 0.).x >= restart {
+            encounters.completed_arenas.remove(&spawn.arena);
+            commands.entity(entity).remove::<Deployed>();
+        }
     }
 }
 

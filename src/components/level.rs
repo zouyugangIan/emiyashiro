@@ -6,7 +6,7 @@ use bevy_ecs_ldtk::prelude::*;
 use super::{CampaignProgress, Stage};
 
 pub const SKY_LEVEL_GRID: i32 = 32;
-pub const SKY_LEVEL_WIDTH: f32 = 12_288.0;
+pub const SKY_LEVEL_WIDTH: f32 = 1_152.0 * SKY_LEVEL_GRID as f32;
 pub const SKY_LEVEL_HEIGHT: f32 = 1_536.0;
 pub const SKY_LEVEL_START: Vec3 = Vec3::new(144.0, 320.0, 1.0);
 pub const SKY_LEVEL_KILL_Y: f32 = -160.0;
@@ -18,6 +18,7 @@ pub struct SkyLevelRuntime {
     pub active: bool,
     pub resume_checkpoint: Option<i32>,
     pub elapsed_ticks: u32,
+    pub lantern_lit_at: Option<u32>,
     pub level_ready: bool,
     pub player_initialized: bool,
     pub bounds: Rect,
@@ -34,6 +35,7 @@ impl Default for SkyLevelRuntime {
             active: true,
             resume_checkpoint: None,
             elapsed_ticks: 0,
+            lantern_lit_at: None,
             level_ready: false,
             player_initialized: false,
             bounds: Rect::new(0.0, 0.0, SKY_LEVEL_WIDTH, SKY_LEVEL_HEIGHT),

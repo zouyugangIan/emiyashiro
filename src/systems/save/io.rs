@@ -32,6 +32,18 @@ pub(super) fn read_save_file(save_path: &Path) -> Result<SaveFileData, SaveSyste
         return Err(SaveSystemError::ChecksumMismatch);
     }
 
+    // The old five-lantern maps ended at column 379. Do not interpret their
+    // ordinal as an unlocked checkpoint deep inside the newly inserted route.
+    if save_data.version == "2.0"
+        && let Some(progress) = &mut save_data.game_state.campaign
+    {
+        progress.checkpoint_id = if progress.completed_arenas.contains(&crate::BOSS_ARENA) {
+            7
+        } else {
+            progress.checkpoint_id.clamp(0, 4) / 2
+        };
+        save_data = SaveFileData::new(save_data.metadata, save_data.game_state);
+    }
     save_data.metadata.file_path = save_path.to_string_lossy().to_string();
     Ok(save_data)
 }

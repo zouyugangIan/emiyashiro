@@ -76,6 +76,7 @@ struct KnifeAttackPreset {
 
 #[derive(Default)]
 pub struct KnifeComboRuntime {
+    light_hold: f32,
     cooldown: f32,
     combo_step: u8,
     combo_family: Option<AttackComboFamily>,
@@ -1828,10 +1829,14 @@ fn perform_knife_attack(
 
     let preset = knife_attack_preset_for_style(combo_step, request.overedge_enabled, attack_style);
     runtime.cooldown = preset.cooldown.max(attack_cooldown_floor(attack_style));
+    let bow = request.sprite_sheets.is_some() && super::bow::is_shot(attack_style);
+    if bow {
+        runtime.cooldown = super::bow::DURATION;
+    }
     let player_visual_style = stable_player_visual_style(attack_style);
-    let animation_duration = if request.sprite_sheets.is_some()
-        && player_visual_style.uses_reference_sheet()
-    {
+    let animation_duration = if bow {
+        super::bow::DURATION
+    } else if request.sprite_sheets.is_some() && player_visual_style.uses_reference_sheet() {
         // Shirou's reference attacks must show their strike and recovery before
         // a buffered combo can start. The old fixed 9 * 70ms duration meant a
         // 220ms jab was cancelled while still displaying its anticipation.
@@ -1874,7 +1879,14 @@ fn perform_knife_attack(
 
     commands.spawn((PendingKnifeAttack {
         owner: request.player_entity,
-        timer: Timer::from_seconds(preset.windup_secs, TimerMode::Once),
+        timer: Timer::from_seconds(
+            if bow {
+                super::bow::RELEASE
+            } else {
+                preset.windup_secs
+            },
+            TimerMode::Once,
+        ),
         combo_step,
         facing,
         is_crouching: request.player_state.is_crouching,
@@ -2002,10 +2014,23 @@ pub fn player_knife_attack(
         .unwrap_or(false)
         || keyboard.just_pressed(KeyCode::KeyL);
     let heavy_attack_pressed = keyboard.just_pressed(KeyCode::KeyK);
-    let projectile_pressed = game_input
-        .as_deref()
-        .map(|input| input.action2_pressed_this_frame)
-        .unwrap_or(false)
+    // A tap still opens the melee combo. Holding J requests exactly one
+    // follow-up shot, using the same cooldown and input buffer as X.
+    let held_before = runtime.light_hold;
+    runtime.light_hold = if keyboard.pressed(KeyCode::KeyJ) {
+        held_before + time.delta_secs()
+    } else {
+        0.
+    };
+    let held_shot = sprite_sheets.is_some()
+        && !is_crouching
+        && held_before < 0.30
+        && runtime.light_hold >= 0.30;
+    let projectile_pressed = held_shot
+        || game_input
+            .as_deref()
+            .map(|input| input.action2_pressed_this_frame)
+            .unwrap_or(false)
         || keyboard.just_pressed(KeyCode::KeyX);
 
     // 解析请求的攻击样式
@@ -2104,7 +2129,14 @@ pub fn resolve_pending_knife_attacks(
     mut commands: Commands,
     time: Res<Time>,
     mut pending_query: Query<(Entity, &mut PendingKnifeAttack)>,
-    player_query: Query<&Transform, With<Player>>,
+    player_query: Query<
+        (
+            &Transform,
+            Has<SpriteAnimationSheets>,
+            Option<&FacingDirection>,
+        ),
+        With<Player>,
+    >,
 ) {
     for (pending_entity, mut pending) in pending_query.iter_mut() {
         pending.timer.tick(time.delta());
@@ -2112,7 +2144,7 @@ pub fn resolve_pending_knife_attacks(
             continue;
         }
 
-        let Ok(player_transform) = player_query.get(pending.owner) else {
+        let Ok((player_transform, shirou, facing)) = player_query.get(pending.owner) else {
             commands.entity(pending_entity).despawn();
             continue;
         };
@@ -2121,7 +2153,18 @@ pub fn resolve_pending_knife_attacks(
             is_grounded: true,
             is_crouching: pending.is_crouching,
         };
-        if matches!(
+        if shirou && super::bow::is_shot(pending.attack_style) {
+            let dir = facing
+                .copied()
+                .map(FacingDirection::sign)
+                .unwrap_or(pending.facing);
+            super::bow::release(
+                &mut commands,
+                player_transform.translation,
+                dir,
+                pending.combo_step,
+            );
+        } else if matches!(
             pending.attack_style,
             AttackAnimationStyle::NinjutsuRef | AttackAnimationStyle::NinjutsuRefRow(_)
         ) {
@@ -2393,6 +2436,7 @@ pub fn knife_enemy_collision(
 pub fn projectile_enemy_collision(
     mut commands: Commands,
     mut damage_writer: MessageWriter<DamageEvent>,
+    arrows: Query<&super::bow::ProjectedArrow>,
     projectile_query: Query<
         (
             Entity,
@@ -2440,6 +2484,9 @@ pub fn projectile_enemy_collision(
                 amount: projectile_data.damage as f32,
                 source: DamageSource::Projectile,
             });
+            if arrows.contains(projectile_entity) {
+                super::bow::impact(&mut commands, projectile_transform.translation);
+            }
             commands.entity(projectile_entity).despawn();
         }
     }

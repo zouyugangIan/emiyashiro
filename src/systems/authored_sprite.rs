@@ -30,7 +30,7 @@ impl AuthoredSheetData {
     pub fn parse(json: &str) -> Self {
         let data: Self = serde_json::from_str(json).expect("valid authored sprite metadata");
         assert!(data.logical_scale.is_finite() && data.logical_scale > 0.0);
-        assert_eq!(data.frames.len(), 16);
+        assert!(!data.frames.is_empty());
         for frame in &data.frames {
             let [left, top, right, bottom] = frame.rect;
             assert!(left < right && top < bottom);
@@ -76,6 +76,7 @@ impl AuthoredSheet {
 pub struct ShirouSpriteOverrides {
     pub(crate) locomotion: AuthoredSheet,
     ground_attacks: AuthoredSheet,
+    bow: AuthoredSheet,
 }
 
 impl ShirouSpriteOverrides {
@@ -84,6 +85,12 @@ impl ShirouSpriteOverrides {
             locomotion: AuthoredSheet::load(
                 asset_paths::IMAGE_HF_SHIROU_CORE_SHEET,
                 include_str!("../../assets/images/characters/shirou_repaired/locomotion.json"),
+                server,
+                layouts,
+            ),
+            bow: AuthoredSheet::load(
+                "images/characters/shirou_repaired/bow.png",
+                include_str!("../../assets/images/characters/shirou_repaired/bow.json"),
                 server,
                 layouts,
             ),
@@ -106,6 +113,7 @@ impl ShirouSpriteOverrides {
             (&self.locomotion, atlas_index)
         } else {
             match style {
+                AttackAnimationStyle::NinjutsuRefRow(_) => (&self.bow, atlas_index % 8),
                 AttackAnimationStyle::GroundLightRow(3) => (&self.ground_attacks, atlas_index),
                 AttackAnimationStyle::GroundLightRow(4) => (&self.ground_attacks, 8 + atlas_index),
                 _ => return None,

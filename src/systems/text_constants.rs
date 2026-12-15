@@ -41,7 +41,7 @@ impl PauseMenuText {
     pub const SETTINGS: &'static str = "Settings";
     pub const ESC_RESUME: &'static str = "ESC: Resume";
     pub const Q_MAIN_MENU: &'static str = "Q: Main Menu";
-    pub const CONTROLS_HINT: &'static str = "A/D Move   Space Jump / Hold still in wind   Down + Jump Drop   J Light   K Heavy   X Skill";
+    pub const CONTROLS_HINT: &'static str = "A/D Move   Space Jump / Hold still in wind   Down + Jump Drop   J Light   K Heavy   X / Hold J Bow";
 }
 
 /// 存档/读档系统文本常量

@@ -394,7 +394,12 @@ pub struct SaveFileData {
 impl SaveFileData {
     pub fn new(metadata: SaveFileMetadata, game_state: CompleteGameState) -> Self {
         let mut data = Self {
-            version: "2.0".to_string(),
+            version: if game_state.campaign.is_some() {
+                "2.1"
+            } else {
+                "2.0"
+            }
+            .into(),
             metadata,
             game_state,
             checksum: String::new(),

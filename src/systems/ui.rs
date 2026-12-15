@@ -467,6 +467,13 @@ pub fn update_game_hud(
             duel.hint()
         } else if cleared {
             "Gate open   /   Reach the last lantern"
+        } else if sky.as_ref().is_some_and(|level| {
+            level
+                .lantern_lit_at
+                .is_some_and(|t| level.elapsed_ticks.wrapping_sub(t) < 80)
+                && level.checkpoint_id > 0
+        }) {
+            "Lantern lit   /   Checkpoint saved"
         } else if let Some(level) = sky.as_ref() {
             match level.elapsed_ticks {
                 0..=210 if level.stage == Stage::DuskCoast => PauseMenuText::CONTROLS_HINT,
@@ -498,8 +505,14 @@ pub fn update_game_hud(
         if let Some(level) = sky.as_deref().filter(|l| l.active) {
             let stage = level.stage;
             let status = match encounters.as_deref().and_then(|e| e.active_arena) {
+                Some(BOSS_ARENA) if fight.is_some_and(|(duel, _)| duel.is_flood_tide()) => {
+                    "Flood tide · II".to_string()
+                }
                 Some(BOSS_ARENA) => "Final gate".to_string(),
-                Some(arena) => format!("Arena {arena}"),
+                Some(arena) => format!(
+                    "Arena {}",
+                    if arena > BOSS_ARENA { arena - 1 } else { arena }
+                ),
                 None if cleared => "Exit open".to_string(),
                 None => format!("Lantern {}", level.checkpoint_id + 1),
             };

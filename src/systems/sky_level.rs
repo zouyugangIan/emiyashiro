@@ -249,27 +249,29 @@ pub fn build_merged_sky_colliders(
 pub fn decorate_sky_entities(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    checkpoints: Query<Entity, Added<SkyCheckpoint>>,
+    checkpoints: Query<(Entity, &SkyCheckpoint), Added<SkyCheckpoint>>,
     goals: Query<Entity, Added<SkyGoal>>,
     gates: Query<(Entity, &SkyCombatGate, &GridCoords), Added<SkyCombatGate>>,
     anchors: Query<(Entity, &SkyClimbAnchor), Added<SkyClimbAnchor>>,
 ) {
-    for (entity, scale) in checkpoints
+    for (entity, scale, id) in checkpoints
         .iter()
-        .map(|e| (e, 1.))
-        .chain(goals.iter().map(|e| (e, 1.7)))
+        .map(|(e, lamp)| (e, 1., Some(lamp.id)))
+        .chain(goals.iter().map(|e| (e, 1.7, None)))
     {
-        commands
-            .entity(entity)
-            .insert(Visibility::default())
-            .with_child((
-                Sprite {
-                    image: assets.load("images/levels/lantern.png"),
-                    custom_size: Some(Vec2::new(80., 108.) * scale),
-                    ..default()
-                },
-                Transform::from_xyz(0., 54. * scale - 16., -3.),
-            ));
+        commands.entity(entity).insert(Visibility::default());
+        let mut light = commands.spawn((
+            ChildOf(entity),
+            Sprite {
+                image: assets.load("images/levels/lantern.png"),
+                custom_size: Some(Vec2::new(80., 108.) * scale),
+                ..default()
+            },
+            Transform::from_xyz(0., 54. * scale - 16., -3.),
+        ));
+        if let Some(id) = id {
+            light.insert(Lantern(id));
+        }
     }
     for (entity, gate, coords) in &gates {
         let mut position = grid_translation(*coords, 0.);
@@ -383,7 +385,7 @@ pub fn activate_map_enemies(
         .filter(|_| encounters.active_arena == Some(BOSS_ARENA));
     for (entity, spawn, coords) in spawns.iter() {
         if encounters.completed_arenas.contains(&spawn.arena) {
-            commands.entity(entity).despawn();
+            commands.entity(entity).insert(Deployed);
             continue;
         }
         let boss = spawn.arena == BOSS_ARENA;
@@ -430,11 +432,21 @@ pub fn activate_map_enemies(
                 anchor_y: position.y,
             },
         ));
+        // Retain every authored placement so reviving cannot lose a defeated
+        // enemy, or create a second copy of one that was still alive.
+        commands.entity(entity).insert(Deployed);
         if boss {
-            commands.entity(entity).insert(Deployed);
             if spawn.kind == SkyEnemyKind::Slime {
                 commands.entity(enemy).insert(BossPart::Ward);
             } else if let Some(arena) = arena {
+                if context.runtime.stage == Stage::DuskCoast {
+                    position.y = arena.floor + super::boss::coast::CENTER;
+                    commands.entity(enemy).insert((
+                        Sprite::from_image(asset_server.load("images/bosses/breakwater.png")),
+                        Transform::from_translation(position),
+                        CollisionBox::new(Vec2::new(82., 135.)),
+                    ));
+                }
                 commands.entity(enemy).insert((
                     BossPart::Core,
                     Duel::new(
@@ -445,8 +457,6 @@ pub fn activate_map_enemies(
                     ),
                 ));
             }
-        } else {
-            commands.entity(entity).despawn();
         }
     }
 }
@@ -526,13 +536,17 @@ pub fn update_combat_gates(
 }
 
 pub fn activate_checkpoints(
-    players: Query<&Transform, With<Player>>,
+    mut commands: Commands,
+    mut players: Query<(&Transform, Option<&mut Health>), With<Player>>,
     checkpoints: Query<(&SkyCheckpoint, &GridCoords)>,
     mut runtime: ResMut<SkyLevelRuntime>,
 ) {
-    let Some(player) = players.iter().next() else {
+    let Ok((player, health)) = players.single_mut() else {
         return;
     };
+    if health.as_ref().is_some_and(|hp| hp.is_dead()) {
+        return;
+    }
 
     if runtime.checkpoint_needs_reconciliation && !checkpoints.is_empty() {
         let resolved = checkpoints
@@ -545,12 +559,72 @@ pub fn activate_checkpoints(
         runtime.checkpoint_needs_reconciliation = false;
     }
 
-    for (checkpoint, coords) in checkpoints.iter() {
-        let position = standing_position(*coords);
-        if checkpoint.id > runtime.checkpoint_id && player.translation.x >= position.x {
-            runtime.checkpoint_id = checkpoint.id;
-            runtime.checkpoint_position = position;
-        }
+    let Some((lamp, coords)) = checkpoints
+        .iter()
+        .filter(|(_, c)| grid_translation(**c, 0.).x <= player.translation.x)
+        .max_by_key(|(lamp, _)| lamp.id)
+    else {
+        return;
+    };
+    if lamp.id < runtime.checkpoint_id
+        || (lamp.id == runtime.checkpoint_id
+            && runtime.checkpoint_position != runtime.start_position)
+    {
+        return;
+    }
+    runtime.checkpoint_id = lamp.id;
+    runtime.checkpoint_position = standing_position(*coords);
+    runtime.lantern_lit_at = Some(runtime.elapsed_ticks);
+    if let Some(mut hp) = health {
+        hp.heal(25.);
+    }
+    commands.spawn(AudioTrigger::new(SoundType::Jump));
+}
+
+#[derive(Component)]
+pub struct Lantern(i32);
+
+pub fn animate_lanterns(
+    level: Res<SkyLevelRuntime>,
+    mut lamps: Query<(&Lantern, &mut Sprite, &mut Transform)>,
+    mut lines: Gizmos,
+) {
+    let elapsed = level
+        .lantern_lit_at
+        .map(|tick| level.elapsed_ticks.wrapping_sub(tick));
+    let progress = elapsed.unwrap_or(72).min(72) as f32 / 72.;
+    let lit = level.checkpoint_position != level.start_position;
+    for (lamp, mut sprite, mut pose) in &mut lamps {
+        let current = lamp.0 == level.checkpoint_id && lit;
+        sprite.color = if current || lamp.0 < level.checkpoint_id {
+            Color::WHITE
+        } else {
+            Color::srgba(0.55, 0.72, 0.92, 0.66)
+        };
+        let pulse = if current {
+            (progress * std::f32::consts::PI).sin()
+        } else {
+            0.
+        };
+        pose.scale = Vec3::splat(1. + 0.32 * pulse);
+        pose.translation.y = 38. + 18. * pulse;
+    }
+    if progress >= 1. {
+        return;
+    }
+    let center = level.checkpoint_position.truncate() + Vec2::Y * 41.;
+    let glow = Color::srgba(1., 0.83, 0.35, 1. - progress);
+    let light = Color::srgba(1., 0.99, 0.88, 1. - progress * progress);
+    let radius = 16. + 94. * (1. - (1. - progress).powi(3));
+    lines.circle_2d(center, radius, glow);
+    lines.circle_2d(center, radius * 0.76, light);
+    for i in 0..16 {
+        let ray = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16. + progress);
+        let spark =
+            center + ray * radius * (0.8 + (i % 3) as f32 * 0.23) + Vec2::Y * progress * 48.;
+        let d = 7. * (1. - progress);
+        lines.line_2d(spark - Vec2::Y * d, spark + Vec2::Y * d, light);
+        lines.line_2d(spark - Vec2::X * d * 0.6, spark + Vec2::X * d * 0.6, glow);
     }
 }
 
@@ -706,6 +780,7 @@ type CombatEffect = Or<(
     With<AttackReferenceActionVfx>,
     With<ReferenceAttackModulePreview>,
     With<AudioTrigger>,
+    With<super::bow::ArcFlash>,
 )>;
 
 pub fn clear_combat_effects(
