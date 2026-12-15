@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 GRID = 32
@@ -42,9 +43,9 @@ MAIN_ISLANDS = [
 ]
 
 
-def recovery_routes() -> list[dict]:
+def recovery_routes(islands=MAIN_ISLANDS) -> list[dict]:
     routes = []
-    for index, (left_island, right_island) in enumerate(zip(MAIN_ISLANDS, MAIN_ISLANDS[1:])):
+    for index, (left_island, right_island) in enumerate(zip(islands, islands[1:])):
         _, left_right, left_top, _ = left_island
         right_left, _, right_top, _ = right_island
         gap_left = left_right + 1
@@ -296,7 +297,19 @@ def layer_instance(identifier: str, layer_type: str, def_uid: int) -> dict:
     }
 
 
-def build_collision() -> list[list[int]]:
+@dataclass(frozen=True)
+class LevelPlan:
+    identifier: str
+    islands: list[tuple[int, int, int, int]]  # left, right (inclusive), top, material
+    balconies: list[tuple[int, int, int]]  # left, right, top
+    winds: list[tuple[int, int, int]]  # left, bottom, top
+    hazards: list[tuple[int, int]]
+    checkpoints: list[int]
+    enemies: list[tuple[int, str, int, float]]  # x, kind, arena, health
+    arenas: list[tuple[int, int, int]]  # id, left, right
+
+
+def build_collision(plan: LevelPlan | None = None) -> list[list[int]]:
     cells = [[0 for _ in range(WIDTH)] for _ in range(HEIGHT)]
 
     def platform(left: int, right: int, top: int, depth: int = 3, material: int = 1) -> None:
@@ -317,17 +330,26 @@ def build_collision() -> list[list[int]]:
                 cells[y][x + 1] = 4
 
 
-    # Twelve connected floating districts. Mandatory jumps are 3 cells or less.
-    for left, right, top, material in MAIN_ISLANDS:
+    islands = plan.islands if plan else MAIN_ISLANDS
+    for left, right, top, material in islands:
         platform(left, right, top, 4 if material == 1 else 3, material)
 
     # Every critical-path pit has a cloud rescue floor 160 px below the route
-    # and a two-cell alternating shelf. The 96 px shelf jump and explicit
+    # and an alternating shelf. The 96 px shelf jump and explicit
     # mantle anchors create a readable fall-recovery loop instead of a death
     # funnel, while the original upper gap remains intact.
-    for route in recovery_routes():
+    for route in recovery_routes(islands):
         platform(route["gap_left"], route["gap_right"], route["rescue_top"], 1, 2)
         platform(route["shelf_left"], route["shelf_right"], route["shelf_top"], 1, 2)
+
+    if plan:
+        for left, right, top in plan.balconies:
+            platform(left, right, top, 1, 2)
+        for wind in plan.winds:
+            wind_column(*wind)
+        for point in plan.hazards:
+            hazard(*point)
+        return cells
 
     # Layered garden routes and secret balconies.
     for args in [
@@ -401,8 +423,9 @@ def surface_y(cells: list[list[int]], x: int) -> int:
     return max(solids) + 1 if solids else 10
 
 
-def build_project() -> dict:
-    collision = build_collision()
+def build_project(plan: LevelPlan | None = None) -> dict:
+    islands = plan.islands if plan else MAIN_ISLANDS
+    collision = build_collision(plan)
 
     enemy_kind_uid = 100
     backdrop_kind_uid = 101
@@ -439,7 +462,7 @@ def build_project() -> dict:
 
     add_gameplay("PlayerStart", 4, surface_y(collision, 4), color="#4FE6FF")
 
-    for route in recovery_routes():
+    for route in recovery_routes(islands):
         for x, y, direction in [
             (route["gap_left"], route["left_top"] - 1, -1),
             (route["gap_right"], route["right_top"] - 1, 1),
@@ -453,16 +476,17 @@ def build_project() -> dict:
                 "#6FE8FF",
             )
 
-    for checkpoint_id, x in [(0, 5), (1, 112), (2, 205), (3, 302), (4, 360)]:
+    checkpoints = plan.checkpoints if plan else [5, 112, 205, 302, 360]
+    for checkpoint_id, x in enumerate(checkpoints):
         add_gameplay(
             "Checkpoint",
             x,
-            next(top for left, right, top, _ in MAIN_ISLANDS if left <= x <= right),
+            next(top for left, right, top, _ in islands if left <= x <= right),
             [field_instance("id", checkpoint_id_uid, "Int", checkpoint_id)],
             "#FFD166",
         )
 
-    enemy_spawns = [
+    enemy_spawns = plan.enemies if plan else [
         (23, "Slime", 0, 1.0), (33, "Familiar", 0, 1.0),
         (49, "Slime", 0, 1.0), (60, "Familiar", 0, 1.0),
         (74, "Slime", 0, 1.1), (88, "HeroicSpirit", 0, 0.8),
@@ -500,7 +524,8 @@ def build_project() -> dict:
             {"Slime": "#78D689", "Familiar": "#A8A0FF", "HeroicSpirit": "#E85D75"}[kind],
         )
 
-    for arena, left, right in [(1, 130, 158), (2, 258, 286), (3, 354, 382)]:
+    arenas = plan.arenas if plan else [(1, 130, 158), (2, 258, 286), (3, 354, 382)]
+    for arena, left, right in arenas:
         for x in (left, right):
             add_gameplay(
                 "CombatGate",
@@ -513,7 +538,7 @@ def build_project() -> dict:
 
     add_gameplay("Goal", 379, surface_y(collision, 379), color="#8FFFFF")
 
-    backdrop_specs = [
+    backdrop_specs = [] if plan else [
         ("Cloud", 10, 30, 1.1, 0), ("Island", 24, 25, 0.75, 2),
         ("Tower", 36, 22, 0.62, 3), ("Cloud", 52, 35, 1.4, 0),
         ("Waterfall", 62, 17, 0.8, 4), ("Aqueduct", 78, 26, 0.7, 3),
@@ -604,8 +629,9 @@ def build_project() -> dict:
         field_def("depth", backdrop_depth_field_uid, "Int", "F_Int"),
     ]
 
-    project_iid = iid("project:windheart-sky-city")
-    level_iid = iid("level:windheart-sky-city")
+    key = plan.identifier if plan else "windheart-sky-city"
+    project_iid = iid(f"project:{key}")
+    level_iid = iid(f"level:{key}")
     return {
         "__header__": {
             "fileType": "LDtk Project JSON",
@@ -718,7 +744,7 @@ def build_project() -> dict:
         },
         "levels": [
             {
-                "identifier": "Windheart_Sky_City",
+                "identifier": plan.identifier if plan else "Windheart_Sky_City",
                 "iid": level_iid,
                 "uid": LEVEL_UID,
                 "worldX": 0,
