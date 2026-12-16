@@ -10,6 +10,8 @@ use crate::{
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+pub mod action;
+pub mod trails;
 const PLAYER_CONTACT_DAMAGE_COOLDOWN: f32 = 1.0;
 const PROJECTILE_MUZZLE_X_OFFSET: f32 = 54.0;
 const PROJECTILE_MUZZLE_Y_OFFSET: f32 = 18.0;
@@ -67,7 +69,6 @@ struct KnifeAttackPreset {
     x_offset: f32,
     y_offset: f32,
     crouch_y_offset: f32,
-    slash_render_size: Vec2,
     slash_color: Color,
     knockback_x: f32,
     knockback_y: f32,
@@ -147,11 +148,11 @@ pub struct AttackReferenceActionVfx {
 pub struct PendingKnifeAttack {
     owner: Entity,
     timer: Timer,
-    combo_step: u8,
-    facing: f32,
+    pub(super) combo_step: u8,
+    pub(super) facing: f32,
     is_crouching: bool,
-    overedge_enabled: bool,
-    attack_style: AttackAnimationStyle,
+    pub(super) overedge_enabled: bool,
+    pub(super) attack_style: AttackAnimationStyle,
 }
 
 type PlayerKnifeAttackItem<'a> = (
@@ -191,6 +192,7 @@ pub struct KnifeAttackResources<'w, 's> {
 
 struct KnifeAttackRequest<'a> {
     player_entity: Entity,
+    frame_delta: f32,
     player_transform: Option<&'a Transform>,
     player_sprite: Option<&'a Sprite>,
     sprite_sheets: Option<&'a SpriteAnimationSheets>,
@@ -509,7 +511,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             x_offset: 58.0,
             y_offset: 12.0,
             crouch_y_offset: -8.0,
-            slash_render_size: Vec2::new(66.0, 16.0),
             slash_color: Color::srgba(0.96, 0.96, 1.0, 0.20),
             knockback_x: 90.0,
             knockback_y: 10.0,
@@ -525,7 +526,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             x_offset: 66.0,
             y_offset: 14.0,
             crouch_y_offset: -6.0,
-            slash_render_size: Vec2::new(74.0, 18.0),
             slash_color: Color::srgba(0.98, 0.88, 0.84, 0.23),
             knockback_x: 130.0,
             knockback_y: 20.0,
@@ -541,7 +541,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             x_offset: 74.0,
             y_offset: 16.0,
             crouch_y_offset: -4.0,
-            slash_render_size: Vec2::new(88.0, 22.0),
             slash_color: Color::srgba(1.0, 0.78, 0.65, 0.27),
             knockback_x: 220.0,
             knockback_y: 35.0,
@@ -560,7 +559,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             x_offset: base.x_offset + 6.0,
             y_offset: base.y_offset + 2.0,
             crouch_y_offset: base.crouch_y_offset,
-            slash_render_size: base.slash_render_size * Vec2::new(1.1, 1.1),
             slash_color: Color::srgba(1.0, 0.58, 0.48, 0.32),
             knockback_x: base.knockback_x * 1.25,
             knockback_y: base.knockback_y * 1.2,
@@ -602,7 +600,6 @@ fn knife_attack_preset_for_style(
                 lifetime: 0.14,
                 hitbox_size: base.hitbox_size * Vec2::new(1.35, 1.25),
                 x_offset: base.x_offset + 18.0,
-                slash_render_size: base.slash_render_size * Vec2::new(1.4, 1.3),
                 slash_color: Color::srgba(1.0, 0.30, 0.24, 0.34),
                 knockback_x: base.knockback_x * 1.45,
                 knockback_y: base.knockback_y + 18.0,
@@ -621,7 +618,6 @@ fn knife_attack_preset_for_style(
                 x_offset: 96.0,
                 y_offset: 24.0,
                 crouch_y_offset: 10.0,
-                slash_render_size: Vec2::new(180.0, 42.0),
                 slash_color: Color::srgba(1.0, 0.18, 0.14, 0.40),
                 knockback_x: base.knockback_x * 2.2,
                 knockback_y: 90.0,
@@ -639,7 +635,6 @@ fn knife_attack_preset_for_style(
                 x_offset: base.x_offset + 24.0,
                 y_offset: 4.0,
                 crouch_y_offset: -6.0,
-                slash_render_size: base.slash_render_size * Vec2::new(1.35, 0.9),
                 slash_color: Color::srgba(1.0, 0.22, 0.16, 0.28),
                 knockback_x: base.knockback_x * 1.25,
                 knockback_y: base.knockback_y * 0.7,
@@ -654,7 +649,6 @@ fn knife_attack_preset_for_style(
                 animation_duration_secs: base.animation_duration_secs.max(0.56),
                 lifetime: 0.0,
                 hitbox_size: Vec2::ZERO,
-                slash_render_size: Vec2::ZERO,
                 slash_color: Color::srgba(0.0, 0.0, 0.0, 0.0),
                 hit_stop_secs: 0.0,
                 ..base
@@ -669,7 +663,6 @@ fn knife_attack_preset_for_style(
                 lifetime: 0.13,
                 hitbox_size: base.hitbox_size * Vec2::new(1.25, 1.08),
                 x_offset: base.x_offset + 12.0,
-                slash_render_size: base.slash_render_size * Vec2::new(1.28, 1.05),
                 slash_color: Color::srgba(1.0, 0.24, 0.20, 0.32),
                 knockback_x: base.knockback_x * 1.28,
                 knockback_y: base.knockback_y + 8.0,
@@ -697,7 +690,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(66.0, 32.0),
             x_offset: 54.0,
             y_offset: 12.0,
-            slash_render_size: Vec2::new(58.0, 14.0),
             knockback_x: 82.0,
             hit_stop_secs: preset.hit_stop_secs.min(0.018),
             ..preset
@@ -706,7 +698,6 @@ fn tune_reference_row_attack_preset(
             damage: preset.damage * 1.04,
             hitbox_size: Vec2::new(78.0, 56.0),
             y_offset: 24.0,
-            slash_render_size: Vec2::new(68.0, 30.0),
             knockback_x: preset.knockback_x * 1.05,
             knockback_y: 46.0,
             hit_stop_secs: preset.hit_stop_secs + 0.006,
@@ -719,7 +710,6 @@ fn tune_reference_row_attack_preset(
             lifetime: 0.11,
             hitbox_size: Vec2::new(124.0, 34.0),
             x_offset: 82.0,
-            slash_render_size: Vec2::new(112.0, 15.0),
             knockback_x: preset.knockback_x * 1.42,
             knockback_y: preset.knockback_y + 8.0,
             hit_stop_secs: preset.hit_stop_secs + 0.012,
@@ -733,7 +723,6 @@ fn tune_reference_row_attack_preset(
             x_offset: 42.0,
             y_offset: 5.0,
             crouch_y_offset: -5.0,
-            slash_render_size: Vec2::new(132.0, 18.0),
             knockback_x: preset.knockback_x * 1.18,
             knockback_y: 8.0,
             hit_stop_secs: preset.hit_stop_secs + 0.01,
@@ -747,7 +736,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(98.0, 86.0),
             x_offset: 68.0,
             y_offset: 38.0,
-            slash_render_size: Vec2::new(96.0, 38.0),
             knockback_x: preset.knockback_x * 1.20,
             knockback_y: 94.0,
             hit_stop_secs: preset.hit_stop_secs + 0.02,
@@ -757,7 +745,6 @@ fn tune_reference_row_attack_preset(
             damage: preset.damage * 0.95,
             hitbox_size: Vec2::new(116.0, 58.0),
             x_offset: 78.0,
-            slash_render_size: Vec2::new(112.0, 28.0),
             ..preset
         },
         AttackAnimationStyle::HeavyRefRow(2) => KnifeAttackPreset {
@@ -765,7 +752,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(104.0, 128.0),
             x_offset: 68.0,
             y_offset: 38.0,
-            slash_render_size: Vec2::new(96.0, 72.0),
             knockback_y: 92.0,
             hit_stop_secs: preset.hit_stop_secs + 0.012,
             ..preset
@@ -776,7 +762,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(174.0, 44.0),
             x_offset: 112.0,
             y_offset: 18.0,
-            slash_render_size: Vec2::new(164.0, 18.0),
             knockback_x: preset.knockback_x * 1.34,
             knockback_y: preset.knockback_y + 8.0,
             hit_stop_secs: preset.hit_stop_secs + 0.018,
@@ -789,7 +774,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(172.0, 48.0),
             x_offset: 42.0,
             y_offset: 8.0,
-            slash_render_size: Vec2::new(168.0, 24.0),
             knockback_x: preset.knockback_x * 1.18,
             knockback_y: 18.0,
             hit_stop_secs: preset.hit_stop_secs + 0.016,
@@ -803,7 +787,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(206.0, 126.0),
             x_offset: 86.0,
             y_offset: 34.0,
-            slash_render_size: Vec2::new(198.0, 54.0),
             knockback_x: preset.knockback_x * 1.50,
             knockback_y: 76.0,
             hit_stop_secs: preset.hit_stop_secs + 0.04,
@@ -820,7 +803,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(126.0, 36.0),
             x_offset: 86.0,
             y_offset: 24.0,
-            slash_render_size: Vec2::new(118.0, 15.0),
             knockback_x: preset.knockback_x * 1.28,
             ..preset
         },
@@ -830,7 +812,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(78.0, 118.0),
             x_offset: 48.0,
             y_offset: -18.0,
-            slash_render_size: Vec2::new(72.0, 68.0),
             knockback_y: -16.0,
             hit_stop_secs: preset.hit_stop_secs + 0.014,
             ..preset
@@ -842,7 +823,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(154.0, 74.0),
             x_offset: 34.0,
             y_offset: 8.0,
-            slash_render_size: Vec2::new(150.0, 34.0),
             knockback_x: preset.knockback_x * 1.15,
             knockback_y: 44.0,
             ..preset
@@ -855,7 +835,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(118.0, 136.0),
             x_offset: 58.0,
             y_offset: -26.0,
-            slash_render_size: Vec2::new(106.0, 76.0),
             knockback_x: preset.knockback_x * 1.22,
             knockback_y: -34.0,
             hit_stop_secs: preset.hit_stop_secs + 0.026,
@@ -867,7 +846,6 @@ fn tune_reference_row_attack_preset(
             x_offset: 88.0,
             y_offset: 0.0,
             crouch_y_offset: -5.0,
-            slash_render_size: Vec2::new(128.0, 15.0),
             knockback_y: 6.0,
             ..preset
         },
@@ -877,7 +855,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(88.0, 46.0),
             x_offset: 34.0,
             y_offset: 14.0,
-            slash_render_size: Vec2::new(80.0, 16.0),
             knockback_x: -preset.knockback_x.abs() * 0.60,
             knockback_y: 30.0,
             ..preset
@@ -888,7 +865,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(96.0, 88.0),
             x_offset: 52.0,
             y_offset: 42.0,
-            slash_render_size: Vec2::new(88.0, 46.0),
             knockback_x: preset.knockback_x * 0.92,
             knockback_y: 112.0,
             hit_stop_secs: preset.hit_stop_secs + 0.012,
@@ -907,7 +883,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(260.0, 82.0),
             x_offset: 142.0,
             y_offset: 24.0,
-            slash_render_size: Vec2::new(248.0, 36.0),
             knockback_x: preset.knockback_x * 1.35,
             knockback_y: 54.0,
             hit_stop_secs: preset.hit_stop_secs + 0.026,
@@ -920,7 +895,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(248.0, 168.0),
             x_offset: 76.0,
             y_offset: 54.0,
-            slash_render_size: Vec2::new(232.0, 62.0),
             knockback_x: preset.knockback_x * 1.20,
             knockback_y: 124.0,
             hit_stop_secs: preset.hit_stop_secs + 0.04,
@@ -936,7 +910,6 @@ fn tune_reference_row_attack_preset(
             damage: preset.damage * 1.08,
             hitbox_size: Vec2::new(116.0, 58.0),
             x_offset: 64.0,
-            slash_render_size: Vec2::new(112.0, 24.0),
             knockback_y: preset.knockback_y + 18.0,
             ..preset
         },
@@ -945,7 +918,6 @@ fn tune_reference_row_attack_preset(
             cooldown: preset.cooldown.max(0.50),
             hitbox_size: Vec2::new(158.0, 50.0),
             x_offset: 106.0,
-            slash_render_size: Vec2::new(150.0, 22.0),
             knockback_x: preset.knockback_x * 1.34,
             ..preset
         },
@@ -956,7 +928,6 @@ fn tune_reference_row_attack_preset(
             hitbox_size: Vec2::new(136.0, 78.0),
             x_offset: 86.0,
             y_offset: 30.0,
-            slash_render_size: Vec2::new(132.0, 32.0),
             knockback_x: preset.knockback_x * 1.16,
             knockback_y: preset.knockback_y + 44.0,
             hit_stop_secs: preset.hit_stop_secs + 0.018,
@@ -1311,12 +1282,17 @@ fn slash_feedback_for_style(
 fn spawn_knife_slash(
     commands: &mut Commands,
     player_transform: &Transform,
-    player_state: &PlayerState,
-    combo_step: u8,
-    facing: f32,
-    overedge_enabled: bool,
-    attack_style: AttackAnimationStyle,
+    pending: &PendingKnifeAttack,
+    sheets: Option<&SpriteAnimationSheets>,
 ) {
+    let PendingKnifeAttack {
+        combo_step,
+        facing,
+        overedge_enabled,
+        attack_style,
+        is_crouching,
+        ..
+    } = *pending;
     let preset = knife_attack_preset_for_style(combo_step, overedge_enabled, attack_style);
     let base_alpha = match attack_style {
         AttackAnimationStyle::UltimateRef | AttackAnimationStyle::UltimateRefRow(_) => 0.40,
@@ -1328,33 +1304,44 @@ fn spawn_knife_slash(
         AttackAnimationStyle::AirCombo | AttackAnimationStyle::AirComboRow(_) => 0.26,
         _ => 0.22 + combo_step as f32 * 0.03,
     };
-    let y_offset = if player_state.is_crouching {
+    let y_offset = if is_crouching {
         preset.crouch_y_offset
     } else {
         preset.y_offset
-    }
-    .max(-8.0);
-
-    let slash_y = (player_transform.translation.y + y_offset).max(GameConfig::GROUND_LEVEL + 3.0);
+    };
     let slash_position = Vec3::new(
         player_transform.translation.x + preset.x_offset * facing,
-        slash_y,
+        (player_transform.translation.y + y_offset).max(GameConfig::GROUND_LEVEL + 3.),
         2.4,
     );
-
+    if let Some(sheets) = sheets {
+        trails::burst(
+            commands,
+            sheets,
+            pending,
+            slash_position,
+            preset.hitbox_size,
+        );
+    }
+    let color = if overedge_enabled {
+        Color::srgb_u8(255, 60, 35)
+    } else {
+        match attack_style {
+            AttackAnimationStyle::UltimateRefRow(1 | 3)
+            | AttackAnimationStyle::WeaponProjRefRow(_) => super::bow::GOLD,
+            AttackAnimationStyle::GroundLightRow(_) => Color::srgb_u8(255, 100, 68),
+            _ => preset.slash_color,
+        }
+    };
     commands.spawn((
-        Sprite {
-            color: preset.slash_color,
-            custom_size: Some(preset.slash_render_size),
-            ..default()
+        trails::Trail {
+            style: attack_style,
+            facing,
+            color,
+            targets: Vec::new(),
+            connected: false,
         },
-        Transform::from_translation(slash_position).with_rotation(Quat::from_rotation_z(
-            if player_state.is_crouching {
-                0.06
-            } else {
-                -0.12
-            } * facing,
-        )),
+        Transform::from_translation(slash_position),
         KnifeSlash {
             damage: preset.damage,
             lifetime: Timer::from_seconds(preset.lifetime, TimerMode::Once),
@@ -1489,6 +1476,10 @@ fn reference_action_vfx_sheet(
         return None;
     }
 
+    // The start of the wall kick contains scenery. Use only the free poses.
+    if style == AttackAnimationStyle::MobilityRefRow(4) {
+        return Some((texture, layout, frame_start + 3, frame_count - 3));
+    }
     Some((texture, layout, frame_start, frame_count))
 }
 
@@ -1506,7 +1497,7 @@ fn spawn_reference_action_vfx(
         return;
     };
 
-    let (offset, mut size, drift, _color, alpha, rotation) =
+    let (offset, mut size, drift, color, alpha, rotation) =
         reference_action_vfx_profile(attack_style, facing);
     size = size.max(Vec2::new(156.0, 144.0));
     let duration = frame_count as f32 * REFERENCE_ACTION_VFX_FRAME_SECS + 0.08;
@@ -1520,7 +1511,7 @@ fn spawn_reference_action_vfx(
                 layout: layout.clone(),
                 index: frame_start,
             }),
-            color: Color::srgba(1.0, 1.0, 1.0, alpha),
+            color,
             custom_size: Some(size),
             flip_x: facing < 0.0,
             ..default()
@@ -1824,7 +1815,6 @@ fn perform_knife_attack(
     };
     runtime.combo_step = combo_step;
     runtime.combo_family = Some(combo_family);
-    runtime.combo_reset_timer = request.knife_tuning.combo_reset_window_secs.max(0.1);
     runtime.queued_attack = None;
 
     let preset = knife_attack_preset_for_style(combo_step, request.overedge_enabled, attack_style);
@@ -1833,6 +1823,11 @@ fn perform_knife_attack(
     if bow {
         runtime.cooldown = super::bow::DURATION;
     }
+    // Long actions (especially ultimates) must not discard their own buffer.
+    runtime.combo_reset_timer = request
+        .knife_tuning
+        .combo_reset_window_secs
+        .max(runtime.cooldown + 0.30);
     let player_visual_style = stable_player_visual_style(attack_style);
     let animation_duration = if bow {
         super::bow::DURATION
@@ -1877,16 +1872,31 @@ fn perform_knife_attack(
         attack_style,
     );
 
+    let windup = if bow {
+        super::bow::RELEASE
+    } else if request.sprite_sheets.is_some()
+        && attack_style == AttackAnimationStyle::WeaponProjRefRow(4)
+    {
+        animation_duration * 4. / 6.
+    } else {
+        preset.windup_secs
+    };
+    if request.sprite_sheets.is_some() {
+        // The pose and pending hit also tick on the first Update. Keep buffered
+        // attacks adjacent even when the previous action ends between frames.
+        runtime.cooldown = (runtime.cooldown - request.frame_delta).max(0.);
+        commands
+            .entity(request.player_entity)
+            .insert(action::Action {
+                style: attack_style,
+                facing,
+                serial: attack_animation.trigger_serial,
+                windup,
+            });
+    }
     commands.spawn((PendingKnifeAttack {
         owner: request.player_entity,
-        timer: Timer::from_seconds(
-            if bow {
-                super::bow::RELEASE
-            } else {
-                preset.windup_secs
-            },
-            TimerMode::Once,
-        ),
+        timer: Timer::from_seconds(windup, TimerMode::Once),
         combo_step,
         facing,
         is_crouching: request.player_state.is_crouching,
@@ -1992,6 +2002,12 @@ pub fn player_knife_attack(
     if attack_animation.is_added() {
         *runtime = KnifeComboRuntime::default();
     }
+    if attack_animation.style == AttackAnimationStyle::OveredgeRelease
+        && attack_animation.is_active()
+    {
+        runtime.cooldown = runtime.cooldown.max(attack_animation.remaining);
+        runtime.combo_reset_timer = runtime.combo_reset_timer.max(runtime.cooldown + 0.30);
+    }
     let overedge_enabled = shroud.is_released;
     let is_airborne = !player_state.is_grounded;
     let is_crouching = player_state.is_crouching;
@@ -2073,6 +2089,7 @@ pub fn player_knife_attack(
                 &mut attack_animation,
                 &reference_vfx_query,
                 KnifeAttackRequest {
+                    frame_delta: time.delta_secs(),
                     player_entity,
                     player_transform,
                     player_sprite,
@@ -2110,6 +2127,7 @@ pub fn player_knife_attack(
             &mut attack_animation,
             &reference_vfx_query,
             KnifeAttackRequest {
+                frame_delta: time.delta_secs(),
                 player_entity,
                 player_transform,
                 player_sprite,
@@ -2125,18 +2143,17 @@ pub fn player_knife_attack(
     }
 }
 
+type AttackOwner<'a> = (
+    &'a Transform,
+    Option<&'a SpriteAnimationSheets>,
+    Option<&'a AttackAnimationState>,
+);
+
 pub fn resolve_pending_knife_attacks(
     mut commands: Commands,
     time: Res<Time>,
     mut pending_query: Query<(Entity, &mut PendingKnifeAttack)>,
-    player_query: Query<
-        (
-            &Transform,
-            Has<SpriteAnimationSheets>,
-            Option<&FacingDirection>,
-        ),
-        With<Player>,
-    >,
+    player_query: Query<AttackOwner, With<Player>>,
 ) {
     for (pending_entity, mut pending) in pending_query.iter_mut() {
         pending.timer.tick(time.delta());
@@ -2144,26 +2161,28 @@ pub fn resolve_pending_knife_attacks(
             continue;
         }
 
-        let Ok((player_transform, shirou, facing)) = player_query.get(pending.owner) else {
+        let Ok((player_transform, sheets, animation)) = player_query.get(pending.owner) else {
             commands.entity(pending_entity).despawn();
             continue;
         };
 
-        let player_state = PlayerState {
-            is_grounded: true,
-            is_crouching: pending.is_crouching,
-        };
-        if shirou && super::bow::is_shot(pending.attack_style) {
-            let dir = facing
-                .copied()
-                .map(FacingDirection::sign)
-                .unwrap_or(pending.facing);
-            super::bow::release(
-                &mut commands,
-                player_transform.translation,
-                dir,
-                pending.combo_step,
-            );
+        // A shroud release can interrupt the windup before the hit exists.
+        if animation
+            .is_some_and(|a| a.style == AttackAnimationStyle::OveredgeRelease && a.is_active())
+        {
+            commands.entity(pending_entity).despawn();
+            continue;
+        }
+        commands.spawn(AudioTrigger::new(SoundType::Swing));
+        if sheets.is_some()
+            && (super::bow::is_shot(pending.attack_style)
+                || matches!(
+                    pending.attack_style,
+                    AttackAnimationStyle::WeaponProjRefRow(4)
+                        | AttackAnimationStyle::NinjutsuRefRow(4)
+                ))
+        {
+            super::bow::release(&mut commands, player_transform.translation, &pending);
         } else if matches!(
             pending.attack_style,
             AttackAnimationStyle::NinjutsuRef | AttackAnimationStyle::NinjutsuRefRow(_)
@@ -2180,15 +2199,7 @@ pub fn resolve_pending_knife_attacks(
                 pending.facing,
             );
         } else {
-            spawn_knife_slash(
-                &mut commands,
-                player_transform,
-                &player_state,
-                pending.combo_step,
-                pending.facing,
-                pending.overedge_enabled,
-                pending.attack_style,
-            );
+            spawn_knife_slash(&mut commands, player_transform, &pending, sheets);
         }
         commands.entity(pending_entity).despawn();
     }
@@ -2196,10 +2207,23 @@ pub fn resolve_pending_knife_attacks(
 
 /// 更新投射物移动。
 pub fn update_projectiles(
-    mut projectile_query: Query<(&mut Transform, &Velocity, &mut ProjectileData), With<Projectile>>,
+    mut projectile_query: Query<
+        (
+            &mut Transform,
+            &Velocity,
+            &mut ProjectileData,
+            Option<&super::bow::ProjectedArrow>,
+        ),
+        With<Projectile>,
+    >,
     time: Res<Time>,
 ) {
-    for (mut transform, velocity, mut data) in projectile_query.iter_mut() {
+    for (mut transform, velocity, mut data, arrow) in projectile_query.iter_mut() {
+        if let Some(arrow) = arrow {
+            let distance = data.elapsed * data.speed;
+            transform.translation.y +=
+                arrow.lift(distance + data.speed * time.delta_secs()) - arrow.lift(distance);
+        }
         transform.translation.x += velocity.x * time.delta_secs();
         transform.translation.y += velocity.y * time.delta_secs();
         data.elapsed += time.delta_secs();
@@ -2339,7 +2363,10 @@ pub fn maintain_hit_stop_timescale(
     mut hit_stop: ResMut<HitStopState>,
 ) {
     if hit_stop.remaining > 0.0 {
-        hit_stop.remaining = (hit_stop.remaining - time_real.delta_secs()).max(0.0);
+        // Only bill time which actually ran at the reduced speed.
+        if time_virtual.relative_speed() < 1.0 {
+            hit_stop.remaining = (hit_stop.remaining - time_real.delta_secs()).max(0.0);
+        }
         time_virtual.set_relative_speed(hit_stop.freeze_speed);
 
         if hit_stop.remaining <= 0.0 {
@@ -2355,139 +2382,178 @@ pub fn maintain_hit_stop_timescale(
 }
 
 /// 刀攻击命中敌人后统一发伤害事件，并施加击退/硬直。
+type StrikeTargets<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        &'static mut EnemyState,
+        &'static mut Velocity,
+        &'static super::collision::CollisionBox,
+        Option<&'static super::boss::Duel>,
+    ),
+    With<Enemy>,
+>;
+type Slashes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        &'static KnifeSlash,
+        Option<&'static KnifeSlashFeedback>,
+        &'static super::collision::CollisionBox,
+        Option<&'static mut trails::Trail>,
+    ),
+>;
+
 pub fn knife_enemy_collision(
     mut commands: Commands,
     mut damage_writer: MessageWriter<DamageEvent>,
     mut camera_impulse_writer: MessageWriter<CameraImpulseEvent>,
-    knife_query: Query<(
-        Entity,
-        &Transform,
-        &KnifeSlash,
-        Option<&KnifeSlashFeedback>,
-        &crate::systems::collision::CollisionBox,
-    )>,
-    mut enemy_query: Query<
-        (
-            Entity,
-            &Transform,
-            &mut EnemyState,
-            &mut Velocity,
-            &crate::systems::collision::CollisionBox,
-        ),
-        With<Enemy>,
-    >,
+    mut slashes: Slashes,
+    mut enemies: StrikeTargets,
     mut hit_stop: Option<ResMut<HitStopState>>,
 ) {
-    for (slash_entity, slash_transform, slash, feedback, slash_box) in knife_query.iter() {
-        let mut hit_target = None;
-
-        for (enemy_entity, enemy_transform, mut enemy_state, mut enemy_velocity, enemy_box) in
-            enemy_query.iter_mut()
-        {
-            if !enemy_state.is_alive {
+    for (id, pose, slash, feedback, body, mut trail) in &mut slashes {
+        let area = body.world_bounds(pose.translation);
+        for (target, enemy_pose, mut state, mut velocity, hurtbox, duel) in &mut enemies {
+            if !state.is_alive || trail.as_ref().is_some_and(|t| t.targets.contains(&target)) {
                 continue;
             }
-
-            let dx = (slash_transform.translation.x - enemy_transform.translation.x).abs();
-            let dy = (slash_transform.translation.y - enemy_transform.translation.y).abs();
-            let collision_x = dx < (slash_box.size.x + enemy_box.size.x) / 2.0;
-            let collision_y = dy < (slash_box.size.y + enemy_box.size.y) / 2.0;
-
-            if collision_x && collision_y {
-                enemy_velocity.x = slash.knockback_x;
-                enemy_velocity.y = slash.knockback_y;
-                enemy_state.apply_hit_stun(0.12 + slash.hit_stop_secs * 3.0);
-                hit_target = Some(enemy_entity);
-                break;
+            let contact = area.intersect(hurtbox.world_bounds(enemy_pose.translation));
+            if contact.is_empty() {
+                continue;
             }
-        }
-
-        if let Some(enemy_entity) = hit_target {
+            if let Some(trace) = trail.as_deref_mut() {
+                trace.targets.push(target);
+            } else {
+                commands.entity(id).despawn();
+            }
+            let point = contact.center().extend(3.);
+            if duel.is_some_and(|d| !d.vulnerable()) {
+                super::bow::flash(&mut commands, point, 25., Color::srgb_u8(99, 191, 255));
+                commands.spawn(AudioTrigger::new(SoundType::Guard));
+                if trail.is_none() {
+                    break;
+                }
+                continue;
+            }
+            if duel.is_none() {
+                velocity.x = slash.knockback_x;
+                velocity.y = slash.knockback_y;
+                state.apply_hit_stun(0.12 + slash.hit_stop_secs * 3.);
+            }
             damage_writer.write(DamageEvent {
-                target: enemy_entity,
+                target,
                 amount: slash.damage,
                 source: DamageSource::Knife,
             });
-
-            let shake_intensity = feedback
-                .map(|feedback| feedback.camera_intensity)
-                .unwrap_or(2.2 + slash.combo_step as f32 * 0.8);
-            let shake_duration = feedback
-                .map(|feedback| feedback.camera_duration)
-                .unwrap_or(0.06);
-            camera_impulse_writer.write(CameraImpulseEvent {
-                intensity: shake_intensity,
-                duration: shake_duration,
-            });
-
-            if let Some(hit_stop) = hit_stop.as_deref_mut() {
-                let freeze_speed = feedback
-                    .map(|feedback| feedback.hit_stop_freeze_speed)
-                    .unwrap_or(0.12);
-                hit_stop.trigger(slash.hit_stop_secs, freeze_speed);
+            let weight = feedback.map_or(3., |f| f.camera_intensity);
+            super::bow::flash(
+                &mut commands,
+                point,
+                31. + weight * 3.,
+                trail.as_ref().map_or(super::bow::GOLD, |t| t.color),
+            );
+            // A crowd hit should not stack shake, sound or hitstop.
+            if let Some(trace) = trail.as_deref_mut() {
+                if trace.connected {
+                    continue;
+                }
+                trace.connected = true;
             }
-
-            commands.entity(slash_entity).despawn();
+            commands.spawn(AudioTrigger::new(if weight >= 5. {
+                SoundType::Smash
+            } else {
+                SoundType::Hit
+            }));
+            camera_impulse_writer.write(CameraImpulseEvent {
+                intensity: weight,
+                duration: feedback.map_or(0.06, |f| f.camera_duration),
+            });
+            if let Some(stop) = hit_stop.as_deref_mut() {
+                stop.trigger(
+                    slash.hit_stop_secs,
+                    feedback.map_or(0.12, |f| f.hit_stop_freeze_speed),
+                );
+            }
+            if trail.is_none() {
+                break;
+            }
         }
     }
 }
 
-/// 投射物命中敌人后只发伤害事件，统一交给伤害结算系统处理。
+type ProjectileTargets<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        &'static mut EnemyState,
+        Option<&'static mut Velocity>,
+        &'static super::collision::CollisionBox,
+        Option<&'static super::boss::Duel>,
+    ),
+    With<Enemy>,
+>;
+
 pub fn projectile_enemy_collision(
     mut commands: Commands,
     mut damage_writer: MessageWriter<DamageEvent>,
     arrows: Query<&super::bow::ProjectedArrow>,
-    projectile_query: Query<
+    projectiles: Query<
         (
             Entity,
             &Transform,
             &ProjectileData,
-            &crate::systems::collision::CollisionBox,
+            &super::collision::CollisionBox,
         ),
         With<Projectile>,
     >,
-    enemy_query: Query<
-        (
-            Entity,
-            &Transform,
-            &EnemyState,
-            &crate::systems::collision::CollisionBox,
-        ),
-        With<Enemy>,
-    >,
+    mut enemies: ProjectileTargets,
+    mut stop: Option<ResMut<HitStopState>>,
 ) {
-    for (projectile_entity, projectile_transform, projectile_data, projectile_box) in
-        projectile_query.iter()
-    {
-        let mut hit_target = None;
-
-        for (enemy_entity, enemy_transform, enemy_state, enemy_box) in enemy_query.iter() {
-            if !enemy_state.is_alive {
+    for (id, pose, data, body) in &projectiles {
+        let area = body.world_bounds(pose.translation);
+        for (target, enemy_pose, mut state, velocity, hurtbox, duel) in &mut enemies {
+            if !state.is_alive {
                 continue;
             }
-
-            let dx = (projectile_transform.translation.x - enemy_transform.translation.x).abs();
-            let dy = (projectile_transform.translation.y - enemy_transform.translation.y).abs();
-
-            let collision_x = dx < (projectile_box.size.x + enemy_box.size.x) / 2.0;
-            let collision_y = dy < (projectile_box.size.y + enemy_box.size.y) / 2.0;
-
-            if collision_x && collision_y {
-                hit_target = Some(enemy_entity);
-                break;
+            let contact = area.intersect(hurtbox.world_bounds(enemy_pose.translation));
+            if contact.is_empty() {
+                continue;
             }
-        }
-
-        if let Some(enemy_entity) = hit_target {
-            damage_writer.write(DamageEvent {
-                target: enemy_entity,
-                amount: projectile_data.damage as f32,
-                source: DamageSource::Projectile,
-            });
-            if arrows.contains(projectile_entity) {
-                super::bow::impact(&mut commands, projectile_transform.translation);
+            let blocked = duel.is_some_and(|d| !d.vulnerable());
+            if !blocked {
+                damage_writer.write(DamageEvent {
+                    target,
+                    amount: data.damage as f32,
+                    source: DamageSource::Projectile,
+                });
+                if duel.is_none() {
+                    state.apply_hit_stun(0.14);
+                    if let Some(mut velocity) = velocity {
+                        velocity.x = 0.;
+                    }
+                }
             }
-            commands.entity(projectile_entity).despawn();
+            if let Ok(arrow) = arrows.get(id) {
+                let (color, radius, sound) = if blocked {
+                    (Color::srgb_u8(99, 191, 255), 26., SoundType::Guard)
+                } else {
+                    if let Some(stop) = stop.as_deref_mut() {
+                        stop.trigger(0.032, 0.18);
+                    }
+                    (arrow.color, 62., SoundType::Hit)
+                };
+                super::bow::flash(&mut commands, contact.center().extend(3.), radius, color);
+                commands.spawn(AudioTrigger::new(sound));
+            }
+            commands.entity(id).despawn();
+            break;
         }
     }
 }
@@ -2511,16 +2577,12 @@ pub fn enemy_projectile_player_collision(
         return;
     };
 
+    let hurtbox = player_box.world_bounds(player_transform.translation);
     for (projectile_entity, projectile_transform, projectile_data, projectile_box) in
         projectile_query.iter()
     {
-        let dx = (projectile_transform.translation.x - player_transform.translation.x).abs();
-        let dy = (projectile_transform.translation.y - player_transform.translation.y).abs();
-
-        let collision_x = dx < (projectile_box.size.x + player_box.size.x) / 2.0;
-        let collision_y = dy < (projectile_box.size.y + player_box.size.y) / 2.0;
-
-        if collision_x && collision_y {
+        let area = projectile_box.world_bounds(projectile_transform.translation);
+        if !area.intersect(hurtbox).is_empty() {
             damage_writer.write(DamageEvent {
                 target: player_entity,
                 amount: projectile_data.damage,
@@ -2552,18 +2614,16 @@ pub fn player_enemy_collision(
     *last_damage_time += time.delta_secs();
 
     if let Some((player_entity, player_transform, player_box)) = player_query.iter().next() {
+        let hurtbox = player_box.world_bounds(player_transform.translation);
         for (enemy_transform, enemy_state, enemy_box) in enemy_query.iter() {
-            if !enemy_state.is_alive {
+            if !matches!(enemy_state.phase(), EnemyPhase::Patrol | EnemyPhase::Strike) {
                 continue;
             }
 
-            let dx = (player_transform.translation.x - enemy_transform.translation.x).abs();
-            let dy = (player_transform.translation.y - enemy_transform.translation.y).abs();
-
-            let collision_x = dx < (player_box.size.x + enemy_box.size.x) / 2.0;
-            let collision_y = dy < (player_box.size.y + enemy_box.size.y) / 2.0;
-
-            if collision_x && collision_y && *last_damage_time >= PLAYER_CONTACT_DAMAGE_COOLDOWN {
+            let area = enemy_box.world_bounds(enemy_transform.translation);
+            if !area.intersect(hurtbox).is_empty()
+                && *last_damage_time >= PLAYER_CONTACT_DAMAGE_COOLDOWN
+            {
                 damage_writer.write(DamageEvent {
                     target: player_entity,
                     amount: enemy_state.contact_damage,

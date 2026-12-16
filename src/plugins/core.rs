@@ -256,6 +256,7 @@ fn setup_game_resources(
             as usize,
     });
 
+    commands.insert_resource(systems::audio::CombatSounds::load(&asset_server));
     commands.insert_resource(game_assets);
     commands.insert_resource(repaired);
 }

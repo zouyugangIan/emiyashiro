@@ -86,6 +86,7 @@ type SpriteAnimationUpdateItem<'a> = (
     Option<&'a LedgeTraversal>,
     Option<&'a mut SpriteAnimationVisual>,
     Option<&'a mut Anchor>,
+    Option<&'a super::combat::action::Action>,
 );
 
 type PlayerAnimationStateItem<'a> = (
@@ -437,8 +438,9 @@ fn resolved_animation_clip(
     let mut clip = animation.animations.get(animation_type)?.clone();
     let attack_style = resolved_attack_style(animation_type, attack_style, shroud, player_state);
 
-    if let Some(frame_count) =
-        sprite_sheets.and_then(|sheets| sheets.attacking_frame_count(attack_style))
+    if *animation_type == AnimationType::Attacking
+        && let Some(frame_count) =
+            sprite_sheets.and_then(|sheets| sheets.attacking_frame_count(attack_style))
         && let Some(frames) = overedge_attack_frames(attack_style, frame_count)
     {
         clip.frames = frames;
@@ -795,12 +797,24 @@ pub fn update_sprite_animations(
         traversal,
         mut visual,
         mut anchor,
+        action,
     ) in query.iter_mut()
     {
         let current_key = animation.current_animation.clone();
-        let attack_style = attack_state
-            .map(|state| state.style)
-            .unwrap_or(AttackAnimationStyle::Normal);
+        let timed = action.zip(attack_state).filter(|(cue, state)| {
+            current_key == AnimationType::Attacking && cue.serial == state.trigger_serial
+        });
+        // Keep the shared fallback style for sequence players. Atlas players
+        // can show the isolated kick and shadow poses from their own rows.
+        let attack_style = match timed.map(|(cue, _)| cue.style) {
+            Some(
+                style @ (AttackAnimationStyle::MobilityRefRow(4)
+                | AttackAnimationStyle::NinjutsuRefRow(4)),
+            ) => style,
+            _ => attack_state
+                .map(|state| state.style)
+                .unwrap_or(AttackAnimationStyle::Normal),
+        };
 
         let Some(current_clip) = resolved_animation_clip(
             &animation,
@@ -840,7 +854,11 @@ pub fn update_sprite_animations(
                 .set_duration(std::time::Duration::from_secs_f32(target_duration));
         }
 
-        if current_key == AnimationType::Jumping {
+        if let Some((cue, state)) = timed {
+            animation.current_frame = cue.frame(state, current_clip.frames.len());
+            apply_atlas_frame(&mut sprite, current_clip.frames[animation.current_frame]);
+            animation.apply_immediate_frame = false;
+        } else if current_key == AnimationType::Jumping {
             animation.current_frame = airborne_frame_position(
                 current_clip.frames.len(),
                 velocity.map(|value| value.y).unwrap_or_default(),
@@ -860,7 +878,7 @@ pub fn update_sprite_animations(
             animation.apply_immediate_frame = false;
         }
 
-        if current_key != AnimationType::Jumping {
+        if timed.is_none() && current_key != AnimationType::Jumping {
             animation.frame_timer.tick(time.delta());
             let completed_intervals = animation.frame_timer.times_finished_this_tick();
             if completed_intervals > 0 {
@@ -888,6 +906,24 @@ pub fn update_sprite_animations(
             target_scale,
             time.delta_secs(),
         );
+        if let Some((cue, _)) = timed
+            && visual.is_some()
+            && current_clip.frames.len()
+                == match cue.style {
+                    AttackAnimationStyle::MobilityRefRow(_)
+                    | AttackAnimationStyle::WeaponProjRefRow(_) => 6,
+                    _ => 8,
+                }
+            && !matches!(
+                cue.style,
+                AttackAnimationStyle::GroundLightRow(3 | 4)
+                    | AttackAnimationStyle::NinjutsuRefRow(1..=3)
+            )
+            && let Some(anchor) = anchor.as_deref_mut()
+        {
+            cue.body(&mut sprite, anchor, animation.current_frame);
+            continue;
+        }
         if let (Some(repaired), Some(visual), Some(anchor)) = (
             repaired.as_deref(),
             visual.as_deref(),

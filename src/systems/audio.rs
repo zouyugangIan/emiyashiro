@@ -33,15 +33,37 @@ fn sfx_volume(audio_settings: &AudioSettings) -> Volume {
     Volume::Linear(audio_settings.sfx_volume * audio_settings.master_volume)
 }
 
+/// Hold strong handles between attacks so the first transient plays on contact.
+#[derive(Resource)]
+pub struct CombatSounds {
+    swing: Handle<AudioSource>,
+    hit: Handle<AudioSource>,
+    smash: Handle<AudioSource>,
+    guard: Handle<AudioSource>,
+}
+
+impl CombatSounds {
+    pub fn load(assets: &AssetServer) -> Self {
+        Self {
+            swing: assets.load("sounds/swing.ogg"),
+            hit: assets.load("sounds/hit.ogg"),
+            smash: assets.load("sounds/smash.ogg"),
+            guard: assets.load("sounds/guard.ogg"),
+        }
+    }
+}
+
 /// 消费角色音效请求并生成一次性音频实体。
 pub fn trigger_audio_effects(
     mut commands: Commands,
     audio_query: Query<(Entity, &AudioTrigger)>,
     audio_settings: Res<AudioSettings>,
     game_assets: Res<GameAssets>,
+    combat: Res<CombatSounds>,
 ) {
     for (entity, trigger) in audio_query.iter() {
-        if !trigger.should_play {
+        if !trigger.should_play || audio_settings.sfx_volume <= 0. {
+            commands.entity(entity).despawn();
             continue;
         }
 
@@ -49,6 +71,10 @@ pub fn trigger_audio_effects(
             SoundType::Jump => game_assets.jump_sound.clone(),
             SoundType::Land => game_assets.land_sound.clone(),
             SoundType::Footstep => game_assets.footstep_sound.clone(),
+            SoundType::Swing => combat.swing.clone(),
+            SoundType::Hit => combat.hit.clone(),
+            SoundType::Smash => combat.smash.clone(),
+            SoundType::Guard => combat.guard.clone(),
         };
         commands.spawn((
             AudioPlayer::new(audio_source),

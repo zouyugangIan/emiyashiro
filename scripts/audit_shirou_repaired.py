@@ -17,12 +17,12 @@ OUT = ROOT / "tmp/shirou_repaired_review"
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     report = {}
-    for name in ("locomotion", "ground_attacks"):
+    for name, count in (("locomotion", 16), ("ground_attacks", 16), ("bow", 8)):
         spec = json.loads((SOURCE / f"{name}.json").read_text())
         image = Image.open(SOURCE / f"{name}.png").convert("RGBA")
         assert image.size == tuple(spec["size"]), f"{name}: image size differs from metadata"
-        assert len(spec["frames"]) == 16
-        review = checkerboard((1024, 1024))
+        assert len(spec["frames"]) == count
+        review = checkerboard((1024, 256 * (count // 4)))
         frames = []
         for index, frame in enumerate(spec["frames"]):
             left, top, right, bottom = frame["rect"]
@@ -49,7 +49,7 @@ def main():
         review.save(OUT / f"{name}.png")
         report[name] = frames
     (OUT / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(f"32 authored frames checked: no empty frames or cut frame edges. Review: {OUT}")
+    print(f"{sum(map(len, report.values()))} authored frames checked: no empty frames or cut frame edges. Review: {OUT}")
 
 
 if __name__ == "__main__":

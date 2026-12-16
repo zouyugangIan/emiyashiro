@@ -14,6 +14,16 @@ pub enum EnemyType {
     EnemyHeroicSpirit, // 敌方英灵
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnemyPhase {
+    Patrol,
+    Windup,
+    Strike,
+    Recover,
+    Stagger,
+    Defeated,
+}
+
 /// 敌人状态
 #[derive(Component, Debug, Clone)]
 pub struct EnemyState {
@@ -36,6 +46,9 @@ pub struct EnemyState {
     pub dash_charge_timer: f32,
     pub dash_active_timer: f32,
     pub dash_direction: f32,
+    pub warning_duration: f32,
+    pub recovery_timer: f32,
+    pub death_age: f32,
 }
 
 impl Default for EnemyState {
@@ -60,6 +73,9 @@ impl Default for EnemyState {
             dash_charge_timer: 0.0,
             dash_active_timer: 0.0,
             dash_direction: 1.0,
+            warning_duration: 0.,
+            recovery_timer: 0.,
+            death_age: 0.,
         }
     }
 }
@@ -70,23 +86,9 @@ impl EnemyState {
         Self {
             health,
             max_health: health,
-            is_alive: true,
             patrol_left: -half_range,
             patrol_right: half_range,
-            move_direction: 1.0,
-            spawn_origin_x: 0.0,
-            base_speed: 55.0,
-            contact_damage: 12.0,
-            hover_phase: 0.0,
-            attack_cooldown: 0.0,
-            ranged_cooldown: 0.0,
-            ranged_windup_timer: 0.0,
-            pending_ranged_shot: false,
-            ranged_shot_direction: Vec2::ZERO,
-            hit_stun_timer: 0.0,
-            dash_charge_timer: 0.0,
-            dash_active_timer: 0.0,
-            dash_direction: 1.0,
+            ..default()
         }
     }
 
@@ -117,7 +119,26 @@ impl EnemyState {
         }
     }
 
+    pub fn phase(&self) -> EnemyPhase {
+        if !self.is_alive {
+            EnemyPhase::Defeated
+        } else if self.hit_stun_timer > 0. {
+            EnemyPhase::Stagger
+        } else if self.dash_charge_timer > 0. || self.pending_ranged_shot {
+            EnemyPhase::Windup
+        } else if self.dash_active_timer > 0.
+            || (self.ranged_cooldown > 0. && self.recovery_timer > 0.18)
+        {
+            EnemyPhase::Strike
+        } else if self.recovery_timer > 0. {
+            EnemyPhase::Recover
+        } else {
+            EnemyPhase::Patrol
+        }
+    }
+
     pub fn tick_timers(&mut self, delta_secs: f32) {
+        self.recovery_timer = (self.recovery_timer - delta_secs).max(0.);
         self.attack_cooldown = (self.attack_cooldown - delta_secs).max(0.0);
         self.ranged_cooldown = (self.ranged_cooldown - delta_secs).max(0.0);
         self.ranged_windup_timer = (self.ranged_windup_timer - delta_secs).max(0.0);
@@ -128,6 +149,11 @@ impl EnemyState {
 
     pub fn apply_hit_stun(&mut self, duration: f32) {
         self.hit_stun_timer = self.hit_stun_timer.max(duration);
+        self.cancel_attack();
+    }
+
+    pub fn cancel_attack(&mut self) {
+        self.recovery_timer = 0.;
         self.dash_charge_timer = 0.0;
         self.dash_active_timer = 0.0;
         self.ranged_windup_timer = 0.0;

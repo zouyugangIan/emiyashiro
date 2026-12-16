@@ -18,7 +18,7 @@
             patrol_range: 170.0,
             base_speed: 58.0,
             contact_damage: 11.0,
-            spawn_y_offset: 18.0,
+            spawn_y_offset: 16.0,
         ),
         familiar: (
             health: 6,
@@ -32,7 +32,7 @@
             patrol_range: 360.0,
             base_speed: 132.0,
             contact_damage: 19.0,
-            spawn_y_offset: 30.0,
+            spawn_y_offset: 40.0,
         ),
         slime_behavior: (
             engage_distance: 88.0,

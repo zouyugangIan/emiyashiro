@@ -373,7 +373,7 @@ def windheart_plan() -> LevelPlan:
             (275, "Slime", 2, 1.5), (281, "HeroicSpirit", 2, 1.55),
             (297, "Familiar", 0, 1.4), (312, "HeroicSpirit", 0, 1.25),
             (328, "Slime", 0, 1.5), (340, "Slime", 0, 1.45),
-            (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 3.5),
+            (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 8.0),
         ],
         arenas=[(1, 130, 158), (2, 258, 286), (3, 354, 376)],
     )

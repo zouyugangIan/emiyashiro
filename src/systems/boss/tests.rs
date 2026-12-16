@@ -49,6 +49,18 @@ fn every_opener_warns_then_exposes_a_solo_counter_window() {
             );
             step(&mut duel, 1);
         }
+
+        // At half health every unlinked boss chains attacks, then opens again.
+        duel.begin_round(ORIGIN, PLAYER, true);
+        let mut strikes = 0;
+        for _ in 0..360 {
+            if duel.vulnerable() {
+                break;
+            }
+            strikes += usize::from(duel.tick == strike(&duel).warning);
+            duel.advance(ORIGIN, PLAYER, false, true);
+        }
+        assert!(strikes >= 2 && duel.vulnerable(), "{stage:?}");
     }
 }
 

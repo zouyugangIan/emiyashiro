@@ -164,6 +164,7 @@ mod tests {
         for json in [
             include_str!("../../assets/images/characters/shirou_repaired/locomotion.json"),
             include_str!("../../assets/images/characters/shirou_repaired/ground_attacks.json"),
+            include_str!("../../assets/images/characters/shirou_repaired/bow.json"),
         ] {
             let data = AuthoredSheetData::parse(json);
             let sheet = AuthoredSheet {

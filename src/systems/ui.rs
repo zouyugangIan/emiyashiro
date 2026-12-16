@@ -508,6 +508,9 @@ pub fn update_game_hud(
                 Some(BOSS_ARENA) if fight.is_some_and(|(duel, _)| duel.is_flood_tide()) => {
                     "Flood tide · II".to_string()
                 }
+                Some(BOSS_ARENA) if fight.is_some_and(|(duel, _)| duel.second_phase()) => {
+                    "Phase II".to_string()
+                }
                 Some(BOSS_ARENA) => "Final gate".to_string(),
                 Some(arena) => format!(
                     "Arena {}",

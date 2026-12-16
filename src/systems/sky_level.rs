@@ -393,18 +393,18 @@ pub fn activate_map_enemies(
             continue;
         }
         let mut position = grid_translation(*coords, 1.3);
-        position.y += match spawn.kind {
-            SkyEnemyKind::Slime => 6.0,
-            SkyEnemyKind::Familiar => 96.0,
-            SkyEnemyKind::HeroicSpirit => 39.0,
-        };
+        let kind = EnemyType::from(spawn.kind);
+        let half = kind.footprint() * 0.5;
+        let floor = coords.y as f32 * SKY_LEVEL_GRID as f32;
+        if !boss {
+            position.y = floor + half.y + if kind == EnemyType::Familiar { 96. } else { 0. };
+        }
         if (position.x - player.translation.x).abs() > MAP_ENEMY_ACTIVATION_DISTANCE {
             continue;
         }
 
         let mut patrol = spawn.patrol_range;
-        if spawn.kind != SkyEnemyKind::Familiar {
-            let floor = coords.y as f32 * SKY_LEVEL_GRID as f32;
+        if kind != EnemyType::Familiar {
             let Some(bounds) = context
                 .surfaces
                 .iter()
@@ -414,13 +414,22 @@ pub fn activate_map_enemies(
                 continue;
             };
             let clearance = (position.x - bounds.min.x).min(bounds.max.x - position.x);
-            patrol = patrol.min((clearance - 12.).max(0.) * 2.);
+            patrol = patrol.min((clearance - half.x).max(0.) * 2.);
         }
+        let part = if spawn.kind == SkyEnemyKind::Slime {
+            BossPart::Ward
+        } else {
+            BossPart::Core
+        };
+        let stage = context.runtime.stage;
+        let outfit = arena
+            .filter(|_| boss)
+            .map(|bounds| super::boss::costume(&asset_server, stage, part, bounds, &mut position));
         let enemy = crate::systems::enemy::spawn_authored_enemy(
             &mut commands,
             &asset_server,
             position,
-            spawn.kind,
+            kind,
             spawn.health_multiplier,
             patrol,
             tuning,
@@ -435,26 +444,16 @@ pub fn activate_map_enemies(
         // Retain every authored placement so reviving cannot lose a defeated
         // enemy, or create a second copy of one that was still alive.
         commands.entity(entity).insert(Deployed);
-        if boss {
-            if spawn.kind == SkyEnemyKind::Slime {
-                commands.entity(enemy).insert(BossPart::Ward);
-            } else if let Some(arena) = arena {
-                if context.runtime.stage == Stage::DuskCoast {
-                    position.y = arena.floor + super::boss::coast::CENTER;
-                    commands.entity(enemy).insert((
-                        Sprite::from_image(asset_server.load("images/bosses/breakwater.png")),
-                        Transform::from_translation(position),
-                        CollisionBox::new(Vec2::new(82., 135.)),
-                    ));
-                }
-                commands.entity(enemy).insert((
-                    BossPart::Core,
-                    Duel::new(
-                        context.runtime.stage,
-                        arena,
-                        position.truncate(),
-                        player.translation.truncate(),
-                    ),
+        if let Some((sprite, body)) = outfit {
+            commands.entity(enemy).insert((part, sprite, body));
+            if let Some(bounds) = arena
+                && part == BossPart::Core
+            {
+                commands.entity(enemy).insert(Duel::new(
+                    stage,
+                    bounds,
+                    position.truncate(),
+                    player.translation.truncate(),
                 ));
             }
         }
@@ -792,7 +791,11 @@ pub fn clear_combat_effects(
         // A new animation component also resets the buffered combo on the next input tick.
         commands
             .entity(player)
-            .remove::<(AttackMomentum, AttackAnimationState)>()
+            .remove::<(
+                AttackMomentum,
+                AttackAnimationState,
+                super::combat::action::Action,
+            )>()
             .insert(AttackAnimationState::default());
     }
     for entity in &effects {

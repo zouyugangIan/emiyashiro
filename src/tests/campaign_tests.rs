@@ -33,7 +33,7 @@ fn test_app() -> App {
     app
 }
 
-fn load_arena(app: &mut App, stage: Stage) -> Entity {
+fn load_arena(app: &mut App, stage: Stage) -> (Entity, f32) {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
     let spec = stage.spec();
     let map: LdtkJson = serde_json::from_slice(&fs::read(assets.join(spec.map)).unwrap()).unwrap();
@@ -91,16 +91,18 @@ fn load_arena(app: &mut App, stage: Stage) -> Entity {
     }
     gates.sort();
     assert_eq!(gates.len(), 2);
-    assert_eq!(lanterns.len(), 5);
-    assert!((4..=8).contains(&(gates[0] - lanterns[4])));
-    assert!(gates[1] < 379);
-    world
+    assert_eq!(lanterns.len(), 8);
+    let last = *lanterns.iter().max().unwrap();
+    assert!((4..=8).contains(&(gates[0] - last)));
+    assert!(gates[1] < grid.c_wid - 5);
+    let player = world
         .spawn((
             Player,
-            Transform::from_xyz(344.5 * 32., 350., 1.),
+            Transform::from_xyz((last as f32 + 0.5) * 32., 350., 1.),
             CollisionBox::new(GameConfig::PLAYER_SIZE),
         ))
-        .id()
+        .id();
+    (player, (gates[0] + gates[1] + 1) as f32 * 16.)
 }
 
 fn hit(app: &mut App, target: Entity) {
@@ -116,7 +118,7 @@ fn hit(app: &mut App, target: Entity) {
 fn every_final_gate_requires_a_vulnerable_boss_and_opens_after_the_kill() {
     for stage in Stage::ALL {
         let mut app = test_app();
-        let player = load_arena(&mut app, stage);
+        let (player, inside) = load_arena(&mut app, stage);
         app.add_systems(
             Update,
             (
@@ -140,7 +142,7 @@ fn every_final_gate_requires_a_vulnerable_boss_and_opens_after_the_kill() {
             .get_mut::<Transform>(player)
             .unwrap()
             .translation
-            .x = 361. * 32.;
+            .x = inside;
         app.update();
         app.update();
         assert_eq!(
@@ -272,11 +274,11 @@ fn legacy_v2_saves_restore_windheart_and_preserve_their_checksum_shape() {
 fn retry_rearms_the_ward_and_removes_attacks_without_erasing_prior_gates() {
     use bevy::ecs::system::RunSystemOnce;
     let mut app = test_app();
-    let player = load_arena(&mut app, Stage::InvertedHarbor);
+    let (player, inside) = load_arena(&mut app, Stage::InvertedHarbor);
     let world = app.world_mut();
     world.resource_mut::<SkyEncounterState>().completed_arenas = [1, 2].into();
     let start = world.get::<Transform>(player).unwrap().translation;
-    world.get_mut::<Transform>(player).unwrap().translation.x = 361. * 32.;
+    world.get_mut::<Transform>(player).unwrap().translation.x = inside;
     world
         .run_system_once(sky_level::update_combat_gates)
         .unwrap();
@@ -306,7 +308,7 @@ fn retry_rearms_the_ward_and_removes_attacks_without_erasing_prior_gates() {
         world.resource::<SkyEncounterState>().completed_arenas,
         [1, 2].into()
     );
-    world.get_mut::<Transform>(player).unwrap().translation.x = 361. * 32.;
+    world.get_mut::<Transform>(player).unwrap().translation.x = inside;
     world
         .run_system_once(sky_level::update_combat_gates)
         .unwrap();

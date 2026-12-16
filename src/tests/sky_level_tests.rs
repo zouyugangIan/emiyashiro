@@ -55,7 +55,7 @@ fn sky_city_ldtk_contract_is_complete_and_batched() {
 
     let level = &project["levels"][0];
     assert_eq!(level["identifier"], "Windheart_Sky_City");
-    assert_eq!(level["pxWid"], 12_288);
+    assert_eq!(level["pxWid"], 36_864);
     assert_eq!(level["pxHei"], 1_536);
 
     let layers = level["layerInstances"]
@@ -73,7 +73,7 @@ fn sky_city_ldtk_contract_is_complete_and_batched() {
     let collision = by_name["Collision"]["intGridCsv"]
         .as_array()
         .expect("IntGrid CSV");
-    assert_eq!(collision.len(), 384 * 48);
+    assert_eq!(collision.len(), 1152 * 48);
     let visible_cell_count = collision
         .iter()
         .filter(|cell| cell.as_i64() != Some(0))
@@ -91,10 +91,10 @@ fn sky_city_ldtk_contract_is_complete_and_batched() {
         tile["t"].as_i64().is_some_and(|id| (0..8).contains(&id)) && tile["a"].as_f64() == Some(1.0)
     }));
 
-    let solid_columns = (0..384)
+    let solid_columns = (0..1152)
         .map(|x| {
             (0..48).any(|top_y| {
-                collision[top_y * 384 + x]
+                collision[top_y * 1152 + x]
                     .as_i64()
                     .is_some_and(|value| value == 1 || value == 2)
             })
@@ -130,25 +130,30 @@ fn every_critical_path_pit_has_a_lower_recovery_route() {
         .as_array()
         .expect("IntGrid CSV");
     let cell = |x: usize, y: usize| {
-        collision[(47 - y) * 384 + x]
+        collision[(47 - y) * 1152 + x]
             .as_i64()
             .expect("integer cell")
     };
 
-    let islands = [
-        (0, 37, 9),
-        (41, 64, 10),
-        (68, 94, 11),
-        (98, 126, 9),
-        (130, 158, 12),
-        (162, 190, 11),
-        (194, 222, 13),
-        (226, 254, 10),
-        (258, 286, 12),
-        (290, 318, 11),
-        (322, 350, 13),
-        (354, 383, 10),
-    ];
+    // Contiguous columns with a deep solid core are the main road.
+    let mut islands = Vec::new();
+    let mut x = 0;
+    while x < 1152 {
+        let Some(top) =
+            (1..48).find(|&y| matches!(cell(x, y - 1), 1 | 2) && !matches!(cell(x, y), 1 | 2))
+        else {
+            x += 1;
+            continue;
+        };
+        let left = x;
+        while x < 1152 && matches!(cell(x, top - 1), 1 | 2) && !matches!(cell(x, top), 1 | 2) {
+            x += 1;
+        }
+        if x - left > 3 {
+            islands.push((left, x - 1, top));
+        }
+    }
+    assert_eq!(islands.len(), 31);
 
     for (index, pair) in islands.windows(2).enumerate() {
         let (_, left_right, left_top) = pair[0];
@@ -197,11 +202,11 @@ fn sky_city_gameplay_entities_obey_encounter_contract() {
             .count()
     };
     assert_eq!(count("PlayerStart"), 1);
-    assert_eq!(count("Checkpoint"), 5);
-    assert_eq!(count("EnemySpawn"), 29);
-    assert_eq!(count("CombatGate"), 6);
+    assert_eq!(count("Checkpoint"), 8);
+    assert_eq!(count("EnemySpawn"), 67);
+    assert_eq!(count("CombatGate"), 14);
     assert_eq!(count("Goal"), 1);
-    assert_eq!(count("ClimbAnchor"), 33);
+    assert_eq!(count("ClimbAnchor"), 90);
 
     for anchor in entities
         .iter()
@@ -223,7 +228,7 @@ fn sky_city_gameplay_entities_obey_encounter_contract() {
             .or_default() += 1;
         assert_eq!(gate["height"], 288);
     }
-    assert_eq!(gates_per_arena, BTreeMap::from([(1, 2), (2, 2), (3, 2)]));
+    assert_eq!(gates_per_arena, (1..=7).map(|arena| (arena, 2)).collect());
 
     let mut enemies_per_arena = BTreeMap::<i64, usize>::new();
     for enemy in entities
@@ -577,7 +582,7 @@ mod traversal {
             .iter()
             .enumerate()
         {
-            let coords = GridCoords::new(i as i32 % 384, 47 - i as i32 / 384);
+            let coords = GridCoords::new(i as i32 % 1152, 47 - i as i32 / 1152);
             match value.as_i64().unwrap() {
                 1 | 2 => {
                     cells.insert(coords);
@@ -661,7 +666,7 @@ mod traversal {
                 .iter()
                 .filter(|s| !s.can_drop && s.width > 96.)
                 .collect();
-            assert_eq!(road.len(), [10, 8, 13, 12, 9, 11][stage.number() - 1]);
+            assert_eq!(road.len(), [29, 27, 32, 31, 28, 30][stage.number() - 1]);
             for pair in road.windows(2) {
                 for (from, to, right) in [(pair[0], pair[1], true), (pair[1], pair[0], false)] {
                     let x = if right {

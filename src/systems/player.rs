@@ -189,12 +189,20 @@ pub fn update_player_facing_from_input(
     }
 }
 
-/// 同步精灵翻转，确保视觉朝向与逻辑朝向一致。
-pub fn sync_player_sprite_facing(
-    mut player_query: Query<(&FacingDirection, &mut Sprite), With<Player>>,
-) {
-    if let Ok((facing, mut sprite)) = player_query.single_mut() {
-        sprite.flip_x = *facing == FacingDirection::Left;
+type PlayerFacingItem<'a> = (
+    &'a FacingDirection,
+    &'a mut Sprite,
+    Option<&'a AttackAnimationState>,
+    Option<&'a super::combat::action::Action>,
+);
+
+/// 同步精灵翻转，出招时保持起手朝向，收招后恢复输入方向。
+pub fn sync_player_sprite_facing(mut player_query: Query<PlayerFacingItem, With<Player>>) {
+    if let Ok((facing, mut sprite, state, cue)) = player_query.single_mut() {
+        sprite.flip_x = match state.zip(cue) {
+            Some((s, c)) if s.is_active() && c.serial == s.trigger_serial => c.facing < 0.,
+            _ => *facing == FacingDirection::Left,
+        };
     }
 }
 

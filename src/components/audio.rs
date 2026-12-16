@@ -20,6 +20,10 @@ pub enum SoundType {
     Land,
     /// 脚步音效
     Footstep,
+    Swing,
+    Hit,
+    Smash,
+    Guard,
 }
 
 impl SoundType {
@@ -32,6 +36,8 @@ impl SoundType {
             SoundType::Jump => 0.7,
             SoundType::Land => 0.6,
             SoundType::Footstep => 0.4,
+            SoundType::Swing => 0.5,
+            SoundType::Hit | SoundType::Smash | SoundType::Guard => 0.8,
         }
     }
 
@@ -46,6 +52,8 @@ impl SoundType {
             SoundType::Jump => 3,
             SoundType::Land => 2,
             SoundType::Footstep => 1,
+            SoundType::Swing => 2,
+            SoundType::Hit | SoundType::Smash | SoundType::Guard => 4,
         }
     }
 }

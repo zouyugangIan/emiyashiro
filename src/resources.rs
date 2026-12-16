@@ -150,7 +150,7 @@ impl Default for EnemyDirectorTuning {
                 patrol_range: 170.0,
                 base_speed: 58.0,
                 contact_damage: 11.0,
-                spawn_y_offset: 18.0,
+                spawn_y_offset: 16.0,
             },
             familiar: EnemyArchetypeTuning {
                 health: 6,
@@ -164,7 +164,7 @@ impl Default for EnemyDirectorTuning {
                 patrol_range: 360.0,
                 base_speed: 132.0,
                 contact_damage: 19.0,
-                spawn_y_offset: 30.0,
+                spawn_y_offset: 40.0,
             },
             slime_behavior: SlimeBehaviorTuning::default(),
             familiar_behavior: FamiliarBehaviorTuning::default(),
@@ -208,7 +208,7 @@ impl Default for EnemyArchetypeTuning {
             patrol_range: 170.0,
             base_speed: 58.0,
             contact_damage: 11.0,
-            spawn_y_offset: 18.0,
+            spawn_y_offset: 16.0,
         }
     }
 }

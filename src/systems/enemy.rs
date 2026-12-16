@@ -9,12 +9,8 @@ use bevy::window::PrimaryWindow;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-const SLIME_RENDER_SIZE: Vec2 = Vec2::new(56.0, 44.0);
-const SLIME_COLLISION_SIZE: Vec2 = Vec2::new(42.0, 30.0);
-const FAMILIAR_RENDER_SIZE: Vec2 = Vec2::new(72.0, 40.0);
-const FAMILIAR_COLLISION_SIZE: Vec2 = Vec2::new(48.0, 28.0);
-const HEROIC_SPIRIT_RENDER_SIZE: Vec2 = Vec2::new(68.0, 110.0);
-const HEROIC_SPIRIT_COLLISION_SIZE: Vec2 = Vec2::new(40.0, 78.0);
+mod bestiary;
+pub use bestiary::update_enemy_telegraph_visuals;
 const ENEMY_RETIRE_BEHIND_DISTANCE: f32 = 96.0;
 
 type EnemyPatrolQuery<'w, 's> = Query<
@@ -90,28 +86,6 @@ fn enemy_has_passed_player(enemy_x: f32, player_x: f32) -> bool {
     enemy_x < player_x - ENEMY_RETIRE_BEHIND_DISTANCE
 }
 
-fn retire_passed_enemy_state(state: &mut EnemyState) {
-    state.move_direction = -1.0;
-    state.pending_ranged_shot = false;
-    state.ranged_windup_timer = 0.0;
-    state.ranged_shot_direction = Vec2::ZERO;
-    state.dash_charge_timer = 0.0;
-    state.dash_active_timer = 0.0;
-}
-
-fn lerp_color(base: Color, target: Color, t: f32, alpha: f32) -> Color {
-    let base = base.to_srgba();
-    let target = target.to_srgba();
-    let ratio = t.clamp(0.0, 1.0);
-
-    Color::srgba(
-        base.red + (target.red - base.red) * ratio,
-        base.green + (target.green - base.green) * ratio,
-        base.blue + (target.blue - base.blue) * ratio,
-        alpha.clamp(0.0, 1.0),
-    )
-}
-
 fn spawn_enemy(
     commands: &mut Commands,
     assets: &AssetServer,
@@ -119,36 +93,15 @@ fn spawn_enemy(
     position: Vec3,
     state: EnemyState,
 ) -> Entity {
-    let (path, size, body) = match kind {
-        EnemyType::Slime => (
-            "images/levels/carapace.png",
-            SLIME_RENDER_SIZE,
-            SLIME_COLLISION_SIZE,
-        ),
-        EnemyType::Familiar => (
-            "images/levels/moth.png",
-            FAMILIAR_RENDER_SIZE,
-            FAMILIAR_COLLISION_SIZE,
-        ),
-        EnemyType::EnemyHeroicSpirit => (
-            "images/levels/sentinel.png",
-            HEROIC_SPIRIT_RENDER_SIZE,
-            HEROIC_SPIRIT_COLLISION_SIZE,
-        ),
-    };
     commands
         .spawn((
-            Sprite {
-                image: assets.load(path),
-                custom_size: Some(size),
-                ..default()
-            },
+            kind.sprite(assets),
             Transform::from_translation(position),
             Enemy,
             kind,
             state,
             Velocity { x: 0., y: 0. },
-            crate::systems::collision::CollisionBox::new(body),
+            crate::systems::collision::CollisionBox::new(kind.footprint()),
         ))
         .id()
 }
@@ -158,19 +111,14 @@ pub fn spawn_authored_enemy(
     commands: &mut Commands,
     asset_server: &AssetServer,
     position: Vec3,
-    kind: crate::components::SkyEnemyKind,
+    enemy_type: EnemyType,
     health_multiplier: f32,
     patrol_range: f32,
     tuning: &GameplayTuning,
 ) -> Entity {
-    let enemy_type = match kind {
-        crate::components::SkyEnemyKind::Slime => EnemyType::Slime,
-        crate::components::SkyEnemyKind::Familiar => EnemyType::Familiar,
-        crate::components::SkyEnemyKind::HeroicSpirit => EnemyType::EnemyHeroicSpirit,
-    };
     let archetype = enemy_archetype(enemy_type, &tuning.enemies);
     let health = ((archetype.health as f32 * health_multiplier.max(0.25)).round() as i32).max(1);
-    let enemy_state = EnemyState::new(health, patrol_range.max(0.0))
+    let mut enemy_state = EnemyState::new(health, patrol_range)
         .with_spawn_origin(position.x)
         .with_movement(
             archetype.base_speed,
@@ -178,6 +126,9 @@ pub fn spawn_authored_enemy(
             position.x * 0.013,
         );
 
+    // A narrow authored ledge may have less room than the director minimum.
+    enemy_state.patrol_right = patrol_range.max(0.) * 0.5;
+    enemy_state.patrol_left = -enemy_state.patrol_right;
     spawn_enemy(commands, asset_server, enemy_type, position, enemy_state)
 }
 
@@ -258,240 +209,120 @@ pub fn spawn_enemies(mut commands: Commands, mut params: EnemySpawnParams) {
     *params.spawn_cooldown = rng.random_range(min_spawn_interval..max_spawn_interval);
 }
 
-/// 敌人 AI - 巡逻与战斗行为。
+/// Fixed-step locomotion, interruption, commitment and recovery are shared by
+/// the campaign and director. Only the target selection differs by family.
 pub fn enemy_patrol_ai(
     mut enemy_query: EnemyPatrolQuery,
     player_query: Query<&Transform, (With<Player>, Without<Enemy>)>,
     tuning: Option<Res<GameplayTuning>>,
     time: Res<Time>,
 ) {
-    let default_tuning = GameplayTuning::default();
-    let enemy_tuning = &tuning.as_deref().unwrap_or(&default_tuning).enemies;
-    let slime_behavior = &enemy_tuning.slime_behavior;
-    let heroic_behavior = &enemy_tuning.heroic_spirit_behavior;
-
-    let player_x = player_query
-        .iter()
-        .next()
-        .map(|transform| transform.translation.x)
-        .unwrap_or_default();
-    let elapsed = time.elapsed_secs();
-    let delta = time.delta_secs();
-
-    for (enemy_type, mut transform, mut state, mut velocity, authored) in enemy_query.iter_mut() {
+    let defaults = GameplayTuning::default();
+    let tuning = &tuning.as_deref().unwrap_or(&defaults).enemies;
+    let Some(player) = player_query.iter().next() else {
+        return;
+    };
+    let dt = time.delta_secs();
+    for (kind, mut pose, mut state, mut velocity, member) in &mut enemy_query {
         if !state.is_alive {
-            velocity.x = 0.0;
-            velocity.y = 0.0;
+            *velocity = Velocity::default();
             continue;
         }
-
-        let was_charging = state.dash_charge_timer > 0.0;
-        state.tick_timers(delta);
-        let authored_bounds = authored.map(|_| state.patrol_world_bounds());
-        if authored.is_some() && (transform.translation.x - player_x).abs() > 1050. {
-            // Distant actors stay resident for backtracking, but no longer simulate patrols.
-            velocity.x = 0.;
-            velocity.y = 0.;
-            state.pending_ranged_shot = false;
-            state.dash_charge_timer = 0.;
-            state.dash_active_timer = 0.;
+        let at = pose.translation.truncate();
+        let offset = player.translation.truncate() - at;
+        let authored = member.is_some();
+        let was_charging = state.dash_charge_timer > 0.;
+        let was_striking = state.dash_active_timer > 0.;
+        state.tick_timers(dt);
+        if authored && offset.x.abs() > 1050. {
+            *velocity = Velocity::default();
+            state.cancel_attack();
             continue;
         }
-
-        if was_charging && state.dash_charge_timer <= f32::EPSILON {
-            let (duration, speed, cooldown) = if *enemy_type == EnemyType::Slime {
-                (
-                    0.32,
-                    slime_behavior.burst_speed_multiplier * 1.8,
-                    slime_behavior.burst_cooldown_secs,
-                )
+        let (left, right) = state.patrol_world_bounds();
+        let home = member.map(|m| m.anchor_y).unwrap_or_else(|| {
+            GameConfig::GROUND_LEVEL + enemy_archetype(*kind, tuning).spawn_y_offset
+        });
+        if !authored && enemy_has_passed_player(at.x, player.translation.x) {
+            state.cancel_attack();
+            state.move_direction = -1.;
+            *velocity = Velocity::new(-state.base_speed.max(20.), 0.);
+        } else if state.hit_stun_timer > 0. {
+            if authored {
+                // Ease back to the platform rather than snapping after launch.
+                velocity.y += ((home - at.y) * 115. - 17. * velocity.y) * dt;
+            }
+            velocity.x *= 0.85;
+        } else if *kind == EnemyType::Familiar {
+            if state.pending_ranged_shot || state.recovery_timer > 0. {
+                *velocity = Velocity::default();
             } else {
-                (
-                    heroic_behavior.dash_active_secs.max(0.08),
-                    heroic_behavior.dash_speed_multiplier.max(1.2),
-                    heroic_behavior.dash_cooldown_secs.max(0.6),
-                )
-            };
-            state.dash_active_timer = duration;
-            velocity.x = state.base_speed * speed * state.dash_direction;
-            state.attack_cooldown = cooldown;
-        }
-
-        if state.hit_stun_timer > 0.0 {
-            transform.translation.x += velocity.x * delta;
-            transform.translation.y += velocity.y * delta;
-            if let Some((left, right)) = authored_bounds {
-                transform.translation.x = transform.translation.x.clamp(left, right);
+                // Keep distance on the current side instead of crossing the player.
+                let side = if offset.x < 0. { 1. } else { -1. };
+                let x = (player.translation.x + side * 148.).clamp(left, right);
+                state.move_direction = -side;
+                velocity.x = ((x - at.x) * 3.).clamp(-state.base_speed, state.base_speed);
+                let y = home + (time.elapsed_secs() * 2.7 + state.hover_phase).sin() * 30.;
+                velocity.y = ((y - at.y) * 4.2).clamp(-140., 140.);
             }
-            velocity.x *= 0.84;
-            velocity.y *= 0.80;
-            continue;
-        }
-
-        match enemy_type {
-            EnemyType::Slime => {
-                if authored.is_none() && enemy_has_passed_player(transform.translation.x, player_x)
-                {
-                    retire_passed_enemy_state(&mut state);
-                    velocity.x = -state.base_speed.max(20.0);
-                    velocity.y = 0.0;
-                    transform.translation.x += velocity.x * delta;
-                    transform.translation.y =
-                        GameConfig::GROUND_LEVEL + enemy_tuning.slime.spawn_y_offset;
-                    continue;
-                }
-
-                let (patrol_left, patrol_right) = state.patrol_world_bounds();
-
-                if state.move_direction > 0.0 && transform.translation.x >= patrol_right {
-                    state.move_direction = -1.0;
-                } else if state.move_direction < 0.0 && transform.translation.x <= patrol_left {
-                    state.move_direction = 1.0;
-                }
-
-                let player_delta = player_x - transform.translation.x;
-                if authored.is_some() && state.dash_active_timer > 0. {
-                    // Keep the burst velocity set at the end of the warning.
-                    state.move_direction = state.dash_direction;
-                } else if authored.is_some() && state.dash_charge_timer > 0. {
-                    velocity.x = 0.;
-                } else if authored.is_some()
-                    && player_delta.abs() < slime_behavior.engage_distance * 1.45
-                    && state.attack_cooldown <= 0.
-                {
-                    state.dash_direction = player_delta.signum();
-                    state.dash_charge_timer = 0.28;
-                    velocity.x = 0.;
-                } else if player_delta.abs() < slime_behavior.engage_distance.max(1.0)
-                    && state.attack_cooldown <= 0.0
-                {
-                    state.move_direction = player_delta.signum();
-                    velocity.x = state.base_speed
-                        * slime_behavior.burst_speed_multiplier
-                        * state.move_direction;
-                    state.attack_cooldown = slime_behavior.burst_cooldown_secs.max(0.1);
-                } else {
-                    velocity.x = state.base_speed * state.move_direction;
-                }
-
-                transform.translation.x += velocity.x * delta;
-                if let Some((left, right)) = authored_bounds {
-                    transform.translation.x = transform.translation.x.clamp(left, right);
-                }
-                transform.translation.y = authored
-                    .map(|enemy| enemy.anchor_y)
-                    .unwrap_or(GameConfig::GROUND_LEVEL + enemy_tuning.slime.spawn_y_offset);
+        } else if let Some(dash) = kind.dash(tuning, authored) {
+            if was_charging && state.dash_charge_timer <= 0. {
+                state.dash_active_timer = dash.duration;
+                state.attack_cooldown = dash.cooldown;
+                state.move_direction = state.dash_direction;
             }
-            EnemyType::Familiar => {
-                if authored.is_none() && enemy_has_passed_player(transform.translation.x, player_x)
-                {
-                    retire_passed_enemy_state(&mut state);
-                    velocity.x = -state.base_speed.max(20.0);
-                    let target_y = authored
-                        .map(|enemy| enemy.anchor_y)
-                        .unwrap_or(GameConfig::GROUND_LEVEL + enemy_tuning.familiar.spawn_y_offset)
-                        + (elapsed * 2.7 + state.hover_phase).sin() * 22.0;
-                    velocity.y = ((target_y - transform.translation.y) * 3.2).clamp(-110.0, 110.0);
-                    transform.translation.x += velocity.x * delta;
-                    transform.translation.y += velocity.y * delta;
-                    continue;
-                }
-
-                let (patrol_left, patrol_right) = state.patrol_world_bounds();
-                let desired_x = (player_x + 140.0).clamp(patrol_left, patrol_right);
-                let x_delta = desired_x - transform.translation.x;
-
-                if x_delta.abs() > 8.0 {
-                    state.move_direction = x_delta.signum();
-                }
-
-                let speed_factor = if x_delta.abs() > 120.0 { 1.2 } else { 0.8 };
-                velocity.x = state.base_speed * speed_factor * state.move_direction;
-                if state.pending_ranged_shot {
-                    velocity.x *= 0.22;
-                }
-
-                let target_y = authored
-                    .map(|enemy| enemy.anchor_y)
-                    .unwrap_or(GameConfig::GROUND_LEVEL + enemy_tuning.familiar.spawn_y_offset)
-                    + (elapsed * 2.7 + state.hover_phase).sin() * 30.0;
-                velocity.y = ((target_y - transform.translation.y) * 4.2).clamp(-140.0, 140.0);
-                if state.pending_ranged_shot {
-                    velocity.y *= 0.55;
-                }
-
-                transform.translation.x += velocity.x * delta;
-                transform.translation.y += velocity.y * delta;
-                if let Some((left, right)) = authored_bounds {
-                    transform.translation.x = transform.translation.x.clamp(left, right);
-                }
+            if was_striking && state.dash_active_timer <= 0. {
+                state.recovery_timer = dash.recovery;
             }
-            EnemyType::EnemyHeroicSpirit => {
-                let target_x = authored_bounds
-                    .map(|(left, right)| player_x.clamp(left, right))
-                    .unwrap_or(player_x);
-                let player_delta = target_x - transform.translation.x;
-                let base_y = authored.map(|enemy| enemy.anchor_y).unwrap_or_else(|| {
-                    GameConfig::GROUND_LEVEL
-                        + enemy_tuning.heroic_spirit.spawn_y_offset
-                        + (elapsed * 8.0 + state.hover_phase).sin() * 3.0
-                });
-
-                if authored.is_none() && enemy_has_passed_player(transform.translation.x, player_x)
-                {
-                    retire_passed_enemy_state(&mut state);
-                    velocity.x = -state.base_speed.max(20.0);
-                    velocity.y = 0.0;
-                    transform.translation.x += velocity.x * delta;
-                    transform.translation.y = base_y;
-                    continue;
-                }
-
-                if state.dash_charge_timer > 0.0 {
-                    velocity.x = 0.0;
-                    transform.translation.y = base_y + (elapsed * 45.0).sin() * 2.5;
-                    continue;
-                }
-
-                if state.dash_active_timer > 0.0 {
-                    transform.translation.x += velocity.x * delta;
-                    if let Some((left, right)) = authored_bounds {
-                        transform.translation.x = transform.translation.x.clamp(left, right);
-                    }
-                    transform.translation.y = base_y;
-                    continue;
-                }
-
-                if player_delta.abs() > 4.0 {
-                    state.move_direction = player_delta.signum();
-                }
-
-                let chase_speed = if player_delta.abs() > 240.0 {
-                    state.base_speed * 1.2
-                } else {
-                    state.base_speed * 0.92
-                };
-                velocity.x = chase_speed * state.move_direction;
-
-                transform.translation.x += velocity.x * delta;
-                if let Some((left, right)) = authored_bounds {
-                    transform.translation.x = transform.translation.x.clamp(left, right);
-                }
-                transform.translation.y = base_y;
-
-                if state.attack_cooldown <= 0.0
-                    && player_delta.abs()
-                        > if authored.is_some() {
-                            44.
-                        } else {
-                            heroic_behavior.dash_trigger_distance.max(1.0)
+            velocity.y = (home - at.y) * 12.;
+            velocity.x = match state.phase() {
+                EnemyPhase::Windup | EnemyPhase::Recover => 0.,
+                EnemyPhase::Strike => state.base_speed * dash.multiplier * state.dash_direction,
+                _ => {
+                    let beetle = *kind == EnemyType::Slime;
+                    let distance = offset.x.abs();
+                    let in_range = if beetle {
+                        distance < tuning.slime_behavior.engage_distance
+                    } else if authored {
+                        (44. ..255.).contains(&distance)
+                    } else {
+                        distance > tuning.heroic_spirit_behavior.dash_trigger_distance
+                    };
+                    if beetle {
+                        if at.x >= right {
+                            state.move_direction = -1.;
                         }
-                    && (authored.is_none() || (player_x - transform.translation.x).abs() < 255.)
-                {
-                    state.dash_direction = player_delta.signum();
-                    state.dash_charge_timer = heroic_behavior.dash_charge_secs.max(0.05);
-                    state.attack_cooldown = heroic_behavior.dash_cooldown_secs.max(0.6);
+                        if at.x <= left {
+                            state.move_direction = 1.;
+                        }
+                    } else if distance > 4. {
+                        state.move_direction = offset.x.signum();
+                    }
+                    let can_advance =
+                        !authored || (player.translation.x.clamp(left, right) - at.x).abs() > 5.;
+                    if in_range
+                        && can_advance
+                        && offset.y.abs() < 76.
+                        && state.attack_cooldown <= 0.
+                    {
+                        state.dash_direction = offset.x.signum();
+                        state.dash_charge_timer = dash.warning;
+                        state.warning_duration = dash.warning;
+                        0.
+                    } else if !beetle && distance < 5. {
+                        0.
+                    } else {
+                        state.base_speed * state.move_direction
+                    }
                 }
+            };
+        }
+        pose.translation.x += velocity.x * dt;
+        pose.translation.y += velocity.y * dt;
+        if authored {
+            pose.translation.x = pose.translation.x.clamp(left, right);
+            if *kind != EnemyType::Familiar {
+                pose.translation.y = pose.translation.y.max(home);
             }
         }
     }
@@ -559,32 +390,21 @@ pub fn enemy_ranged_attack(
                 continue;
             }
 
-            let spawn_position = enemy_transform.translation
-                + Vec3::new(fire_direction.x * 24.0, fire_direction.y * 18.0, 0.0);
-            crate::systems::combat::spawn_enemy_projectile(
-                &mut commands,
-                spawn_position,
-                fire_direction,
-                familiar_tuning.projectile_speed.max(20.0),
-                enemy_state.contact_damage * 0.85,
-                familiar_tuning.projectile_lifetime_secs.max(0.2),
-            );
-
-            // Later sealed formations bracket the original locked aim. Leave
-            // an opening between bolts and a longer recovery after the volley.
-            let volley = authored.is_some_and(|member| member.arena >= 4);
-            if volley {
-                for angle in [-0.27, 0.27] {
-                    crate::systems::combat::spawn_enemy_projectile(
-                        &mut commands,
-                        spawn_position,
-                        Vec2::from_angle(angle).rotate(fire_direction),
-                        familiar_tuning.projectile_speed,
-                        enemy_state.contact_damage * 0.65,
-                        familiar_tuning.projectile_lifetime_secs,
-                    );
-                }
+            let angles = bestiary::angles(authored);
+            let volley = angles.len() > 1;
+            for &angle in angles {
+                let axis = Vec2::from_angle(angle).rotate(fire_direction);
+                crate::systems::combat::spawn_enemy_projectile(
+                    &mut commands,
+                    enemy_transform.translation + (axis * 24.).extend(0.),
+                    axis,
+                    familiar_tuning.projectile_speed.max(20.),
+                    enemy_state.contact_damage * if angle == 0. { 0.85 } else { 0.65 },
+                    familiar_tuning.projectile_lifetime_secs.max(0.2),
+                );
             }
+            enemy_state.move_direction = fire_direction.x;
+            enemy_state.recovery_timer = 0.30;
             enemy_state.pending_ranged_shot = false;
             enemy_state.ranged_shot_direction = Vec2::ZERO;
             enemy_state.ranged_cooldown =
@@ -593,7 +413,7 @@ pub fn enemy_ranged_attack(
             continue;
         }
 
-        if enemy_state.ranged_cooldown > 0.0 {
+        if enemy_state.ranged_cooldown > 0.0 || enemy_state.recovery_timer > 0. {
             continue;
         }
 
@@ -610,131 +430,26 @@ pub fn enemy_ranged_attack(
 
         enemy_state.pending_ranged_shot = true;
         enemy_state.ranged_shot_direction = direction;
-        enemy_state.ranged_windup_timer = if authored.is_some_and(|member| member.arena >= 4) {
+        enemy_state.ranged_windup_timer = if bestiary::angles(authored).len() > 1 {
             0.45
         } else {
             familiar_tuning.cast_windup_secs.max(0.01)
         };
+        enemy_state.warning_duration = enemy_state.ranged_windup_timer;
         enemy_state.attack_cooldown = enemy_state.attack_cooldown.max(0.32);
     }
 }
 
-/// 敌人攻击预警视觉，提升读招公平性。
-pub fn update_enemy_telegraph_visuals(
-    mut enemy_query: Query<(&EnemyType, &EnemyState, &mut Sprite, &mut Transform), OrdinaryEnemy>,
-    tuning: Option<Res<GameplayTuning>>,
-    time: Res<Time>,
-) {
-    let default_tuning = GameplayTuning::default();
-    let enemy_tuning = &tuning.as_deref().unwrap_or(&default_tuning).enemies;
-    let elapsed = time.elapsed_secs();
-
-    for (enemy_type, enemy_state, mut sprite, mut transform) in enemy_query.iter_mut() {
-        let base_color = Color::WHITE;
-        transform.scale = Vec3::ONE;
-
-        if !enemy_state.is_alive {
-            sprite.color = lerp_color(base_color, Color::BLACK, 0.55, 0.42);
-            continue;
-        }
-
-        match enemy_type {
-            EnemyType::Slime => {
-                if enemy_state.dash_charge_timer > 0. {
-                    transform.scale = Vec3::new(1.25, 0.72, 1.);
-                    sprite.color = Color::srgb(1., 0.52, 0.20);
-                    continue;
-                }
-                let cooldown = enemy_tuning.slime_behavior.burst_cooldown_secs.max(0.1);
-                let warning_window = (cooldown * 0.22).clamp(0.08, 0.35);
-                if enemy_state.attack_cooldown > 0.0
-                    && enemy_state.attack_cooldown <= warning_window
-                {
-                    let progress = 1.0 - enemy_state.attack_cooldown / warning_window;
-                    let pulse = (elapsed * 20.0).sin() * 0.5 + 0.5;
-                    let blend = (progress * 0.68 + pulse * 0.32).clamp(0.0, 1.0);
-                    sprite.color =
-                        lerp_color(base_color, Color::srgba(0.90, 1.0, 0.92, 1.0), blend, 0.98);
-                    transform.scale = Vec3::splat(1.0 + 0.06 * blend);
-                } else {
-                    sprite.color = base_color;
-                }
-            }
-            EnemyType::Familiar => {
-                if enemy_state.pending_ranged_shot {
-                    let windup = enemy_tuning.familiar_behavior.cast_windup_secs.max(0.01);
-                    let progress = 1.0 - (enemy_state.ranged_windup_timer / windup).clamp(0.0, 1.0);
-                    let pulse = (elapsed * 24.0).sin() * 0.5 + 0.5;
-                    let blend = (progress * 0.65 + pulse * 0.35).clamp(0.0, 1.0);
-                    sprite.color =
-                        lerp_color(base_color, Color::srgba(0.92, 0.84, 1.0, 1.0), blend, 0.98);
-                    transform.scale = Vec3::splat(1.0 + 0.08 * blend);
-                } else {
-                    let warning_window = enemy_tuning
-                        .familiar_behavior
-                        .telegraph_window_secs
-                        .max(0.05);
-                    if enemy_state.ranged_cooldown > 0.0
-                        && enemy_state.ranged_cooldown <= warning_window
-                    {
-                        let progress = 1.0 - enemy_state.ranged_cooldown / warning_window;
-                        let pulse = (elapsed * 16.0).sin() * 0.5 + 0.5;
-                        let blend = (progress * 0.52 + pulse * 0.48).clamp(0.0, 1.0);
-                        sprite.color =
-                            lerp_color(base_color, Color::srgba(0.86, 0.88, 1.0, 1.0), blend, 0.95);
-                    } else {
-                        sprite.color = base_color;
-                    }
-                }
-            }
-            EnemyType::EnemyHeroicSpirit => {
-                if enemy_state.dash_charge_timer > 0.0 {
-                    let charge = enemy_tuning
-                        .heroic_spirit_behavior
-                        .dash_charge_secs
-                        .max(0.05);
-                    let progress = 1.0 - (enemy_state.dash_charge_timer / charge).clamp(0.0, 1.0);
-                    let pulse = (elapsed * 34.0).sin() * 0.5 + 0.5;
-                    let blend = (progress * 0.7 + pulse * 0.3).clamp(0.0, 1.0);
-                    sprite.color =
-                        lerp_color(base_color, Color::srgba(1.0, 0.34, 0.27, 1.0), blend, 0.99);
-                    transform.scale = Vec3::splat(1.0 + 0.11 * blend);
-                } else if enemy_state.dash_active_timer > 0.0 {
-                    let active = enemy_tuning
-                        .heroic_spirit_behavior
-                        .dash_active_secs
-                        .max(0.05);
-                    let progress = (enemy_state.dash_active_timer / active).clamp(0.0, 1.0);
-                    let blend = progress.powf(0.45);
-                    sprite.color =
-                        lerp_color(base_color, Color::srgba(1.0, 0.50, 0.4, 1.0), blend, 0.98);
-                    transform.scale = Vec3::splat(1.0 + 0.05 * blend);
-                } else {
-                    sprite.color = base_color;
-                }
-            }
-        }
-    }
-}
-
-/// 清理死亡的敌人
 pub fn cleanup_dead_enemies(
     mut commands: Commands,
-    enemy_query: Query<(Entity, &EnemyState), With<Enemy>>,
-    mut death_timer: Local<std::collections::HashMap<Entity, f32>>,
+    mut enemies: Query<(Entity, &mut EnemyState), With<Enemy>>,
     time: Res<Time>,
 ) {
-    for (entity, state) in enemy_query.iter() {
+    for (entity, mut state) in &mut enemies {
         if !state.is_alive {
-            // 记录死亡时间
-            let timer = death_timer.entry(entity).or_insert(0.0);
-            *timer += time.delta_secs();
-
-            // 1 秒后清理
-            if *timer > 1.0 {
+            state.death_age += time.delta_secs();
+            if state.death_age >= 0.40 {
                 commands.entity(entity).despawn();
-                death_timer.remove(&entity);
-                crate::debug_log!("💀 清理死亡敌人");
             }
         }
     }

@@ -42,6 +42,54 @@ fn draw_strike(lines: &mut Gizmos, duel: &Duel, strike: Strike, accent: Color) {
                 lines.circle_2d(Vec2::new(from, area.min.y), 20. + progress * 14., WHITE);
             }
         }
+        Attack::Tide | Attack::Swarm | Attack::Undertow => {
+            let phase = duel.tick as f32 * 0.18;
+            for i in 0..32 {
+                let f = (i as f32 / 32. + phase * 0.052).fract();
+                let tip = Vec2::new(
+                    area.min.x + f * area.width(),
+                    center.y + (f * 32. + phase).sin() * area.height() * 0.3,
+                );
+                let width = if progress < 1. { 6. } else { 22. };
+                for side in [-1., 1.] {
+                    lines.line_2d(tip, tip + Vec2::new(-width, side * 5.), color);
+                }
+            }
+        }
+        Attack::Quake | Attack::Toll => {
+            let down = strike.attack == Attack::Quake;
+            let edge = if down { area.min.y } else { area.max.y };
+            let sign = if down { 1. } else { -1. };
+            for i in 0..16 {
+                let x = area.min.x + area.width() * (i as f32 + 0.5) / 16.;
+                let y = edge + sign * (area.height() - 16.) * (1. - progress);
+                let tip = Vec2::new(x, y);
+                for dx in [-7., 7.] {
+                    lines.line_2d(tip, tip + Vec2::new(dx, sign * 14.), WHITE);
+                }
+                if progress == 1. {
+                    let h = area.height() * (0.5 + 0.5 * (i as f32 * 4.1).sin().abs());
+                    lines.line_2d(tip, tip + Vec2::new(6., sign * h), accent);
+                }
+            }
+        }
+        Attack::Pursuit | Attack::Sweep => {
+            for side in [-1., 1.] {
+                let mut prev = center;
+                for j in 1..=16 {
+                    let u = j as f32 / 16.;
+                    let next = center
+                        + Vec2::new(
+                            side * u * area.width() * 0.5,
+                            (u * std::f32::consts::PI).sin() * area.height() * 0.4 * side,
+                        );
+                    if u <= progress {
+                        lines.line_2d(prev, next, color);
+                    }
+                    prev = next;
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -53,6 +101,7 @@ type ActorQuery<'w, 's> = Query<
         &'static Transform,
         &'static EnemyState,
         &'static BossPart,
+        &'static mut bevy::sprite::Anchor,
         &'static mut Sprite,
     ),
 >;
@@ -70,7 +119,7 @@ pub fn draw_battle(
     let accent = duel.stage.spec().accent;
     let mut core = None;
     let mut ward = None;
-    for (pose, state, part, mut sprite) in &mut actors {
+    for (pose, state, part, mut anchor, mut sprite) in &mut actors {
         let pos = pose.translation.truncate();
         if !state.is_alive {
             sprite.color = Color::NONE;
@@ -79,11 +128,16 @@ pub fn draw_battle(
         match part {
             BossPart::Core => {
                 core = Some(pos);
-                sprite.color = if duel.vulnerable() {
-                    Color::WHITE
-                } else {
-                    accent
-                };
+                artwork::animate(duel, &mut sprite, &mut anchor);
+                if duel.vulnerable() {
+                    let left = 1. - duel.tick as f32 / duel.recovery_time() as f32;
+                    lines.arc_2d(
+                        Isometry2d::from_translation(pos),
+                        left * std::f32::consts::TAU,
+                        58.,
+                        WHITE,
+                    );
+                }
                 if !duel.vulnerable() {
                     lines.circle_2d(pos, 51., INK);
                     lines.circle_2d(pos, 49., accent);
@@ -91,7 +145,7 @@ pub fn draw_battle(
             }
             BossPart::Ward => {
                 ward = Some(pos);
-                sprite.color = FLARE;
+                sprite.color = Color::WHITE;
                 lines.circle_2d(pos, 36., WHITE);
             }
         }
@@ -162,9 +216,12 @@ type SignalQuery<'w, 's> = Query<
     Without<Duel>,
 >;
 
-pub fn update_signals(actors: Query<(&Duel, &Transform, &EnemyState)>, mut signals: SignalQuery) {
+pub fn update_signals(
+    actors: Query<(&Duel, &Transform, &EnemyState, &Sprite)>,
+    mut signals: SignalQuery,
+) {
     for (owner, signal, mut pose, mut sprite) in &mut signals {
-        let Ok((duel, actor, enemy)) = actors.get(owner.parent()) else {
+        let Ok((duel, actor, enemy, source)) = actors.get(owner.parent()) else {
             continue;
         };
         sprite.color = Color::NONE;
@@ -188,6 +245,9 @@ pub fn update_signals(actors: Query<(&Duel, &Transform, &EnemyState)>, mut signa
                 };
             }
             Signal::Reflection if strike.attack == Attack::Echo => {
+                sprite.rect = source.rect;
+                sprite.custom_size = source.custom_size;
+                sprite.flip_x = source.flip_x;
                 sprite.color = Color::srgba(0.50, 0.12, 0.53, 0.76);
                 pose.translation.z += 0.05;
             }

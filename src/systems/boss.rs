@@ -7,6 +7,8 @@ use crate::components::*;
 use crate::events::{DamageEvent, DamageSource};
 use bevy::prelude::*;
 
+mod artwork;
+pub use artwork::costume;
 pub mod coast;
 mod visuals;
 pub use visuals::{attach_signals, draw_battle, update_signals};
@@ -56,10 +58,12 @@ enum Attack {
     Swarm,
     Ring(u8),
     Quake,
+    Toll,
     Sweep,
     Pursuit,
     Shadow,
     Echo,
+    Undertow,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -122,13 +126,18 @@ impl Duel {
 
     fn begin_round(&mut self, origin: Vec2, player: Vec2, enraged: bool) {
         let arena = self.arena;
+        self.enraged = enraged;
+        self.facing_left = player.x < origin.x;
         match self.stage {
             Stage::DuskCoast => self.coast_round(origin.x, player.x, enraged),
             Stage::TidalStation => self.start(Attack::Tide, arena.lane(true, 72.), 60, 14),
-            Stage::RedCanyon => self.ring(0, arena.middle() - 176.),
+            Stage::RedCanyon => self.ring(0, arena.middle() + if enraged { 176. } else { -176. }),
             Stage::SkyCityOfWinds => {
                 // Even from the middle there is time to reach an open shaft and rise.
                 self.start(Attack::Quake, arena.lane(false, 144.), 150, 12);
+            }
+            Stage::MoonCity if enraged => {
+                self.start(Attack::Pursuit, arena.lane(true, 76.), 42, 12)
             }
             Stage::MoonCity => self.start(Attack::Sweep, arena.lane(false, 32.), TELL, 12),
             Stage::InvertedHarbor => {
@@ -139,7 +148,7 @@ impl Duel {
                 };
                 let area = Rect::from_center_size(
                     Vec2::new(player.x, arena.floor + y + 32.),
-                    Vec2::new(192., 64.),
+                    Vec2::new(if enraged { 254. } else { 192. }, 64.),
                 );
                 self.start(Attack::Shadow, area, TELL, 8);
             }
@@ -168,12 +177,27 @@ impl Duel {
             Attack::Dive { to, .. } => self.breakers(to),
             Attack::Rush { to, .. } if self.enraged => self.breakers(to),
             Attack::HighTide if self.enraged => self.dive(self.coast_origin, player.x),
-            Attack::Tide if self.linked => {
+            Attack::Tide if self.linked || self.enraged => {
                 self.start(Attack::Swarm, arena.lane(false, 42.), 54, 14)
             }
-            Attack::Ring(0) => self.ring(1, arena.middle() + 176.),
+            Attack::Ring(0) => {
+                self.ring(1, arena.middle() + if self.enraged { -176. } else { 176. })
+            }
             Attack::Ring(1) => self.ring(2, player.x),
-            Attack::Sweep if self.round.is_multiple_of(2) => {
+            Attack::Ring(2) if self.enraged => self.ring(3, player.x),
+            Attack::Quake if self.enraged => {
+                let y = arena.floor;
+                self.start(
+                    Attack::Toll,
+                    Rect::new(arena.left, y + 105., arena.right, y + 410.),
+                    72,
+                    12,
+                );
+            }
+            Attack::Pursuit if self.enraged => {
+                self.start(Attack::Sweep, arena.lane(false, 32.), 45, 12)
+            }
+            Attack::Sweep if !self.enraged && self.round.is_multiple_of(2) => {
                 self.start(Attack::Pursuit, arena.lane(true, 76.), TELL, 12);
             }
             Attack::Shadow if !self.linked => {
@@ -183,6 +207,9 @@ impl Duel {
                     ECHO_DELAY - strike.active,
                     strike.active,
                 );
+            }
+            Attack::Echo if self.enraged => {
+                self.start(Attack::Undertow, arena.lane(false, 44.), 45, 10)
             }
             _ => self.recover(),
         }
@@ -208,6 +235,10 @@ impl Duel {
         }
     }
 
+    pub fn second_phase(&self) -> bool {
+        self.enraged
+    }
+
     pub fn vulnerable(&self) -> bool {
         !self.linked && matches!(self.phase, Phase::Recover)
     }
@@ -220,7 +251,9 @@ impl Duel {
             return None;
         }
         if let Attack::Rush { from, to } = strike.attack {
-            let x = self.rush_x(strike) + (to - from).signum() * 40.;
+            // Keep the end of a corner rush on the playable bridge.
+            let x = (self.rush_x(strike) + (to - from).signum() * 40.)
+                .clamp(self.arena.left + 56., self.arena.right - 56.);
             return Some(Rect::new(
                 x - 64.,
                 strike.area.min.y,
@@ -249,8 +282,25 @@ impl Duel {
                 let t = (self.tick as f32 / 14.).min(1.);
                 Vec2::new(anchor.x, anchor.y + (self.arena.floor + 36. - anchor.y) * t)
             }
-            (Stage::RedCanyon, _) => anchor,
-            (Stage::InvertedHarbor, Phase::Recover) => Vec2::new(anchor.x, self.arena.floor + 55.),
+            (Stage::RedCanyon, Phase::Strike(s))
+                if s.attack == Attack::Ring(0) && self.round > 0 =>
+            {
+                let t = (self.tick as f32 / 18.).min(1.);
+                Vec2::new(
+                    anchor.x,
+                    (self.arena.floor + 36.).lerp(anchor.y, t * (2. - t)),
+                )
+            }
+            (Stage::InvertedHarbor, Phase::Recover) => {
+                let t = (self.tick as f32 / 16.).min(1.);
+                Vec2::new(anchor.x, anchor.y.lerp(self.arena.floor + 55., t))
+            }
+            (Stage::InvertedHarbor, Phase::Strike(s))
+                if s.attack == Attack::Shadow && self.round > 0 =>
+            {
+                let t = (self.tick as f32 / 16.).min(1.);
+                Vec2::new(anchor.x, (self.arena.floor + 55.).lerp(anchor.y, t))
+            }
             _ => anchor,
         }
     }
@@ -283,9 +333,12 @@ impl Duel {
                 Attack::Tide if self.linked => "Drop through the catwalk and break the hive",
                 Attack::Tide => "Drop below the tide",
                 Attack::Swarm => "Swarm below   /   Jump up",
-                Attack::Ring(_) => "Leave the marked column",
                 Attack::Quake if self.linked => "Ride the open draft and break the seal",
                 Attack::Quake => "Rise above the wave",
+                Attack::Toll => "Bell toll   /   Leave the draft and drop",
+                Attack::Undertow => "Undertow   /   Jump the current",
+                Attack::Ring(2) if self.enraged => "Two sun marks   /   Keep moving",
+                Attack::Ring(_) => "Leave the marked column",
                 Attack::Sweep => "Jump the sweep",
                 Attack::Pursuit => "High pursuit   /   Drop now",
                 Attack::Shadow if self.linked => "Follow the thread and break the tether",
@@ -341,8 +394,8 @@ pub fn tick_duel(
     if let Phase::Strike(s) = duel.phase
         && (duel.tick == 1 || duel.tick == s.warning)
     {
-        if duel.stage == Stage::DuskCoast && duel.tick == s.warning {
-            let heavy = matches!(s.attack, Attack::Dive { .. });
+        if duel.tick == s.warning {
+            let heavy = matches!(s.attack, Attack::Dive { .. } | Attack::Quake | Attack::Echo);
             impulses.write(crate::CameraImpulseEvent {
                 intensity: if heavy { 8. } else { 3.5 },
                 duration: if heavy { 0.18 } else { 0.08 },

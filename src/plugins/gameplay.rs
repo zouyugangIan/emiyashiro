@@ -59,7 +59,6 @@ impl Plugin for GameplayPlugin {
                     systems::enemy::cleanup_offscreen_enemies,
                     systems::combat::cleanup_expired_projectiles,
                     systems::combat::cleanup_expired_enemy_projectiles,
-                    systems::combat::cleanup_expired_knife_slashes,
                 )
                     .in_set(GameSystemSet::GameLogic)
                     .run_if(in_state(GameState::Playing)),
@@ -98,11 +97,12 @@ impl Plugin for GameplayPlugin {
                         systems::enemy::enemy_ranged_attack,
                         systems::combat::update_projectiles,
                         systems::combat::update_enemy_projectiles,
+                        systems::boss::tick_duel,
                         systems::combat::projectile_enemy_collision,
                         systems::combat::knife_enemy_collision,
+                        systems::combat::cleanup_expired_knife_slashes,
                         systems::combat::enemy_projectile_player_collision,
                         systems::combat::player_enemy_collision,
-                        systems::boss::tick_duel,
                         systems::hazards::tick_hazards,
                         systems::death::check_player_fall_death,
                         systems::shirou::shroud_health_drain,

@@ -2,6 +2,7 @@
   "character": "HF Shirou",
   "cell_size": [256, 256],
   "frame_timing_secs": 0.07,
+  "timing_note": "Preview cadence only. Runtime poses follow the attack windup and duration.",
   "split_output_hint": "tmp/hf_shirou_attack_frames",
   "sheets": [
     {
@@ -38,7 +39,7 @@
         {
           "row": 4,
           "name": "Low red sweep",
-          "primary_input": "O on grounded direct row select",
+          "primary_input": "J/Z/L fourth ground light or O",
           "runtime_style": "GroundLightRow(4)",
           "combo_role": "Horizontal crowd-control sweep.",
           "gameplay": "Keeps the body grounded while the slash VFX covers both sides."
@@ -46,10 +47,10 @@
         {
           "row": 5,
           "name": "Overhead crescent launcher",
-          "primary_input": "P on grounded direct row select",
+          "primary_input": "J/Z/L fifth ground light or P",
           "runtime_style": "GroundLightRow(5)",
-          "combo_role": "Manual launcher/finisher row.",
-          "gameplay": "Longer visible arc, used when the player explicitly selects row 5."
+          "combo_role": "Rising finisher.",
+          "gameplay": "Rising arc with separate impact art and vertical launch."
         }
       ]
     },
@@ -87,7 +88,7 @@
         {
           "row": 4,
           "name": "Low cyclone breaker",
-          "primary_input": "Shift+O direct heavy row",
+          "primary_input": "K fourth heavy or Shift+O",
           "runtime_style": "HeavyRefRow(4)",
           "combo_role": "Grounded circular crowd-control heavy.",
           "gameplay": "Keeps low stance and favors width over launch."
@@ -95,10 +96,10 @@
         {
           "row": 5,
           "name": "Crimson eruption",
-          "primary_input": "Shift+P direct heavy row",
+          "primary_input": "K fifth heavy or Shift+P",
           "runtime_style": "HeavyRefRow(5)",
-          "combo_role": "Manual heavy spectacle finisher.",
-          "gameplay": "Largest heavy VFX read; current hitbox uses heavy preset bounds."
+          "combo_role": "Heavy chain finisher.",
+          "gameplay": "Wide eruption plays independently of the recovering body."
         }
       ]
     },
@@ -112,7 +113,7 @@
         {
           "row": 1,
           "name": "Air guard slash",
-          "primary_input": "J/Z/L while airborne or airborne Y",
+          "primary_input": "Airborne J/Z/L step 1 or airborne Y",
           "runtime_style": "AirComboRow(1)",
           "combo_role": "Air opener that stabilizes the player in place.",
           "gameplay": "Adds a small upward hold to keep the combo readable."
@@ -120,7 +121,7 @@
         {
           "row": 2,
           "name": "Air thrust",
-          "primary_input": "Airborne U",
+          "primary_input": "Airborne J/Z/L step 2 or airborne U",
           "runtime_style": "AirComboRow(2)",
           "combo_role": "Forward aerial poke.",
           "gameplay": "Horizontal drift with modest launch preservation."
@@ -128,7 +129,7 @@
         {
           "row": 3,
           "name": "Dive slash",
-          "primary_input": "Airborne I",
+          "primary_input": "Airborne J/Z/L step 3 or airborne I",
           "runtime_style": "AirComboRow(3)",
           "combo_role": "Downward commitment row.",
           "gameplay": "Uses the air preset, so it reads as attack commitment instead of falling."
@@ -136,7 +137,7 @@
         {
           "row": 4,
           "name": "Aerial red ring",
-          "primary_input": "Airborne O",
+          "primary_input": "Airborne J/Z/L step 4 or airborne O",
           "runtime_style": "AirComboRow(4)",
           "combo_role": "Airborne crowd-control sweep.",
           "gameplay": "Wide circular VFX with preserved vertical hang time."
@@ -144,10 +145,10 @@
         {
           "row": 5,
           "name": "Meteor drop",
-          "primary_input": "Airborne P",
+          "primary_input": "Airborne J/Z/L step 5 or airborne P",
           "runtime_style": "AirComboRow(5)",
-          "combo_role": "Manual aerial finisher.",
-          "gameplay": "Big landing read, still bounded by the air combo preset."
+          "combo_role": "Aerial chain finisher.",
+          "gameplay": "Downward strike with a separate impact burst."
         }
       ]
     },
@@ -180,15 +181,15 @@
           "primary_input": "Crouch+I",
           "runtime_style": "MobilityRefRow(3) semantic, player body uses MobilityRefRow(1)",
           "combo_role": "Backward evasive burst with afterimage streaks.",
-          "gameplay": "No extra player entity; abstract VFX represents the split-image action."
+          "gameplay": "A tinted afterimage trails the retreating fighter."
         },
         {
           "row": 4,
           "name": "Wall kick launch",
           "primary_input": "Crouch+O/P",
-          "runtime_style": "MobilityRefRow(4) semantic, player body uses MobilityRefRow(2)",
+          "runtime_style": "MobilityRefRow(4)",
           "combo_role": "Upward wall-style launcher.",
-          "gameplay": "Preserves upward launch and uses abstract VFX for the generated wall row."
+          "gameplay": "The three free kick poses play in reverse and forward around contact."
         }
       ]
     },
@@ -227,9 +228,9 @@
           "row": 4,
           "name": "Shadow clone slash",
           "primary_input": "Shift+X",
-          "runtime_style": "NinjutsuRefRow(4) semantic, player body uses NinjutsuRefRow(1)",
+          "runtime_style": "NinjutsuRefRow(4)",
           "combo_role": "Clone/split special.",
-          "gameplay": "Spawns abstract afterimages and VFX, never duplicate player bodies."
+          "gameplay": "Launches a crimson crescent and leaves a fading afterimage."
         }
       ]
     },
@@ -303,7 +304,7 @@
           "primary_input": "Crouch+X fourth weapon projection",
           "runtime_style": "WeaponProjRefRow(4)",
           "combo_role": "Bow-form finisher row.",
-          "gameplay": "Manual visual finisher with controlled melee collision for now."
+          "gameplay": "Releases a fast golden projectile on exposure five of six."
         }
       ]
     }
