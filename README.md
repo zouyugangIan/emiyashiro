@@ -48,4 +48,4 @@
 | 绯红圣骸布 | `Shift+V` 或 `Ctrl+V` 消耗 5 HP，开启 10 秒 Overedge |
 | 暂停与重试 | `Esc` 暂停，失败后 `R` 复活或 `M` 返回菜单 |
 
-[开发与关卡维护](docs/development.md) · [角色动画、招式与素材](docs/animation-system.md)
+[开发与关卡维护](docs/development.md) · [角色动画、招式与素材](docs/animation-system.md) · [存储选型与体验改进建议](docs/storage-and-player-experience.md)
