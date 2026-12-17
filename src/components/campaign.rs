@@ -45,6 +45,17 @@ impl Stage {
         Self::ALL.get(self.number()).copied()
     }
 
+    pub fn opening(self) -> &'static str {
+        match self {
+            Self::DuskCoast => "A light blinks beyond the broken bridge.",
+            Self::TidalStation => "Someone is tapping on the pipes.",
+            Self::RedCanyon => "A wet rope hangs in the dry canyon.",
+            Self::SkyCityOfWinds => "A bell rings with no one in the tower.",
+            Self::MoonCity => "The last train is waiting for the tide.",
+            Self::InvertedHarbor => "The lighthouse hangs below our feet.",
+        }
+    }
+
     pub fn spec(self) -> StageSpec {
         match self {
             Self::DuskCoast => StageSpec {

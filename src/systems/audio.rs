@@ -21,7 +21,7 @@ pub struct AudioManager {
 #[derive(Default, Debug, Clone, PartialEq)]
 pub enum GameMusicTrack {
     #[default]
-    WhyIFight, // game-whyIfight.ogg - 第一首歌
+    WhyIFight, // why_i_fight.ogg - 第一首歌
     Game, // game.ogg - 第二首歌
 }
 
@@ -45,10 +45,10 @@ pub struct CombatSounds {
 impl CombatSounds {
     pub fn load(assets: &AssetServer) -> Self {
         Self {
-            swing: assets.load("sounds/swing.ogg"),
-            hit: assets.load("sounds/hit.ogg"),
-            smash: assets.load("sounds/smash.ogg"),
-            guard: assets.load("sounds/guard.ogg"),
+            swing: assets.load(crate::asset_paths::SOUND_SWING),
+            hit: assets.load(crate::asset_paths::SOUND_HIT),
+            smash: assets.load(crate::asset_paths::SOUND_SMASH),
+            guard: assets.load(crate::asset_paths::SOUND_GUARD),
         }
     }
 }
@@ -76,10 +76,14 @@ pub fn trigger_audio_effects(
             SoundType::Smash => combat.smash.clone(),
             SoundType::Guard => combat.guard.clone(),
         };
-        commands.spawn((
-            AudioPlayer::new(audio_source),
-            PlaybackSettings::DESPAWN.with_volume(sfx_volume(&audio_settings)),
-        ));
+        let mut playback = PlaybackSettings::DESPAWN.with_volume(sfx_volume(&audio_settings));
+        if trigger.sound_type == SoundType::Footstep {
+            // A boss telegraph needs one step from the nine-second recording.
+            playback = playback
+                .with_start_position(std::time::Duration::from_millis(110))
+                .with_duration(std::time::Duration::from_millis(380));
+        }
+        commands.spawn((AudioPlayer::new(audio_source), playback));
         commands.entity(entity).despawn();
     }
 }
@@ -214,7 +218,7 @@ pub fn start_game_music_sequence(
         && !audio_manager.game_music_playing
         && audio_settings.music_enabled
     {
-        // 播放第一首歌：game-whyIfight.ogg（不循环）
+        // 播放第一首歌：why_i_fight.ogg（不循环）
         let entity = commands
             .spawn((
                 AudioPlayer(assets.game_whyifight_music.clone()),

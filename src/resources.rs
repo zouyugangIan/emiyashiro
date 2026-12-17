@@ -319,7 +319,6 @@ pub struct GameAssets {
     pub menu_music: Handle<AudioSource>,
     pub game_music: Handle<AudioSource>,
     pub game_whyifight_music: Handle<AudioSource>,
-    pub background_music: Handle<AudioSource>,
 }
 
 impl GameAssets {

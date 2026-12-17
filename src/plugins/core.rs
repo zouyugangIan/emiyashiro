@@ -62,13 +62,8 @@ fn setup_game_resources(
     asset_server: Res<AssetServer>,
     mut texture_atlases: ResMut<Assets<TextureAtlasLayout>>,
 ) {
-    let cover_textures: Vec<Handle<Image>> = asset_paths::UI_COVER_IMAGES
-        .iter()
-        .map(|path| asset_server.load(*path))
-        .collect();
-
     let mut game_assets = GameAssets {
-        cover_textures,
+        cover_textures: Vec::new(),
         current_cover_index: 0,
         shirou_initial_image: asset_server.load(asset_paths::IMAGE_HF_SHIROU_IDLE),
         sakura_initial_image: asset_server.load(asset_paths::IMAGE_CHAR_SAKURA_IDLE01),
@@ -82,7 +77,6 @@ fn setup_game_resources(
         game_music: asset_server.load(asset_paths::SOUND_GAME_MUSIC),
         game_whyifight_music: asset_server.load(asset_paths::SOUND_GAME_WHY_I_FIGHT_MUSIC),
         footstep_sound: asset_server.load(asset_paths::SOUND_FOOTSTEP),
-        background_music: asset_server.load(asset_paths::SOUND_BACKGROUND_MUSIC),
     };
 
     let repaired =

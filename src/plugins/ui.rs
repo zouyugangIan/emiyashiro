@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use crate::systems::{menu,ui::theme};
 
 use crate::{
     states::GameState,
@@ -10,7 +11,19 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_systems(Update, (theme::viewport,theme::turn_dial))
+        .add_systems(Update, theme::navigate
+            .in_set(GameSystemSet::Input)
+            .run_if(in_state(GameState::Menu).or_else(in_state(GameState::Paused)))
+            .run_if(not(resource_exists::<menu::GalleryOpen>)))
+        .add_systems(Update, theme::highlight.in_set(GameSystemSet::UI))
+        .add_systems(Update, (
+            menu::gallery,
+            menu::panorama,
+            menu::sparks,
+            menu::cover_fade_animation.run_if(resource_exists::<menu::GalleryOpen>),
+        ).in_set(GameSystemSet::UI).run_if(in_state(GameState::Menu)))
+        .add_systems(
             OnEnter(GameState::Menu),
             (
                 systems::save::load_game.run_if(run_once),
@@ -36,11 +49,10 @@ impl Plugin for UiPlugin {
                     .chain(),
                 systems::menu::handle_load_button,
                 systems::menu::handle_menu_settings_button,
-                systems::menu::cover_fade_animation,
-                systems::visual_effects::button_hover_effect,
+
             )
                 .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::Menu)),
+                .run_if(in_state(GameState::Menu)).run_if(not(resource_exists::<menu::GalleryOpen>)),
         )
         .add_systems(
             OnExit(GameState::Menu),

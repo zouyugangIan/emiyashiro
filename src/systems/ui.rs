@@ -5,6 +5,7 @@ mod hud;
 pub use hud::*;
 mod pause_menu;
 pub(crate) mod route;
+pub(crate) mod theme;
 pub use pause_menu::*;
 
 pub(crate) mod saves;

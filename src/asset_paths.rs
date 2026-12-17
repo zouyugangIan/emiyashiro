@@ -202,10 +202,13 @@ pub const IMAGE_CLOUD_02: &str = "images/cloud/cloud_soft_02.png";
 pub const CLOUD_IMAGES: &[&str] = &[IMAGE_CLOUD_01, IMAGE_CLOUD_02];
 
 // SOUND ASSETS
-pub const SOUND_JUMP: &str = "sounds/jump.ogg";
-pub const SOUND_LAND: &str = "sounds/land.ogg";
-pub const SOUND_MENU_MUSIC: &str = "sounds/menu.ogg";
-pub const SOUND_GAME_MUSIC: &str = "sounds/game.ogg";
-pub const SOUND_GAME_WHY_I_FIGHT_MUSIC: &str = "sounds/game-whyIfight.ogg";
-pub const SOUND_FOOTSTEP: &str = "sounds/footstep.ogg";
-pub const SOUND_BACKGROUND_MUSIC: &str = "sounds/background.ogg";
+pub const SOUND_JUMP: &str = "audio/sfx/movement/jump.ogg";
+pub const SOUND_LAND: &str = "audio/sfx/movement/land.ogg";
+pub const SOUND_MENU_MUSIC: &str = "audio/music/menu.ogg";
+pub const SOUND_GAME_MUSIC: &str = "audio/music/game.ogg";
+pub const SOUND_GAME_WHY_I_FIGHT_MUSIC: &str = "audio/music/why_i_fight.ogg";
+pub const SOUND_FOOTSTEP: &str = "audio/sfx/movement/footstep.ogg";
+pub const SOUND_GUARD: &str = "audio/sfx/combat/guard.ogg";
+pub const SOUND_SWING: &str = "audio/sfx/combat/swing.ogg";
+pub const SOUND_SMASH: &str = "audio/sfx/combat/smash.ogg";
+pub const SOUND_HIT: &str = "audio/sfx/combat/hit.ogg";

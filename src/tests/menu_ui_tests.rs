@@ -29,7 +29,6 @@ fn create_mock_game_assets() -> GameAssets {
         menu_music: Handle::default(),
         game_music: Handle::default(),
         game_whyifight_music: Handle::default(),
-        background_music: Handle::default(),
     }
 }
 
