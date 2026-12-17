@@ -2,8 +2,7 @@ use crate::{
     StartLoadGame, StartSaveGame,
     systems::boss::{BossPart, Duel},
 };
-use crate::{components::*, resources::*, states::*, systems::settings_ui::PauseSettingsButton};
-use bevy::ecs::system::SystemParam;
+use crate::{components::*, resources::*, states::*};
 use bevy::prelude::*;
 
 /// Gameplay HUD root marker.
@@ -34,28 +33,8 @@ pub struct BossFill(BossPart);
 #[derive(Component)]
 pub struct BossName(BossPart);
 
-// Enhanced Pause System UI Components
-#[derive(Component)]
-pub struct PauseMenuRoot;
-
-#[derive(Component)]
-pub struct SaveGameButton;
-
-#[derive(Component)]
-pub struct LoadGameButton;
-
-#[derive(Component)]
-pub struct ResumeButton;
-
-#[derive(Component)]
-pub struct MainMenuButton;
-
-// Pause hotkey button markers.
-#[derive(Component)]
-pub struct EscKeyButton;
-
-#[derive(Component)]
-pub struct QKeyButton;
+mod pause_menu;
+pub use pause_menu::*;
 
 // Save dialog text input resource.
 #[derive(Resource, Default)]
@@ -179,42 +158,6 @@ type RenameDialogInteractionQuery<'w, 's> = Query<
         Option<&'static CancelRenameButton>,
     ),
     (Changed<Interaction>, With<Button>),
->;
-
-#[derive(SystemParam)]
-pub struct SettingsOverlayResourceParams<'w, 's> {
-    game_assets: Option<Res<'w, GameAssets>>,
-    audio_settings: Option<Res<'w, AudioSettings>>,
-    existing_settings: Query<'w, 's, (), With<crate::systems::settings_ui::SettingsOverlayRoot>>,
-}
-
-type PauseMenuInteractionQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Interaction,
-        &'static mut BackgroundColor,
-        Option<&'static ResumeButton>,
-        Option<&'static SaveGameButton>,
-        Option<&'static LoadGameButton>,
-        Option<&'static PauseSettingsButton>,
-        Option<&'static MainMenuButton>,
-        Option<&'static EscKeyButton>,
-        Option<&'static QKeyButton>,
-    ),
-    (
-        Changed<Interaction>,
-        With<Button>,
-        Or<(
-            With<ResumeButton>,
-            With<SaveGameButton>,
-            With<LoadGameButton>,
-            With<PauseSettingsButton>,
-            With<MainMenuButton>,
-            With<EscKeyButton>,
-            With<QKeyButton>,
-        )>,
-    ),
 >;
 
 type ScoreTextQuery<'w, 's> = Query<
@@ -465,6 +408,8 @@ pub fn update_game_hud(
     for (mut visibility, mut text) in &mut hints {
         let hint = if let Some((duel, _)) = fight {
             duel.hint()
+        } else if sky.as_ref().is_some_and(|l| l.boss_practice) {
+            "Boss practice   /   Move right to begin   ·   No saves"
         } else if cleared {
             "Gate open   /   Reach the last lantern"
         } else if sky.as_ref().is_some_and(|level| {
@@ -498,7 +443,11 @@ pub fn update_game_hud(
     // 更新分数显示
     if let Ok(mut score_text) = score_text_query.single_mut() {
         let score = (game_stats.distance_traveled * 10.0) as u32 + game_stats.jump_count * 50;
-        **score_text = format!("{}{}", GameHUDText::SCORE_LABEL, score);
+        **score_text = if sky.as_ref().is_some_and(|l| l.boss_practice) {
+            format!("Practice   {:.1}s", game_stats.play_time)
+        } else {
+            format!("{}{}", GameHUDText::SCORE_LABEL, score)
+        };
     }
 
     if let Ok(mut label) = distance_text_query.single_mut() {
@@ -516,6 +465,7 @@ pub fn update_game_hud(
                     "Arena {}",
                     if arena > BOSS_ARENA { arena - 1 } else { arena }
                 ),
+                None if level.boss_practice => "Practice".to_string(),
                 None if cleared => "Exit open".to_string(),
                 None => format!("Lantern {}", level.checkpoint_id + 1),
             };
@@ -549,292 +499,6 @@ pub fn cleanup_game_hud(mut commands: Commands, hud_query: Query<Entity, With<Ga
     }
 }
 
-/// 暂停菜单组件
-#[derive(Component)]
-pub struct PauseMenu;
-
-/// 设置暂停菜单
-pub fn setup_pause_menu(mut commands: Commands, game_assets: Option<Res<GameAssets>>) {
-    use crate::systems::text_constants::PauseMenuText;
-
-    let font_handle = game_assets
-        .as_ref()
-        .map(|a| a.font.clone())
-        .unwrap_or_default();
-
-    commands
-        .spawn((
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                position_type: PositionType::Absolute,
-                top: Val::Px(0.0),
-                left: Val::Px(0.0),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.8)),
-            PauseMenuRoot,
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    Node {
-                        width: Val::Px(400.0),
-                        height: Val::Px(410.0),
-                        border: UiRect::all(Val::Px(2.0)),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::SpaceEvenly,
-                        padding: UiRect::all(Val::Px(20.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.2, 0.2, 0.2, 0.95)),
-                    BorderColor::all(Color::WHITE),
-                ))
-                .with_children(|parent| {
-                    // 游戏暂停标题
-                    parent.spawn((
-                        Text::new(PauseMenuText::TITLE),
-                        TextFont {
-                            font: font_handle.clone().into(),
-                            font_size: FontSize::Px(36.0),
-                            ..default()
-                        },
-                        TextColor(Color::WHITE),
-                        Node {
-                            margin: UiRect::bottom(Val::Px(20.0)),
-                            ..default()
-                        },
-                    ));
-
-                    // 继续游戏按钮
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.15, 0.3, 0.15, 0.8)),
-                            BorderColor::all(Color::srgba(0.3, 0.6, 0.3, 1.0)),
-                            ResumeButton,
-                        ))
-                        .with_children(|parent| {
-                            parent.spawn((
-                                Text::new(PauseMenuText::RESUME_GAME),
-                                TextFont {
-                                    font: font_handle.clone().into(),
-                                    font_size: FontSize::Px(20.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-
-                    // 保存游戏按钮
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.15, 0.15, 0.3, 0.8)),
-                            BorderColor::all(Color::srgba(0.3, 0.3, 0.6, 1.0)),
-                            SaveGameButton,
-                        ))
-                        .with_children(|parent| {
-                            parent.spawn((
-                                Text::new(PauseMenuText::SAVE_GAME),
-                                TextFont {
-                                    font: font_handle.clone().into(),
-                                    font_size: FontSize::Px(20.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-
-                    // 加载游戏按钮
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.15, 0.3, 0.15, 0.8)),
-                            BorderColor::all(Color::srgba(0.3, 0.6, 0.3, 1.0)),
-                            LoadGameButton,
-                        ))
-                        .with_children(|parent| {
-                            parent.spawn((
-                                Text::new(PauseMenuText::LOAD_GAME),
-                                TextFont {
-                                    font: font_handle.clone().into(),
-                                    font_size: FontSize::Px(20.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.18, 0.15, 0.12, 0.85)),
-                            BorderColor::all(Color::srgba(0.75, 0.62, 0.38, 0.9)),
-                            PauseSettingsButton,
-                        ))
-                        .with_children(|parent| {
-                            parent.spawn((
-                                Text::new(PauseMenuText::SETTINGS),
-                                TextFont {
-                                    font: font_handle.clone().into(),
-                                    font_size: FontSize::Px(20.0),
-                                    ..default()
-                                },
-                                TextColor(Color::srgba(0.92, 0.88, 0.82, 1.0)),
-                            ));
-                        });
-
-                    // 主菜单按钮
-                    parent
-                        .spawn((
-                            Button,
-                            Node {
-                                width: Val::Px(200.0),
-                                height: Val::Px(50.0),
-                                border: UiRect::all(Val::Px(2.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                margin: UiRect::all(Val::Px(5.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.3, 0.15, 0.15, 0.8)),
-                            BorderColor::all(Color::srgba(0.6, 0.3, 0.3, 1.0)),
-                            MainMenuButton,
-                        ))
-                        .with_children(|parent| {
-                            parent.spawn((
-                                Text::new(PauseMenuText::MAIN_MENU),
-                                TextFont {
-                                    font: font_handle.clone().into(),
-                                    font_size: FontSize::Px(20.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-
-                    // 键盘快捷键按钮
-                    parent
-                        .spawn((Node {
-                            width: Val::Percent(100.0),
-                            height: Val::Px(60.0),
-                            flex_direction: FlexDirection::Row,
-                            justify_content: JustifyContent::SpaceEvenly,
-                            align_items: AlignItems::Center,
-                            margin: UiRect::top(Val::Px(20.0)),
-                            ..default()
-                        },))
-                        .with_children(|parent| {
-                            // Esc 键按钮
-                            parent
-                                .spawn((
-                                    Button,
-                                    Node {
-                                        width: Val::Px(120.0),
-                                        height: Val::Px(35.0),
-                                        border: UiRect::all(Val::Px(1.0)),
-                                        justify_content: JustifyContent::Center,
-                                        align_items: AlignItems::Center,
-                                        margin: UiRect::all(Val::Px(5.0)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgba(0.2, 0.4, 0.2, 0.8)),
-                                    BorderColor::all(Color::srgba(0.4, 0.8, 0.4, 1.0)),
-                                    EscKeyButton,
-                                ))
-                                .with_children(|parent| {
-                                    parent.spawn((
-                                        Text::new(PauseMenuText::ESC_RESUME),
-                                        TextFont {
-                                            font: font_handle.clone().into(),
-                                            font_size: FontSize::Px(14.0),
-                                            ..default()
-                                        },
-                                        TextColor(Color::WHITE),
-                                    ));
-                                });
-
-                            // Q 键按钮
-                            parent
-                                .spawn((
-                                    Button,
-                                    Node {
-                                        width: Val::Px(120.0),
-                                        height: Val::Px(35.0),
-                                        border: UiRect::all(Val::Px(1.0)),
-                                        justify_content: JustifyContent::Center,
-                                        align_items: AlignItems::Center,
-                                        margin: UiRect::all(Val::Px(5.0)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgba(0.4, 0.2, 0.2, 0.8)),
-                                    BorderColor::all(Color::srgba(0.8, 0.4, 0.4, 1.0)),
-                                    QKeyButton,
-                                ))
-                                .with_children(|parent| {
-                                    parent.spawn((
-                                        Text::new(PauseMenuText::Q_MAIN_MENU),
-                                        TextFont {
-                                            font: font_handle.clone().into(),
-                                            font_size: FontSize::Px(14.0),
-                                            ..default()
-                                        },
-                                        TextColor(Color::WHITE),
-                                    ));
-                                });
-                        });
-                });
-        });
-}
-
-/// 清理暂停菜单
-pub fn cleanup_pause_menu(mut commands: Commands, pause_query: Query<Entity, With<PauseMenuRoot>>) {
-    for entity in pause_query.iter() {
-        commands.entity(entity).despawn();
-    }
-}
-
-/// 设置保存对话框
 pub fn setup_save_dialog(
     mut commands: Commands,
     game_assets: Option<Res<GameAssets>>,
@@ -2178,103 +1842,5 @@ pub fn handle_rename_dialog_interactions(
         rename_input.is_editing = false;
         NextState::set_if_neq(&mut next_state, GameState::LoadTable);
         crate::debug_log!("Rename cancelled");
-    }
-}
-
-/// 处理暂停菜单按钮交互
-pub fn handle_pause_menu_interactions(
-    mut commands: Commands,
-    mut interaction_query: PauseMenuInteractionQuery,
-    mut next_state: ResMut<NextState<GameState>>,
-    mut pause_manager: ResMut<PauseManager>,
-    mut loaded_game_state: ResMut<LoadedGameState>,
-    mut save_load_ui_state: ResMut<SaveLoadUiState>,
-    settings_overlay: SettingsOverlayResourceParams,
-) {
-    for (
-        interaction,
-        mut color,
-        resume_btn,
-        save_btn,
-        load_btn,
-        settings_btn,
-        menu_btn,
-        esc_btn,
-        q_btn,
-    ) in &mut interaction_query
-    {
-        match *interaction {
-            Interaction::Pressed => {
-                if resume_btn.is_some() || esc_btn.is_some() {
-                    // 继续游戏
-                    NextState::set_if_neq(&mut next_state, GameState::Playing);
-                    crate::debug_log!("Resume game");
-                } else if save_btn.is_some() {
-                    // 进入保存对话框
-                    NextState::set_if_neq(&mut next_state, GameState::SaveDialog);
-                    crate::debug_log!("Open save dialog");
-                } else if load_btn.is_some() {
-                    // 进入加载表格，记录来源状态
-                    loaded_game_state.previous_state = Some(GameState::Paused);
-                    save_load_ui_state.pending_load_index = None;
-                    save_load_ui_state.error_message.clear();
-                    if !save_load_ui_state.is_busy {
-                        save_load_ui_state.status_message.clear();
-                    }
-                    NextState::set_if_neq(&mut next_state, GameState::LoadTable);
-                    crate::debug_log!("Open load table from pause menu");
-                } else if settings_btn.is_some() {
-                    crate::systems::settings_ui::open_settings_overlay_from_resources(
-                        &mut commands,
-                        settings_overlay.game_assets.as_deref(),
-                        settings_overlay.audio_settings.as_deref(),
-                        &settings_overlay.existing_settings,
-                    );
-                    crate::debug_log!("Open settings from pause menu");
-                } else if menu_btn.is_some() || q_btn.is_some() {
-                    // 返回主菜单
-                    pause_manager.resume_game(); // Clear paused snapshot state
-                    save_load_ui_state.pending_load_index = None;
-                    save_load_ui_state.is_busy = false;
-                    NextState::set_if_neq(&mut next_state, GameState::Menu);
-                    crate::debug_log!("Return to main menu");
-                }
-                *color = BackgroundColor(Color::srgba(0.05, 0.05, 0.05, 0.9));
-            }
-            Interaction::Hovered => {
-                if resume_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.25, 0.5, 0.25, 0.9));
-                } else if save_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.25, 0.25, 0.5, 0.9));
-                } else if load_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.25, 0.5, 0.25, 0.9));
-                } else if settings_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.28, 0.22, 0.16, 0.95));
-                } else if menu_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.5, 0.25, 0.25, 0.9));
-                } else if esc_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.3, 0.6, 0.3, 0.9));
-                } else if q_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.6, 0.3, 0.3, 0.9));
-                }
-            }
-            Interaction::None => {
-                if resume_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.15, 0.3, 0.15, 0.8));
-                } else if save_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.15, 0.15, 0.3, 0.8));
-                } else if load_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.15, 0.3, 0.15, 0.8));
-                } else if settings_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.18, 0.15, 0.12, 0.85));
-                } else if menu_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.3, 0.15, 0.15, 0.8));
-                } else if esc_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.2, 0.4, 0.2, 0.8));
-                } else if q_btn.is_some() {
-                    *color = BackgroundColor(Color::srgba(0.4, 0.2, 0.2, 0.8));
-                }
-            }
-        }
     }
 }

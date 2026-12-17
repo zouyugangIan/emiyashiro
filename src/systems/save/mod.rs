@@ -100,7 +100,7 @@ pub fn autosave_due(
     encounters: Res<SkyEncounterState>,
     saves: Res<SaveManager>,
 ) -> bool {
-    if !level.level_ready || !level.player_initialized {
+    if level.boss_practice || !level.level_ready || !level.player_initialized {
         return false;
     }
     *timer += time.delta_secs();

@@ -180,7 +180,7 @@ pub fn revive_player(
         if let Some(mut motion) = motion {
             *motion = default();
         }
-        if !is_sky_level {
+        if !is_sky_level || sky_level.as_ref().is_some_and(|level| level.boss_practice) {
             *game_stats = GameStats::default();
         }
 

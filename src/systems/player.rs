@@ -153,10 +153,15 @@ pub fn player_movement(
 
         // 边界检查（防止玩家移动到屏幕外太远）
         if let Some(level) = sky_level.as_deref().filter(|level| level.active) {
+            let left = if level.boss_practice {
+                level.checkpoint_position.x - 48.
+            } else {
+                level.bounds.min.x + 20.
+            };
             transform.translation.x = transform
                 .translation
                 .x
-                .clamp(level.bounds.min.x + 20.0, level.bounds.max.x - 20.0);
+                .clamp(left, level.bounds.max.x - 20.);
         } else {
             let max_distance = 10000.0;
             if transform.translation.x.abs() > max_distance {

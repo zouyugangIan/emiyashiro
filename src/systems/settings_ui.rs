@@ -15,9 +15,6 @@ pub struct SettingsBackButton;
 pub struct MenuSettingsButton;
 
 #[derive(Component)]
-pub struct PauseSettingsButton;
-
-#[derive(Component)]
 pub struct SettingsPanelTitle;
 
 #[derive(Component)]

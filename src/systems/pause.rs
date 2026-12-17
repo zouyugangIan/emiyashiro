@@ -147,6 +147,16 @@ pub fn handle_pause_input(
         GameState::Paused if escape_just_pressed => {
             NextState::set_if_neq(&mut next_state, GameState::Playing);
         }
+        GameState::Paused
+            if keyboard_input.just_pressed(KeyCode::KeyR)
+                && snapshot
+                    .level
+                    .as_ref()
+                    .is_some_and(|level| level.boss_practice && level.player_initialized) =>
+        {
+            pause_manager.clear_pause_state();
+            NextState::set_if_neq(&mut next_state, GameState::Reviving);
+        }
         GameState::Paused if quit_just_pressed => {
             pause_manager.clear_pause_state();
             NextState::set_if_neq(&mut next_state, GameState::Menu);

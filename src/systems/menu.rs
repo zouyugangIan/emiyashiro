@@ -7,6 +7,7 @@ use crate::{
     components::*, resources::*, states::*, systems::settings_ui::MenuSettingsButton,
     systems::text_constants::MainMenuText, systems::ui::LoadButton,
 };
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui::widget::NodeImageMode;
 
@@ -19,8 +20,15 @@ const ACTIVE: Color = Color::srgb_u8(37, 66, 81);
 type StartButtonInteractionQuery<'w, 's> = Query<
     'w,
     's,
-    (&'static Interaction, &'static mut BackgroundColor),
-    (Changed<Interaction>, With<StartButton>),
+    (
+        &'static Interaction,
+        &'static mut BackgroundColor,
+        Has<PracticeButton>,
+    ),
+    (
+        Changed<Interaction>,
+        Or<(With<StartButton>, With<PracticeButton>)>,
+    ),
 >;
 
 type LoadButtonInteractionQuery<'w, 's> = Query<
@@ -85,6 +93,9 @@ pub struct StageStep(i32);
 
 #[derive(Component)]
 pub struct ContinueRun;
+
+#[derive(Component)]
+pub struct PracticeButton;
 
 pub fn select_stage(
     mut choice: ResMut<StageSelection>,
@@ -228,7 +239,7 @@ pub fn setup_menu(
                     let action = |name, primary| {
                         (
                             Button,
-                            menu_button_node(250., if primary { 52. } else { 44. }),
+                            menu_button_node(250., if primary { 46. } else { 38. }),
                             BorderColor::all(if primary { GOLD } else { EDGE }),
                             BackgroundColor(if primary { ACTIVE } else { SURFACE }),
                             children![label(
@@ -239,6 +250,7 @@ pub fn setup_menu(
                         )
                     };
                     buttons.spawn((StartButton, action(MainMenuText::START_GAME, true)));
+                    buttons.spawn((PracticeButton, action("B   /   Boss Practice", false)));
                     if let Some(progress) = saves
                         .as_ref()
                         .and_then(|s| s.current_save.as_ref())
@@ -253,7 +265,7 @@ pub fn setup_menu(
                         buttons.spawn((
                             Button,
                             ContinueRun,
-                            menu_button_node(250., 44.),
+                            menu_button_node(250., 38.),
                             BorderColor::all(EDGE),
                             BackgroundColor(SURFACE),
                             children![caption],
@@ -287,51 +299,58 @@ pub fn setup_menu(
         });
 }
 
-/// 处理开始按钮点击
+#[derive(SystemParam)]
+pub struct NewRun<'w> {
+    loaded: ResMut<'w, crate::systems::ui::LoadedGameState>,
+    save_ui: Option<ResMut<'w, crate::systems::ui::SaveLoadUiState>>,
+    stats: ResMut<'w, GameStats>,
+    pause: ResMut<'w, PauseManager>,
+    level: Option<ResMut<'w, SkyLevelRuntime>>,
+}
+
+/// A practice run starts with the same clean slate as a new campaign.
+/// Keep Continue independent of both and ignore shortcuts under a modal.
 pub fn handle_start_button(
-    mut interaction_query: StartButtonInteractionQuery,
-    mut next_state: ResMut<NextState<GameState>>,
-    mut loaded_game_state: ResMut<crate::systems::ui::LoadedGameState>,
-    mut save_load_ui_state: Option<ResMut<crate::systems::ui::SaveLoadUiState>>,
-    mut game_stats: ResMut<GameStats>,
-    mut pause_manager: ResMut<PauseManager>,
+    mut buttons: StartButtonInteractionQuery,
+    mut next: ResMut<NextState<GameState>>,
+    mut run: NewRun,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    settings: Query<(), With<crate::systems::settings_ui::SettingsOverlayRoot>>,
 ) {
-    for (interaction, mut color) in &mut interaction_query {
-        match *interaction {
-            Interaction::Pressed => {
-                *color = BackgroundColor(Color::srgba(0.1, 0.1, 0.1, 0.8));
-
-                // 重置所有游戏状态，确保从头开始
-                loaded_game_state.state = None;
-                loaded_game_state.should_restore = false;
-
-                // 重置游戏统计
-                game_stats.distance_traveled = 0.0;
-                game_stats.jump_count = 0;
-                game_stats.play_time = 0.0;
-
-                // 清理暂停管理器状态
-                pause_manager.clear_pause_state();
-
-                // 清理存档UI运行状态
-                if let Some(ref mut save_ui) = save_load_ui_state {
-                    save_ui.is_busy = false;
-                    save_ui.pending_load_index = None;
-                    save_ui.status_message.clear();
-                    save_ui.error_message.clear();
-                }
-
-                NextState::set_if_neq(&mut next_state, GameState::Playing);
-                crate::debug_log!("🎮 Starting NEW game! (All states reset)");
-            }
-            Interaction::Hovered => {
-                *color = BackgroundColor(Color::srgba(0.3, 0.3, 0.3, 0.8));
-            }
-            Interaction::None => {
-                *color = BackgroundColor(ACTIVE);
-            }
-        }
+    if !settings.is_empty() || !matches!(*next, NextState::Unchanged) {
+        return;
     }
+    let mut choice = keys.as_ref().and_then(|keys| {
+        if keys.just_pressed(KeyCode::KeyB) {
+            Some(true)
+        } else {
+            keys.just_pressed(KeyCode::Enter).then_some(false)
+        }
+    });
+    for (interaction, mut color, practice) in &mut buttons {
+        color.0 = match *interaction {
+            Interaction::Pressed => {
+                choice = Some(practice);
+                Color::srgba(0.1, 0.1, 0.1, 0.8)
+            }
+            Interaction::Hovered => Color::srgba(0.3, 0.3, 0.3, 0.8),
+            Interaction::None if practice => SURFACE,
+            Interaction::None => ACTIVE,
+        };
+    }
+    let Some(practice) = choice else { return };
+    if let Some(level) = run.level.as_deref_mut() {
+        level.boss_practice = practice;
+    } else if practice {
+        return;
+    }
+    *run.loaded = default();
+    *run.stats = default();
+    run.pause.clear_pause_state();
+    if let Some(ui) = run.save_ui.as_deref_mut() {
+        *ui = default();
+    }
+    NextState::set_if_neq(&mut next, GameState::Playing);
 }
 
 /// 打开设置浮层（主菜单）

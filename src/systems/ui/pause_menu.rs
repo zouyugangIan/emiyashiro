@@ -1,0 +1,175 @@
+use super::{LoadedGameState, SaveLoadUiState};
+use crate::{
+    components::SkyLevelRuntime,
+    resources::{AudioSettings, GameAssets, PauseManager},
+    states::GameState,
+    systems::{settings_ui, text_constants::PauseMenuText},
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+
+#[derive(Component)]
+pub struct PauseMenuRoot;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PauseAction {
+    Resume,
+    Restart,
+    Save,
+    Load,
+    Settings,
+    Menu,
+}
+
+const PANEL: Color = Color::srgb_u8(19, 35, 51);
+const GOLD: Color = Color::srgb_u8(240, 202, 139);
+const ACTIVE: Color = Color::srgb_u8(37, 66, 81);
+
+pub fn setup_pause_menu(
+    mut commands: Commands,
+    assets: Option<Res<GameAssets>>,
+    level: Option<Res<SkyLevelRuntime>>,
+) {
+    let practice = level.as_ref().is_some_and(|l| l.boss_practice);
+    let font = |size| TextFont {
+        font: assets
+            .as_ref()
+            .map(|a| a.font.clone().into())
+            .unwrap_or_default(),
+        font_size: FontSize::Px(size),
+        ..default()
+    };
+    commands
+        .spawn((
+            PauseMenuRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                position_type: PositionType::Absolute,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.01, 0.03, 0.07, 0.75)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(10.),
+                    padding: UiRect::all(Val::Px(24.)),
+                    border: UiRect::top(Val::Px(3.)),
+                    ..default()
+                },
+                BackgroundColor(PANEL),
+                BorderColor::all(GOLD),
+            ))
+            .with_children(|panel| {
+                panel.spawn((Text::new(PauseMenuText::TITLE), font(30.), TextColor(GOLD)));
+                if practice {
+                    panel.spawn((
+                        Text::new("Boss practice   /   No saves"),
+                        font(16.),
+                        TextColor(Color::WHITE),
+                    ));
+                }
+                let mut button = |action, label: &'static str| {
+                    panel.spawn((
+                        Button,
+                        action,
+                        Node {
+                            width: Val::Px(256.),
+                            height: Val::Px(42.),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            border: UiRect::all(Val::Px(1.)),
+                            ..default()
+                        },
+                        BorderColor::all(if action == PauseAction::Resume {
+                            GOLD
+                        } else {
+                            Color::srgb_u8(80, 110, 127)
+                        }),
+                        BackgroundColor(PANEL),
+                        children![(Text::new(label), font(18.), TextColor(Color::WHITE))],
+                    ));
+                };
+                button(PauseAction::Resume, "Esc   /   Resume");
+                if practice {
+                    if level.as_ref().is_some_and(|l| l.player_initialized) {
+                        button(PauseAction::Restart, "R   /   Restart fight");
+                    }
+                } else {
+                    button(PauseAction::Save, PauseMenuText::SAVE_GAME);
+                    button(PauseAction::Load, PauseMenuText::LOAD_GAME);
+                }
+                button(PauseAction::Settings, PauseMenuText::SETTINGS);
+                button(PauseAction::Menu, "Q   /   Main Menu");
+            });
+        });
+}
+
+pub fn cleanup_pause_menu(mut commands: Commands, roots: Query<Entity, With<PauseMenuRoot>>) {
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+}
+
+#[derive(SystemParam)]
+pub struct SettingsOverlayResourceParams<'w, 's> {
+    game_assets: Option<Res<'w, GameAssets>>,
+    audio_settings: Option<Res<'w, AudioSettings>>,
+    existing_settings: Query<'w, 's, (), With<settings_ui::SettingsOverlayRoot>>,
+}
+
+pub fn handle_pause_menu_interactions(
+    mut commands: Commands,
+    mut buttons: Query<(&Interaction, &PauseAction, &mut BackgroundColor), Changed<Interaction>>,
+    mut next: ResMut<NextState<GameState>>,
+    mut pause: ResMut<PauseManager>,
+    mut loaded: ResMut<LoadedGameState>,
+    mut ui: ResMut<SaveLoadUiState>,
+    overlay: SettingsOverlayResourceParams,
+) {
+    if !overlay.existing_settings.is_empty() {
+        return;
+    }
+    for (interaction, action, mut color) in &mut buttons {
+        color.0 = if *interaction == Interaction::None {
+            PANEL
+        } else {
+            ACTIVE
+        };
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        match action {
+            PauseAction::Resume => NextState::set_if_neq(&mut next, GameState::Playing),
+            PauseAction::Restart => {
+                pause.clear_pause_state();
+                NextState::set_if_neq(&mut next, GameState::Reviving);
+            }
+            PauseAction::Save => NextState::set_if_neq(&mut next, GameState::SaveDialog),
+            PauseAction::Load => {
+                loaded.previous_state = Some(GameState::Paused);
+                ui.pending_load_index = None;
+                ui.error_message.clear();
+                if !ui.is_busy {
+                    ui.status_message.clear();
+                }
+                NextState::set_if_neq(&mut next, GameState::LoadTable);
+            }
+            PauseAction::Settings => settings_ui::open_settings_overlay_from_resources(
+                &mut commands,
+                overlay.game_assets.as_deref(),
+                overlay.audio_settings.as_deref(),
+                &overlay.existing_settings,
+            ),
+            PauseAction::Menu => {
+                pause.clear_pause_state();
+                ui.pending_load_index = None;
+                NextState::set_if_neq(&mut next, GameState::Menu);
+            }
+        }
+    }
+}

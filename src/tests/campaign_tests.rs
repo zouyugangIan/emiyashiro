@@ -82,7 +82,19 @@ fn load_arena(app: &mut App, stage: Stage) -> (Entity, f32) {
                     world.spawn((gate, coords, SkyGateVisual, Sprite::default()));
                 }
             }
-            "Checkpoint" => lanterns.push(coords.x),
+            "Checkpoint" => {
+                use bevy_ecs_ldtk::prelude::LdtkFields;
+                lanterns.push(coords.x);
+                world.spawn((
+                    SkyCheckpoint {
+                        id: *e.get_int_field("id").unwrap(),
+                    },
+                    coords,
+                ));
+            }
+            "PlayerStart" => {
+                world.spawn((SkyPlayerStart, coords));
+            }
             "Goal" => {
                 world.spawn((SkyGoal, coords));
             }
@@ -453,4 +465,94 @@ fn pause_preserves_the_campaign_snapshot_for_manual_save_until_resume() {
         .set(GameState::Playing);
     app.update();
     assert!(!app.world().resource::<PauseManager>().is_paused);
+}
+
+#[test]
+fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
+    use crate::{
+        GameStats, PauseManager, SaveManager,
+        systems::{menu, save, ui},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    for stage in Stage::ALL {
+        let mut app = test_app();
+        let (player, inside) = load_arena(&mut app, stage);
+        let world = app.world_mut();
+        world.init_resource::<GameStats>();
+        world.init_resource::<PauseManager>();
+        world.init_resource::<SaveManager>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyB);
+        world.run_system_once(menu::handle_start_button).unwrap();
+        assert!(matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::PendingIfNeq(GameState::Playing)
+        ));
+        world.insert_resource(NextState::<GameState>::Unchanged);
+        world.resource_mut::<SkyLevelRuntime>().level_ready = true;
+        let expected_x = world.get::<Transform>(player).unwrap().translation.x;
+        world.entity_mut(player).insert((
+            Transform::default(),
+            Velocity::new(0., 0.),
+            PlayerState::default(),
+        ));
+        world
+            .run_system_once(sky_level::initialize_player_from_ldtk)
+            .unwrap();
+        let level = world.resource::<SkyLevelRuntime>();
+        assert!(level.boss_practice && level.player_initialized);
+        assert_eq!(level.checkpoint_position.x, expected_x);
+        assert_eq!(level.checkpoint_id, 7);
+        assert!(!world.run_system_once(save::autosave_due).unwrap());
+        world.run_system_once(ui::setup_pause_menu).unwrap();
+        let actions = world
+            .query::<&ui::PauseAction>()
+            .iter(world)
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(actions.contains(&ui::PauseAction::Restart));
+        assert!(
+            !actions.contains(&ui::PauseAction::Save) && !actions.contains(&ui::PauseAction::Load)
+        );
+
+        world.get_mut::<Transform>(player).unwrap().translation.x = inside;
+        world
+            .run_system_once(sky_level::update_combat_gates)
+            .unwrap();
+        world
+            .run_system_once(sky_level::activate_map_enemies)
+            .unwrap();
+        assert_eq!(world.query::<&Duel>().iter(world).count(), 1);
+        world
+            .resource_mut::<SkyEncounterState>()
+            .completed_arenas
+            .insert(BOSS_ARENA);
+        world.run_system_once(sky_level::detect_sky_goal).unwrap();
+        assert!(matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::PendingIfNeq(GameState::Victory)
+        ));
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Enter);
+        world
+            .run_system_once(sky_level::handle_victory_input)
+            .unwrap();
+        assert!(matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::PendingIfNeq(GameState::Reviving)
+        ));
+        world.run_system_once(boss::reset_duel).unwrap();
+        assert!(
+            world
+                .resource::<SkyEncounterState>()
+                .completed_arenas
+                .is_empty()
+        );
+        world.run_system_once(sky_level::cleanup_sky_level).unwrap();
+        assert!(!world.resource::<SkyLevelRuntime>().boss_practice);
+    }
 }

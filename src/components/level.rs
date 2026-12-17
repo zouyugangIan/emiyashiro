@@ -15,6 +15,8 @@ pub const SKY_LEVEL_KILL_Y: f32 = -160.0;
 #[derive(Resource, Debug, Clone)]
 pub struct SkyLevelRuntime {
     pub stage: Stage,
+    /// Exists only for this world. Never serialized as campaign progress.
+    pub boss_practice: bool,
     pub active: bool,
     pub resume_checkpoint: Option<i32>,
     pub elapsed_ticks: u32,
@@ -33,6 +35,7 @@ impl Default for SkyLevelRuntime {
         Self {
             stage: Stage::default(),
             active: true,
+            boss_practice: false,
             resume_checkpoint: None,
             elapsed_ticks: 0,
             lantern_lit_at: None,

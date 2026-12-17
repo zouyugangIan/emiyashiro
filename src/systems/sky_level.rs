@@ -320,15 +320,26 @@ pub fn initialize_player_from_ldtk(
         return;
     };
     let start = standing_position(*coords);
-    let mut spawn = start;
-    if let Some(id) = runtime.resume_checkpoint.take()
-        && let Some((checkpoint, cell)) = checkpoints
-            .iter()
-            .find(|(checkpoint, _)| checkpoint.id == id)
-    {
+    // Resolve the final lantern from the authored route, including maps
+    // where its column and the boss entrance differ from the first stage.
+    let lantern = if runtime.boss_practice {
+        let Some(last) = checkpoints.iter().max_by_key(|(_, cell)| cell.x) else {
+            return;
+        };
+        Some(last)
+    } else {
+        runtime.resume_checkpoint.take().and_then(|id| {
+            checkpoints
+                .iter()
+                .find(|(checkpoint, _)| checkpoint.id == id)
+        })
+    };
+    let spawn = if let Some((checkpoint, cell)) = lantern {
         runtime.checkpoint_id = checkpoint.id;
-        spawn = standing_position(*cell);
-    }
+        standing_position(*cell)
+    } else {
+        start
+    };
     transform.translation = spawn;
     *velocity = Velocity::new(0., 0.);
     *state = PlayerState::new(false, false);
@@ -389,7 +400,7 @@ pub fn activate_map_enemies(
             continue;
         }
         let boss = spawn.arena == BOSS_ARENA;
-        if boss && arena.is_none() {
+        if (boss && arena.is_none()) || (!boss && context.runtime.boss_practice) {
             continue;
         }
         let mut position = grid_translation(*coords, 1.3);
@@ -656,6 +667,7 @@ pub fn apply_wind_lifts(
 }
 
 pub fn detect_sky_goal(
+    runtime: Res<SkyLevelRuntime>,
     goals: Query<&GridCoords, With<SkyGoal>>,
     players: Query<&Transform, With<Player>>,
     encounters: Res<SkyEncounterState>,
@@ -664,6 +676,10 @@ pub fn detect_sky_goal(
     if !encounters.completed_arenas.contains(&BOSS_ARENA)
         || !matches!(*next_state, NextState::Unchanged)
     {
+        return;
+    }
+    if runtime.boss_practice {
+        NextState::set_if_neq(&mut next_state, GameState::Victory);
         return;
     }
     let Some(player) = players.iter().next() else {
@@ -686,15 +702,19 @@ pub fn setup_victory_ui(
     stats: Res<crate::GameStats>,
 ) {
     let stage = runtime.stage;
-    let (heading, prompt) = match stage.next() {
-        Some(next) => (
+    let (heading, prompt) = match (runtime.boss_practice, stage.next()) {
+        (true, _) => (
+            "PRACTICE CLEAR",
+            "Enter or R   /   Rematch        M   /   Menu".to_string(),
+        ),
+        (false, Some(next)) => (
             "STAGE CLEAR",
             format!(
                 "Enter   /   Next   ·   {}        M   /   Menu",
                 next.spec().title
             ),
         ),
-        None => (
+        (false, None) => (
             "CAMPAIGN COMPLETE",
             "Enter or M   /   Return to menu".to_string(),
         ),
@@ -758,7 +778,9 @@ pub fn handle_victory_input(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::Enter) && runtime.stage.next().is_some() {
+    if runtime.boss_practice && keyboard.any_just_pressed([KeyCode::Enter, KeyCode::KeyR]) {
+        NextState::set_if_neq(&mut next_state, GameState::Reviving);
+    } else if keyboard.just_pressed(KeyCode::Enter) && runtime.stage.next().is_some() {
         NextState::set_if_neq(&mut next_state, GameState::Playing);
     } else if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::KeyM) {
         NextState::set_if_neq(&mut next_state, GameState::Menu);
