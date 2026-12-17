@@ -62,6 +62,7 @@ pub fn update_game_input(
     mut game_input: ResMut<GameInput>,
     time: Res<Time>,
     net: Res<crate::systems::network::NetworkResource>,
+    online: Option<Res<crate::systems::network::OnlineRun>>,
     mut net_sync: ResMut<NetworkInputSyncState>,
 ) {
     const JUMP_BUFFER_DURATION: f32 = 0.15;
@@ -128,7 +129,8 @@ pub fn update_game_input(
     game_input.pause = new_pause;
 
     // Send actions to server
-    if net.status == crate::systems::network::NetworkStatus::Connected
+    if online.is_some()
+        && net.status == crate::systems::network::NetworkStatus::Connected
         && let Some(tx) = &net.action_tx
     {
         // Instant events use edge-triggered stream.

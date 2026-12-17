@@ -72,10 +72,7 @@ pub fn capture_game_state(
     state.jump_count = game_stats.jump_count;
     state.play_time = game_stats.play_time;
     state.selected_character = character_selection.selected_character.clone();
-    state.player_count = match character_selection.selected_character {
-        CharacterType::Shirou => PlayerCount::Single,
-        CharacterType::Sakura => PlayerCount::Double,
-    };
+    state.player_count = PlayerCount::Single;
     state.music_playing = audio_state_manager.music_playing;
     state.audio_volume = audio_state_manager.music_volume;
     state.music_position = audio_state_manager.music_position;
@@ -121,7 +118,8 @@ pub fn handle_pause_input(
     mut last_escape_state: Local<bool>,
 ) {
     let escape_pressed = keyboard_input.pressed(KeyCode::Escape);
-    let escape_just_pressed = escape_pressed && !*last_escape_state;
+    let escape_just_pressed =
+        keyboard_input.just_pressed(KeyCode::Escape) && escape_pressed && !*last_escape_state;
     let quit_just_pressed = keyboard_input.just_pressed(KeyCode::KeyQ);
     *last_escape_state = escape_pressed;
 

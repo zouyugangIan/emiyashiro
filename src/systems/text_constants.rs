@@ -77,7 +77,7 @@ impl SaveLoadText {
     pub const ENTER_NEW_NAME: &'static str = "Enter new name:";
     pub const NAME_PLACEHOLDER: &'static str = "Enter name...";
     pub const INPUT_HINT: &'static str =
-        "Use A-Z, 0-9, space, and hyphen. Max 25 characters. Existing names overwrite.";
+        "Up to 25 letters, numbers, _ or -. Leave blank for DefaultSave.";
 
     // 状态消息
     pub const NO_SAVES_FOUND: &'static str = "No save files found";
@@ -99,7 +99,8 @@ impl SaveLoadText {
     pub const CORRUPTED_FILE_ERROR: &'static str = "Save file is corrupted";
 
     // 操作指引
-    pub const CLICK_TO_LOAD: &'static str = "Click on a save file to load it";
+    pub const CLICK_TO_LOAD: &'static str =
+        "Select a save to load it. Deleted saves can be restored from Trash.";
     pub const MANAGE_SAVES_HINT: &'static str = "Use the action buttons to rename or delete saves";
     pub const CONFIRM_DELETE: &'static str = "Are you sure you want to delete this save?";
 

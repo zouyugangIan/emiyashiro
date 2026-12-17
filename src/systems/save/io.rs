@@ -3,11 +3,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    resources::{CompleteGameState, SaveFileData, SaveFileManager, SaveFileMetadata},
+    resources::{
+        CompleteGameState, SaveFileData, SaveFileManager, SaveFileMetadata, SaveId, SavePreview,
+        SaveSlot,
+    },
     systems::{error_handling::SaveSystemError, text_input::InputValidator},
 };
 
-use super::codec::{atomic_write_file, compress_data, decode_file_payload, is_compressed};
+use super::codec::{
+    atomic_create_file, atomic_write_file, compress_data, decode_file_payload, is_compressed,
+};
 
 pub(super) fn write_save_file(
     save_path: &Path,
@@ -22,7 +27,11 @@ pub(super) fn write_save_file(
 pub(super) fn read_save_file(save_path: &Path) -> Result<SaveFileData, SaveSystemError> {
     let file_data =
         fs::read(save_path).map_err(|error| SaveSystemError::FileNotFound(error.to_string()))?;
-    let json = decode_file_payload(&file_data)
+    decode_save(save_path, &file_data)
+}
+
+fn decode_save(save_path: &Path, file_data: &[u8]) -> Result<SaveFileData, SaveSystemError> {
+    let json = decode_file_payload(file_data)
         .map_err(|error| SaveSystemError::DeserializationFailed(error.to_string()))?;
     let mut save_data = serde_json::from_str::<SaveFileData>(&json).map_err(|error| {
         SaveSystemError::DeserializationFailed(format!("Unsupported save file format: {error}"))
@@ -48,135 +57,255 @@ pub(super) fn read_save_file(save_path: &Path) -> Result<SaveFileData, SaveSyste
     Ok(save_data)
 }
 
+impl SaveId {
+    fn read_checked(&self) -> Result<Vec<u8>, SaveSystemError> {
+        let bytes = fs::read(&self.path).map_err(|_| SaveSystemError::SaveChanged)?;
+        if blake3::hash(&bytes) != self.digest {
+            return Err(SaveSystemError::SaveChanged);
+        }
+        Ok(bytes)
+    }
+}
+
+fn backup(path: &Path) -> PathBuf {
+    path.with_extension("json.bak")
+}
+
 pub(super) fn save_game_state(
-    save_path: PathBuf,
-    game_state: CompleteGameState,
+    path: PathBuf,
+    state: CompleteGameState,
     metadata: SaveFileMetadata,
+    overwrite: Option<SaveId>,
 ) -> Result<(), SaveSystemError> {
-    write_save_file(&save_path, &SaveFileData::new(metadata, game_state))
+    let data = SaveFileData::new(metadata, state);
+    let json = serde_json::to_vec_pretty(&data)
+        .map_err(|e| SaveSystemError::SerializationFailed(e.to_string()))?;
+    let write_error = |e: std::io::Error| SaveSystemError::FileWriteFailed(e.to_string());
+    if let Some(id) = overwrite {
+        if id.path != path {
+            return Err(SaveSystemError::SaveChanged);
+        }
+        let previous = id.read_checked()?;
+        decode_save(&path, &previous)?;
+        atomic_write_file(&backup(&path), &previous).map_err(write_error)?;
+        atomic_write_file(&path, &json).map_err(write_error)
+    } else {
+        atomic_create_file(&path, &json).map_err(write_error)
+    }
 }
 
 pub(super) fn load_game_state(
-    save_path: PathBuf,
+    id: SaveId,
 ) -> Result<(CompleteGameState, SaveFileMetadata), SaveSystemError> {
-    let save_data = read_save_file(&save_path)?;
-    Ok((save_data.game_state, save_data.metadata))
+    let data = decode_save(&id.path, &id.read_checked()?)?;
+    Ok((data.game_state, data.metadata))
 }
 
-/// Refreshes the list of valid v2 saves in the configured directory.
-pub fn scan_save_files(mut manager: ResMut<SaveFileManager>) {
-    let save_directory = PathBuf::from(&manager.save_directory);
-    manager.save_files.clear();
-
-    let entries = match fs::read_dir(&save_directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            crate::debug_log!(
-                "Save directory does not exist: {}",
-                save_directory.display()
-            );
-            return;
-        }
-        Err(error) => {
-            crate::debug_log!(
-                "Failed to scan save directory {}: {}",
-                save_directory.display(),
-                error
-            );
-            return;
-        }
+fn scan_directory(dir: &Path, slots: &mut Vec<SaveSlot>) -> std::io::Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
     };
-
-    for entry in entries.flatten() {
+    let mut unreadable = None;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                unreadable = Some(error);
+                continue;
+            }
+        };
         let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+        if path.extension().is_none_or(|ext| ext != "json") || !entry.file_type()?.is_file() {
             continue;
         }
-
-        match read_save_file(&path) {
-            Ok(save_data) => manager.save_files.push(save_data.metadata),
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
             Err(error) => {
-                crate::debug_log!("Ignoring invalid save {}: {}", path.display(), error);
+                unreadable = Some(error);
+                continue;
             }
+        };
+        let data = decode_save(&path, &bytes).ok();
+        let recoverable = data.is_none() && read_save_file(&backup(&path)).is_ok();
+        let preview = data.as_ref().map(|d| {
+            let mut preview = SavePreview::from(&d.game_state);
+            preview.timestamp = d.metadata.save_timestamp;
+            preview
+        });
+        let name = data.map(|d| d.metadata.name).unwrap_or_else(|| {
+            path.file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        });
+        slots.push(SaveSlot {
+            id: SaveId {
+                path,
+                digest: blake3::hash(&bytes),
+            },
+            name,
+            preview,
+            recoverable,
+        });
+    }
+    unreadable.map_or(Ok(()), Err)
+}
+
+pub fn scan_save_files(mut manager: ResMut<SaveFileManager>) {
+    manager.refresh();
+}
+
+type FileResult = Result<(), Box<dyn std::error::Error>>;
+
+impl SaveFileManager {
+    pub fn refresh(&mut self) {
+        let root = Path::new(&self.save_directory);
+        self.save_files.clear();
+        self.deleted.clear();
+        self.scan_error = None;
+        if let Err(e) = scan_directory(root, &mut self.save_files)
+            .and(scan_directory(&root.join(".trash"), &mut self.deleted))
+        {
+            warn!("Failed to read save directory: {e}");
+            self.scan_error = Some("Some saves could not be read. Check file permissions.".into());
         }
+        self.save_files.sort_by(|a, b| {
+            let time = |slot: &SaveSlot| slot.preview.as_ref().map(|p| p.timestamp);
+            time(b)
+                .cmp(&time(a))
+                .then_with(|| a.id.path.cmp(&b.id.path))
+        });
+        self.deleted.sort_by(|a, b| b.id.path.cmp(&a.id.path));
     }
 
-    manager
-        .save_files
-        .sort_by_key(|save| std::cmp::Reverse(save.save_timestamp));
+    pub fn delete(&mut self, id: &SaveId) -> FileResult {
+        if !self.save_files.iter().any(|s| &s.id == id) {
+            return Err(SaveSystemError::SaveChanged.into());
+        }
+        id.read_checked()?;
+        let trash = Path::new(&self.save_directory).join(".trash");
+        fs::create_dir_all(&trash)?;
+        let name = id
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("Invalid filename")?;
+        let target = trash.join(format!(
+            "{}_{}",
+            chrono::Utc::now().timestamp_micros(),
+            name
+        ));
+        move_slot(&id.path, &target)?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub fn restore(&mut self, id: &SaveId) -> FileResult {
+        let slot = self
+            .deleted
+            .iter()
+            .find(|s| &s.id == id)
+            .ok_or(SaveSystemError::SaveChanged)?;
+        id.read_checked()?;
+        let (_, original) = id
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.split_once('_'))
+            .ok_or("Unknown trash file")?;
+        let target = Path::new(&self.save_directory).join(original);
+        if self.save_files.iter().any(|s| s.name == slot.name) || target.try_exists()? {
+            return Err("Name in use. Rename the current save first.".into());
+        }
+        move_slot(&id.path, &target)?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub fn recover(&mut self, id: &SaveId) -> FileResult {
+        if !self.save_files.iter().any(|s| &s.id == id && s.recoverable) {
+            return Err("No valid backup available".into());
+        }
+        let bytes = fs::read(backup(&id.path))?;
+        // A backup moves with its slot. Restore the current filename even if
+        // the player renamed the slot after the backup was created.
+        let name = id
+            .path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .ok_or("Invalid filename")?;
+        let restored = renamed_payload(&bytes, &id.path, name)?;
+        let damaged = id.read_checked()?;
+        atomic_create_file(
+            &id.path
+                .with_extension(format!("{}.damaged", chrono::Utc::now().timestamp_micros())),
+            &damaged,
+        )?;
+        atomic_write_file(&id.path, &restored)?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub fn rename(&mut self, id: &SaveId, new_name: &str) -> FileResult {
+        let name = InputValidator::new().validate_save_name(new_name)?;
+        let old = self
+            .save_files
+            .iter()
+            .find(|s| &s.id == id)
+            .ok_or(SaveSystemError::SaveChanged)?;
+        if name == old.name {
+            return Ok(());
+        }
+        if self.save_files.iter().any(|s| s.name == name) {
+            return Err("Save name already exists".into());
+        }
+        let target = Path::new(&self.save_directory).join(format!("{name}.json"));
+        let updated = renamed_payload(&id.read_checked()?, &target, &name)?;
+        if target == id.path {
+            atomic_write_file(&target, &updated)?;
+        } else {
+            if backup(&target).try_exists()? {
+                return Err("A backup already exists under this name".into());
+            }
+            atomic_create_file(&target, &updated)?;
+            if backup(&id.path).try_exists()? {
+                atomicwrites::move_atomic(&backup(&id.path), &backup(&target))?;
+            }
+            fs::remove_file(&id.path)?;
+        }
+        self.refresh();
+        Ok(())
+    }
 }
 
-pub fn delete_save_file(
-    save_name: &str,
-    manager: &mut SaveFileManager,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let index = manager
-        .save_files
-        .iter()
-        .position(|save| save.name == save_name)
-        .ok_or_else(|| format!("Save file '{save_name}' not found"))?;
-    let file_path = PathBuf::from(&manager.save_files[index].file_path);
-
-    fs::remove_file(&file_path)
-        .map_err(|error| format!("Failed to delete '{}': {error}", file_path.display()))?;
-    manager.save_files.remove(index);
-    Ok(())
-}
-
-pub fn rename_save_file(
-    old_name: &str,
-    new_name: &str,
-    manager: &mut SaveFileManager,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let validated_name = InputValidator::new().validate_save_name(new_name)?;
-    if manager
-        .save_files
-        .iter()
-        .any(|save| save.name == validated_name && save.name != old_name)
-    {
-        return Err("Save name already exists".into());
-    }
-
-    let index = manager
-        .save_files
-        .iter()
-        .position(|save| save.name == old_name)
-        .ok_or_else(|| format!("Save file '{old_name}' not found"))?;
-    let old_path = PathBuf::from(&manager.save_files[index].file_path);
-    let save_directory = old_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .ok_or("Save file path has no parent directory")?;
-    let new_path = save_directory.join(format!("{validated_name}.json"));
-
-    if new_path != old_path && new_path.exists() {
-        return Err(format!("Save file already exists: {}", new_path.display()).into());
-    }
-
-    let old_file_data = fs::read(&old_path)?;
-    let was_compressed = is_compressed(&old_file_data);
-    let json = decode_file_payload(&old_file_data)?;
-    let save_data: SaveFileData = serde_json::from_str(&json)?;
-    if !save_data.verify_serialized_checksum(&json) {
-        return Err("Cannot rename a save with an invalid checksum".into());
-    }
-
-    let mut metadata = save_data.metadata;
-    metadata.name = validated_name;
-    metadata.file_path = new_path.to_string_lossy().to_string();
-    let updated_save = SaveFileData::new(metadata.clone(), save_data.game_state);
-    let updated_json = serde_json::to_string_pretty(&updated_save)?;
-    let updated_bytes = if was_compressed {
-        compress_data(updated_json.as_bytes(), 3)?
+fn renamed_payload(
+    bytes: &[u8],
+    target: &Path,
+    name: &str,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut data = decode_save(target, bytes)?;
+    data.metadata.name = name.to_owned();
+    let json = serde_json::to_vec_pretty(&SaveFileData::new(data.metadata, data.game_state))?;
+    Ok(if is_compressed(bytes) {
+        compress_data(&json, 3)?
     } else {
-        updated_json.into_bytes()
-    };
+        json
+    })
+}
 
-    atomic_write_file(&new_path, &updated_bytes)?;
-    if new_path != old_path {
-        fs::remove_file(&old_path)?;
+/// Never replace a newly created save or its backup during an undo.
+fn move_slot(from: &Path, to: &Path) -> std::io::Result<()> {
+    let has_backup = backup(from).try_exists()?;
+    if has_backup {
+        atomicwrites::move_atomic(&backup(from), &backup(to))?;
     }
-    manager.save_files[index] = metadata;
+    if let Err(error) = atomicwrites::move_atomic(from, to) {
+        if has_backup {
+            let _ = atomicwrites::move_atomic(&backup(to), &backup(from));
+        }
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -263,12 +392,24 @@ mod tests {
         .expect("write save");
         let mut manager = SaveFileManager {
             save_directory: temp_directory.to_string_lossy().to_string(),
-            save_files: vec![old_metadata],
-            current_save_name: None,
-            selected_save_index: None,
+            ..default()
         };
 
-        rename_save_file("old-slot", "new-slot", &mut manager).expect("rename save");
+        manager.refresh();
+        let id = manager.save_files[0].id.clone();
+        save_game_state(
+            old_path.clone(),
+            CompleteGameState {
+                score: 123,
+                ..default()
+            },
+            old_metadata,
+            Some(id),
+        )
+        .unwrap();
+        manager.refresh();
+        let id = manager.save_files[0].id.clone();
+        manager.rename(&id, "new-slot").expect("rename save");
 
         let new_path = temp_directory.join("new-slot.json");
         assert!(!old_path.exists());
@@ -278,6 +419,13 @@ mod tests {
             renamed.metadata.file_path,
             new_path.to_string_lossy().as_ref()
         );
+
+        assert_eq!(renamed.game_state.score, 123);
+        fs::write(&new_path, b"broken").unwrap();
+        manager.refresh();
+        let damaged = manager.save_files[0].id.clone();
+        manager.recover(&damaged).unwrap();
+        assert_eq!(read_save_file(&new_path).unwrap().game_state.score, 0);
 
         let mut app = App::new();
         app.insert_resource(manager)

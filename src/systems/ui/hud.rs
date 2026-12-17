@@ -268,8 +268,8 @@ type HintQuery<'w, 's> = Query<
 
 /// 更新游戏 HUD
 pub fn update_game_hud(
-    mut hints: HintQuery,
-    (mut score_text_query, mut distance_text_query, mut health_text_query): (
+    (mut hints, mut score_text_query, mut distance_text_query, mut health_text_query): (
+        HintQuery,
         ScoreTextQuery,
         DistanceTextQuery,
         HealthTextQuery,
@@ -279,6 +279,10 @@ pub fn update_game_hud(
     sky: Option<Res<SkyLevelRuntime>>,
     encounters: Option<Res<SkyEncounterState>>,
     duels: Query<(&Duel, &EnemyState)>,
+    (online, net): (
+        Option<Res<crate::systems::network::OnlineRun>>,
+        Option<Res<crate::systems::network::NetworkResource>>,
+    ),
 ) {
     use crate::systems::text_constants::{GameHUDText, PauseMenuText};
     let fight = duels.iter().find(|(_, enemy)| enemy.is_alive);
@@ -325,6 +329,16 @@ pub fn update_game_hud(
         let score = (game_stats.distance_traveled * 10.0) as u32 + game_stats.jump_count * 50;
         let caption = if sky.as_ref().is_some_and(|l| l.boss_practice) {
             format!("Practice   {:.1}s", game_stats.play_time)
+        } else if online.is_some()
+            && let Some(net) = net
+        {
+            use crate::systems::network::NetworkStatus;
+            match net.status {
+                NetworkStatus::Connected => "Online",
+                NetworkStatus::Connecting => "Connecting...",
+                NetworkStatus::Disconnected => "Disconnected",
+            }
+            .into()
         } else {
             format!("{}{}", GameHUDText::SCORE_LABEL, score)
         };

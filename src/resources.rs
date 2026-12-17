@@ -590,13 +590,48 @@ impl Default for CompleteGameState {
     }
 }
 
-/// 存档文件管理器
+/// Identity of the exact bytes shown to the player. The path always comes from
+/// the directory entry, never from the untrusted file_path in a JSON payload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveId {
+    pub path: std::path::PathBuf,
+    pub digest: blake3::Hash,
+}
+
+#[derive(Clone, Debug)]
+pub struct SavePreview {
+    pub stage: crate::Stage,
+    pub checkpoint: Option<i32>,
+    pub character: crate::states::CharacterType,
+    pub timestamp: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<&CompleteGameState> for SavePreview {
+    fn from(state: &CompleteGameState) -> Self {
+        let progress = state.campaign.as_ref();
+        Self {
+            stage: progress.map_or(crate::Stage::SkyCityOfWinds, |p| p.stage),
+            checkpoint: progress.map(|p| p.checkpoint_id),
+            character: state.selected_character.clone(),
+            timestamp: state.save_timestamp,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SaveSlot {
+    pub id: SaveId,
+    pub name: String,
+    pub preview: Option<SavePreview>,
+    pub recoverable: bool,
+}
+
 #[derive(Resource)]
 pub struct SaveFileManager {
     pub save_directory: String,
-    pub save_files: Vec<SaveFileMetadata>,
-    pub current_save_name: Option<String>,
-    pub selected_save_index: Option<usize>,
+    pub save_files: Vec<SaveSlot>,
+    pub deleted: Vec<SaveSlot>,
+    pub scan_error: Option<String>,
 }
 
 impl SaveFileManager {
@@ -604,9 +639,21 @@ impl SaveFileManager {
         Self {
             save_directory: "saves".to_string(),
             save_files: Vec::new(),
-            current_save_name: None,
-            selected_save_index: None,
+            deleted: Vec::new(),
+            scan_error: None,
         }
+    }
+
+    pub fn existing(&self, name: &str) -> Result<Option<&SaveSlot>, &'static str> {
+        let mut matches = self.save_files.iter().filter(|s| s.name == name);
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err("Multiple saves have this name. Choose another name.");
+        }
+        if first.is_some_and(|s| s.preview.is_none()) {
+            return Err("This save is damaged. Choose another name or restore its backup.");
+        }
+        Ok(first)
     }
 }
 

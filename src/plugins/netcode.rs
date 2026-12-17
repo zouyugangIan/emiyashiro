@@ -1,12 +1,13 @@
 use bevy::prelude::*;
 
+use crate::states::GameState;
 use crate::systems::{
     interfaces::GameSystemSet,
     network::{
         ClientPredictionConfig, MyNetworkId, NetworkConfig, NetworkEntityMap,
         NetworkLifecycleState, NetworkReconnectState, NetworkResource, NetworkSnapshotState,
-        apply_server_corrections, auto_reconnect_network, handle_network_events,
-        interpolate_positions, send_heartbeat_ping_system, send_ping_system, setup_network,
+        OnlineRun, apply_server_corrections, auto_reconnect_network, handle_network_events,
+        interpolate_positions, leave_online_run, send_heartbeat_ping_system, send_ping_system,
         update_network_status,
     },
 };
@@ -24,7 +25,14 @@ impl Plugin for NetcodePlugin {
             .init_resource::<MyNetworkId>()
             .init_resource::<NetworkSnapshotState>()
             .init_resource::<NetworkLifecycleState>()
-            .add_systems(Startup, setup_network)
+            .add_systems(
+                OnEnter(GameState::Menu),
+                leave_online_run.run_if(resource_exists::<OnlineRun>),
+            )
+            .add_systems(
+                OnEnter(GameState::LoadTable),
+                leave_online_run.run_if(resource_exists::<OnlineRun>),
+            )
             .add_systems(
                 Update,
                 (
@@ -37,7 +45,22 @@ impl Plugin for NetcodePlugin {
                     interpolate_positions,
                 )
                     .chain()
-                    .in_set(GameSystemSet::GameLogic),
+                    .in_set(GameSystemSet::GameLogic)
+                    .run_if(resource_exists::<OnlineRun>)
+                    .run_if(
+                        |state: Res<State<GameState>>,
+                         level: Option<Res<crate::SkyLevelRuntime>>| {
+                            !level.is_some_and(|l| l.boss_practice)
+                                && matches!(
+                                    state.get(),
+                                    GameState::Playing
+                                        | GameState::Paused
+                                        | GameState::Reviving
+                                        | GameState::GameOver
+                                        | GameState::Victory
+                                )
+                        },
+                    ),
             );
     }
 }

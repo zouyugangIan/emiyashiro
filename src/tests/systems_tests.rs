@@ -836,6 +836,7 @@ mod tests {
             .init_resource::<input::GameInput>()
             .init_resource::<input::NetworkInputSyncState>()
             .init_resource::<crate::systems::network::NetworkResource>()
+            .insert_resource(crate::systems::network::OnlineRun)
             .add_systems(Update, input::update_game_input);
 
         let (action_tx, mut action_rx) =
@@ -885,6 +886,7 @@ mod tests {
             .init_resource::<input::GameInput>()
             .init_resource::<input::NetworkInputSyncState>()
             .init_resource::<crate::systems::network::NetworkResource>()
+            .insert_resource(crate::systems::network::OnlineRun)
             .add_systems(Update, input::update_game_input);
 
         let (action_tx, mut action_rx) =

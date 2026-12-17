@@ -1,12 +1,11 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::{
     events::{StartLoadGame, StartSaveGame},
-    resources::{CompleteGameState, PauseManager, SaveFileManager, SaveFileMetadata},
+    resources::{CompleteGameState, PauseManager, SaveFileManager, SaveFileMetadata, SaveId},
     states::GameState,
     systems::{
         error_handling::SaveSystemError,
@@ -27,50 +26,35 @@ pub(crate) struct PollSaveTasks<'w> {
     next_state: ResMut<'w, NextState<GameState>>,
     loaded_game_state: ResMut<'w, LoadedGameState>,
     pause_manager: ResMut<'w, PauseManager>,
+    files: ResMut<'w, SaveFileManager>,
     save_load_ui_state: ResMut<'w, SaveLoadUiState>,
 }
 
 fn resolve_save_target(
-    save_directory: &Path,
-    requested_name: &str,
-    existing_saves: &[SaveFileMetadata],
-) -> (String, PathBuf, bool) {
-    if let Some(existing) = existing_saves
-        .iter()
-        .find(|save| save.name == requested_name)
-    {
-        let existing_path = PathBuf::from(&existing.file_path);
-        let target_path =
-            if existing_path.as_os_str().is_empty() || !is_valid_save_path(&existing_path) {
-                save_directory.join(format!("{requested_name}.json"))
-            } else {
-                existing_path
-            };
-        return (requested_name.to_string(), target_path, true);
+    manager: &SaveFileManager,
+    name: &str,
+    confirmed: Option<&SaveId>,
+) -> Result<PathBuf, SaveSystemError> {
+    let dir = Path::new(&manager.save_directory);
+    let name = crate::systems::text_input::InputValidator::new()
+        .validate_save_name(name)
+        .map_err(|_| SaveSystemError::InvalidFileName(name.into()))?;
+    let existing = manager
+        .existing(&name)
+        .map_err(|_| SaveSystemError::NameAlreadyExists(name.clone()))?;
+    match (existing, confirmed) {
+        (Some(slot), Some(id)) if &slot.id == id && id.path.parent() == Some(dir) => {
+            Ok(id.path.clone())
+        }
+        (None, None) => {
+            let path = dir.join(format!("{name}.json"));
+            if path.exists() {
+                return Err(SaveSystemError::NameAlreadyExists(name));
+            }
+            Ok(path)
+        }
+        _ => Err(SaveSystemError::SaveChanged),
     }
-
-    let existing_names: HashSet<&str> = existing_saves
-        .iter()
-        .map(|save| save.name.as_str())
-        .collect();
-    let mut resolved_name = requested_name.to_string();
-    let mut candidate_path = save_directory.join(format!("{resolved_name}.json"));
-    let mut suffix = 2u32;
-
-    while existing_names.contains(resolved_name.as_str()) || candidate_path.exists() {
-        resolved_name = format!("{requested_name}_{suffix}");
-        candidate_path = save_directory.join(format!("{resolved_name}.json"));
-        suffix += 1;
-    }
-
-    (resolved_name, candidate_path, false)
-}
-
-fn is_valid_save_path(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| !name.is_empty())
-        && path.extension().and_then(|extension| extension.to_str()) == Some("json")
 }
 
 /// Starts one background save task for each accepted request.
@@ -92,12 +76,18 @@ pub(crate) fn handle_save_requests(
         }
 
         let state = request.state.clone();
-        let save_directory = PathBuf::from(&save_file_manager.save_directory);
-        let (resolved_name, file_path, is_overwrite) = resolve_save_target(
-            &save_directory,
-            &request.save_name,
-            &save_file_manager.save_files,
-        );
+        let overwrite = request.overwrite.clone();
+        let resolved_name = request.save_name.clone();
+        let file_path =
+            match resolve_save_target(&save_file_manager, &resolved_name, overwrite.as_ref()) {
+                Ok(path) => path,
+                Err(error) => {
+                    ui_state.is_busy = false;
+                    ui_state.status_message.clear();
+                    ui_state.error_message = error.to_user_message().into();
+                    continue;
+                }
+            };
         let metadata = SaveFileMetadata {
             name: resolved_name.clone(),
             score: state.score,
@@ -108,15 +98,14 @@ pub(crate) fn handle_save_requests(
             selected_character: state.selected_character.clone(),
         };
 
-        let task =
-            IoTaskPool::get().spawn(async move { io::save_game_state(file_path, state, metadata) });
+        let task = IoTaskPool::get()
+            .spawn(async move { io::save_game_state(file_path, state, metadata, overwrite) });
         commands.spawn(SaveTask(task));
         task_spawned = true;
 
         ui_state.is_busy = true;
-        ui_state.pending_load_index = None;
         ui_state.error_message.clear();
-        ui_state.status_message = if is_overwrite {
+        ui_state.status_message = if request.overwrite.is_some() {
             format!("Saving '{resolved_name}' (overwriting existing save)...")
         } else {
             format!("Saving '{resolved_name}'...")
@@ -141,8 +130,8 @@ pub(crate) fn handle_load_requests(
             continue;
         }
 
-        let file_path = PathBuf::from(&request.file_path);
-        let task = IoTaskPool::get().spawn(async move { io::load_game_state(file_path) });
+        let slot = request.slot.clone();
+        let task = IoTaskPool::get().spawn(async move { io::load_game_state(slot) });
         commands.spawn(LoadTask(task));
         task_spawned = true;
 
@@ -164,11 +153,13 @@ pub(crate) fn poll_save_tasks(
             state.save_load_ui_state.is_busy = false;
             match result {
                 Ok(()) => {
+                    state.next_state.set(GameState::Paused);
                     state.save_load_ui_state.error_message.clear();
                     state.save_load_ui_state.status_message =
                         "Save completed successfully".to_string();
                 }
                 Err(error) => {
+                    state.files.refresh();
                     state.save_load_ui_state.status_message.clear();
                     state.save_load_ui_state.error_message = error.to_user_message().to_string();
                     crate::debug_log!("Background save failed: {error}");
@@ -189,12 +180,11 @@ pub(crate) fn poll_save_tasks(
                     state.loaded_game_state.should_restore = true;
                     state.loaded_game_state.previous_state = None;
                     state.save_load_ui_state.error_message.clear();
-                    state.save_load_ui_state.pending_load_index = None;
-                    state.save_load_ui_state.status_message =
-                        "Load completed, restoring scene...".to_string();
+                    state.save_load_ui_state.status_message.clear();
                     NextState::set_if_neq(&mut state.next_state, GameState::Playing);
                 }
                 Err(error) => {
+                    state.files.refresh();
                     state.save_load_ui_state.status_message.clear();
                     state.save_load_ui_state.error_message = error.to_user_message().to_string();
                     crate::debug_log!("Background load failed: {error}");
@@ -210,80 +200,63 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn metadata(name: &str, file_path: &Path) -> SaveFileMetadata {
-        SaveFileMetadata {
-            name: name.to_string(),
-            score: 0,
-            distance: 0.0,
-            play_time: 0.0,
-            save_timestamp: chrono::Utc::now(),
-            file_path: file_path.to_string_lossy().to_string(),
-            selected_character: crate::states::CharacterType::Shirou,
-        }
-    }
-
-    fn temp_save_directory() -> PathBuf {
+    fn fixture() -> SaveFileManager {
         let directory =
             std::env::temp_dir().join(format!("emiyashiro-save-target-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&directory).expect("create temp save directory");
-        directory
+        fs::create_dir_all(&directory).unwrap();
+        SaveFileManager {
+            save_directory: directory.to_string_lossy().into_owned(),
+            ..default()
+        }
     }
 
     #[test]
     fn available_name_is_reused() {
-        let directory = temp_save_directory();
-        let (name, path, overwrite) = resolve_save_target(&directory, "slot", &[]);
+        let manager = fixture();
+        let path = resolve_save_target(&manager, "slot", None).unwrap();
+        assert!(path.ends_with("slot.json"));
+        fs::remove_dir_all(manager.save_directory).unwrap();
+    }
 
-        assert_eq!(name, "slot");
+    #[test]
+    fn existing_named_save_requires_confirmation_of_the_exact_file() {
+        let mut manager = fixture();
+        let path = Path::new(&manager.save_directory).join("slot.json");
+        let id = SaveId {
+            path: path.clone(),
+            digest: blake3::hash(b"original"),
+        };
+        manager.save_files.push(crate::SaveSlot {
+            id: id.clone(),
+            name: "slot".into(),
+            preview: Some(crate::SavePreview::from(&CompleteGameState::default())),
+            recoverable: false,
+        });
+        assert!(resolve_save_target(&manager, "slot", None).is_err());
         assert_eq!(
-            path.file_name().and_then(|name| name.to_str()),
-            Some("slot.json")
+            resolve_save_target(&manager, "slot", Some(&id)).unwrap(),
+            path
         );
-        assert!(!overwrite);
-        let _ = fs::remove_dir_all(directory);
+        fs::write(&path, b"changed").unwrap();
+        assert!(matches!(
+            io::load_game_state(id),
+            Err(SaveSystemError::SaveChanged)
+        ));
+        fs::remove_dir_all(manager.save_directory).unwrap();
     }
 
     #[test]
-    fn existing_named_save_is_overwritten() {
-        let directory = temp_save_directory();
-        let existing_path = directory.join("slot.json");
-        fs::write(&existing_path, b"{}").expect("write existing slot");
-        let saves = vec![metadata("slot", &existing_path)];
-
-        let (name, path, overwrite) = resolve_save_target(&directory, "slot", &saves);
-
-        assert_eq!(name, "slot");
-        assert_eq!(path, existing_path);
-        assert!(overwrite);
-        let _ = fs::remove_dir_all(directory);
+    fn unlisted_file_conflict_is_not_overwritten() {
+        let manager = fixture();
+        fs::write(Path::new(&manager.save_directory).join("slot.json"), b"{}").unwrap();
+        assert!(resolve_save_target(&manager, "slot", None).is_err());
+        fs::remove_dir_all(manager.save_directory).unwrap();
     }
 
     #[test]
-    fn filesystem_conflict_gets_a_suffix() {
-        let directory = temp_save_directory();
-        fs::write(directory.join("slot.json"), b"{}").expect("write existing slot");
-
-        let (name, path, overwrite) = resolve_save_target(&directory, "slot", &[]);
-
-        assert_eq!(name, "slot_2");
-        assert_eq!(
-            path.file_name().and_then(|name| name.to_str()),
-            Some("slot_2.json")
-        );
-        assert!(!overwrite);
-        let _ = fs::remove_dir_all(directory);
-    }
-
-    #[test]
-    fn invalid_existing_path_falls_back_to_save_directory() {
-        let directory = temp_save_directory();
-        let saves = vec![metadata("slot", Path::new("."))];
-
-        let (name, path, overwrite) = resolve_save_target(&directory, "slot", &saves);
-
-        assert_eq!(name, "slot");
-        assert_eq!(path, directory.join("slot.json"));
-        assert!(overwrite);
-        let _ = fs::remove_dir_all(directory);
+    fn invalid_name_cannot_escape_save_directory() {
+        let manager = fixture();
+        assert!(resolve_save_target(&manager, "../other", None).is_err());
+        fs::remove_dir_all(manager.save_directory).unwrap();
     }
 }

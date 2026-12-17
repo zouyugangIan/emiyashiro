@@ -28,6 +28,8 @@ pub fn setup_pause_menu(
     mut commands: Commands,
     assets: Option<Res<GameAssets>>,
     level: Option<Res<SkyLevelRuntime>>,
+    online: Option<Res<crate::systems::network::OnlineRun>>,
+    mut ui: Option<ResMut<SaveLoadUiState>>,
 ) {
     let practice = level.as_ref().is_some_and(|l| l.boss_practice);
     let font = |size| TextFont {
@@ -66,9 +68,22 @@ pub fn setup_pause_menu(
             ))
             .with_children(|panel| {
                 panel.spawn((Text::new(PauseMenuText::TITLE), font(30.), TextColor(GOLD)));
-                if practice {
+                if let Some(ui) = ui.as_deref_mut()
+                    && !ui.status_message.is_empty()
+                {
                     panel.spawn((
-                        Text::new("Boss practice   /   No saves"),
+                        Text::new(std::mem::take(&mut ui.status_message)),
+                        font(16.),
+                        TextColor(GOLD),
+                    ));
+                }
+                if practice || online.is_some() {
+                    panel.spawn((
+                        Text::new(if practice {
+                            "Boss practice   /   No saves"
+                        } else {
+                            "Online preview   /   No saves"
+                        }),
                         font(16.),
                         TextColor(Color::WHITE),
                     ));
@@ -99,12 +114,19 @@ pub fn setup_pause_menu(
                     if level.as_ref().is_some_and(|l| l.player_initialized) {
                         button(PauseAction::Restart, "R   /   Restart fight");
                     }
-                } else {
+                } else if online.is_none() {
                     button(PauseAction::Save, PauseMenuText::SAVE_GAME);
                     button(PauseAction::Load, PauseMenuText::LOAD_GAME);
                 }
                 button(PauseAction::Settings, PauseMenuText::SETTINGS);
-                button(PauseAction::Menu, "Q   /   Main Menu");
+                button(
+                    PauseAction::Menu,
+                    if online.is_some() {
+                        "Q   /   Disconnect to Menu"
+                    } else {
+                        "Q   /   Main Menu"
+                    },
+                );
             });
         });
 }
@@ -152,7 +174,6 @@ pub fn handle_pause_menu_interactions(
             PauseAction::Save => NextState::set_if_neq(&mut next, GameState::SaveDialog),
             PauseAction::Load => {
                 loaded.previous_state = Some(GameState::Paused);
-                ui.pending_load_index = None;
                 ui.error_message.clear();
                 if !ui.is_busy {
                     ui.status_message.clear();
@@ -167,7 +188,6 @@ pub fn handle_pause_menu_interactions(
             ),
             PauseAction::Menu => {
                 pause.clear_pause_state();
-                ui.pending_load_index = None;
                 NextState::set_if_neq(&mut next, GameState::Menu);
             }
         }

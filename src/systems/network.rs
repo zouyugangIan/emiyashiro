@@ -12,6 +12,10 @@ pub enum NetworkRuntimeEvent {
     ConnectFailed,
 }
 
+/// Only created by the explicit online menu action. Never persisted in saves.
+#[derive(Resource)]
+pub struct OnlineRun;
+
 #[derive(Resource)]
 pub struct NetworkResource {
     pub action_tx: Option<mpsc::UnboundedSender<PlayerAction>>,
@@ -160,7 +164,14 @@ fn start_network_connection(net: &mut NetworkResource, server_url: &str) {
         rt.block_on(async move {
             use futures_util::{SinkExt, StreamExt};
 
-            match tokio_tungstenite::connect_async(&url).await {
+            // No actions are produced before Connected. Dropping the sender also
+            // cancels an in-flight handshake when the player leaves the session.
+            let connection = tokio::select! {
+                biased;
+                _ = action_rx.recv() => return,
+                result = tokio_tungstenite::connect_async(&url) => result,
+            };
+            match connection {
                 Ok((ws_stream, _)) => {
                     info!("Connected to server: {}", url);
                     push_runtime_event(&runtime_events, NetworkRuntimeEvent::Connected);
@@ -169,7 +180,8 @@ fn start_network_connection(net: &mut NetworkResource, server_url: &str) {
 
                     loop {
                         tokio::select! {
-                            Some(action) = action_rx.recv() => {
+                            action = action_rx.recv() => {
+                                let Some(action) = action else { break };
                                 match bincode::serde::encode_to_vec(&action, bincode::config::standard()) {
                                     Ok(bin) => {
                                         if let Err(error) = write.send(tokio_tungstenite::tungstenite::Message::Binary(bin.into())).await {
@@ -182,7 +194,8 @@ fn start_network_connection(net: &mut NetworkResource, server_url: &str) {
                                     }
                                 }
                             }
-                            Some(msg) = read.next() => {
+                            msg = read.next() => {
+                                let Some(msg) = msg else { break };
                                 match msg {
                                     Ok(tokio_tungstenite::tungstenite::Message::Binary(bin)) => {
                                         if let Ok((packet, _)) = bincode::serde::decode_from_slice::<GamePacket, _>(&bin, bincode::config::standard())
@@ -287,20 +300,29 @@ fn start_network_connection(net: &mut NetworkResource, server_url: &str) {
     });
 }
 
-pub fn setup_network(
-    mut net: ResMut<NetworkResource>,
-    config: Res<NetworkConfig>,
-    mut lifecycle: ResMut<NetworkLifecycleState>,
-    time: Res<Time>,
+pub fn leave_online_run(
+    mut commands: Commands,
+    remote: Query<Entity, With<RemotePlayer>>,
+    local: Query<Entity, With<LocalPlayer>>,
 ) {
-    start_network_connection(&mut net, &config.server_url);
-    if net.status == NetworkStatus::Connecting {
-        apply_status_transition(
-            &mut net,
-            &mut lifecycle,
-            NetworkStatus::Connecting,
-            time.elapsed_secs(),
-        );
+    // Replace both queues. A late callback from the old worker can only write
+    // to its detached queues, even if another session starts immediately.
+    commands.remove_resource::<OnlineRun>();
+    commands.insert_resource(NetworkResource::default());
+    commands.insert_resource(NetworkReconnectState::default());
+    commands.insert_resource(NetworkLifecycleState::default());
+    commands.insert_resource(NetworkEntityMap::default());
+    commands.insert_resource(MyNetworkId::default());
+    commands.insert_resource(NetworkSnapshotState::default());
+    commands.insert_resource(crate::systems::input::NetworkInputSyncState::default());
+    for entity in &remote {
+        commands.entity(entity).despawn();
+    }
+    for entity in &local {
+        commands
+            .entity(entity)
+            .try_remove::<ServerCorrectionState>()
+            .try_insert(crate::components::network::NetworkId(0));
     }
 }
 
@@ -363,13 +385,13 @@ pub fn auto_reconnect_network(
     mut net: ResMut<NetworkResource>,
     mut lifecycle: ResMut<NetworkLifecycleState>,
 ) {
-    if !config.reconnect_enabled {
+    if reconnect_state.attempt_count > 0 && !config.reconnect_enabled {
         return;
     }
 
     match net.status {
         NetworkStatus::Connected | NetworkStatus::Connecting => {
-            reconnect_state.cooldown_remaining_secs = 0.0;
+            reconnect_state.cooldown_remaining_secs = config.reconnect_interval_secs.max(0.2);
         }
         NetworkStatus::Disconnected => {
             reconnect_state.cooldown_remaining_secs =
@@ -535,6 +557,7 @@ pub struct NetworkEventParams<'w, 's> {
     entity_map: ResMut<'w, NetworkEntityMap>,
     my_id: ResMut<'w, MyNetworkId>,
     prediction_config: Res<'w, ClientPredictionConfig>,
+    level: Option<Res<'w, crate::SkyLevelRuntime>>,
     snapshot_state: ResMut<'w, NetworkSnapshotState>,
     remote_query:
         Query<'w, 's, RemotePlayerQueryItem<'static>, (With<RemotePlayer>, Without<LocalPlayer>)>,
@@ -563,6 +586,7 @@ pub fn handle_network_events(mut commands: Commands, mut params: NetworkEventPar
         match packet {
             GamePacket::Welcome { id, message } => {
                 info!("Server says: {} (My ID: {})", message, id);
+                params.snapshot_state.last_server_tick = 0;
                 let previous_id = params.my_id.0;
                 params.my_id.0 = Some(id);
 
@@ -579,143 +603,33 @@ pub fn handle_network_events(mut commands: Commands, mut params: NetworkEventPar
                     info!("Updated local player NetworkId to {}", id);
                 }
             }
-            GamePacket::WorldSnapshot { tick, players } => {
-                if tick <= params.snapshot_state.last_server_tick {
-                    continue;
-                }
-                params.snapshot_state.last_server_tick = tick;
-
-                let current_time = params.time.elapsed_secs();
-                let mut snapshot_ids = HashSet::new();
-
-                for player_state in players {
-                    snapshot_ids.insert(player_state.id);
-                    let is_local = Some(player_state.id) == params.my_id.0;
-
-                    if is_local {
-                        if let Ok((entity, mut local_transform, mut net_id, correction_state)) =
-                            params.local_player_query.single_mut()
-                        {
-                            net_id.0 = player_state.id;
-                            bind_local_player_id(
-                                &mut commands,
-                                &mut params.entity_map,
-                                entity,
-                                player_state.id,
-                            );
-
-                            let target_position = Vec3::new(
-                                player_state.position.x,
-                                player_state.position.y,
-                                local_transform.translation.z,
-                            );
-                            let error_distance =
-                                local_transform.translation.distance(target_position);
-                            match correction_mode(error_distance, &params.prediction_config) {
-                                LocalCorrectionMode::Noop => {
-                                    commands.entity(entity).remove::<ServerCorrectionState>();
-                                }
-                                LocalCorrectionMode::Snap => {
-                                    local_transform.translation = target_position;
-                                    commands.entity(entity).remove::<ServerCorrectionState>();
-                                }
-                                LocalCorrectionMode::Smooth(duration) => {
-                                    if let Some(mut correction) = correction_state {
-                                        correction.start_pos = local_transform.translation;
-                                        correction.target_pos = target_position;
-                                        correction.start_time = current_time;
-                                        correction.duration = duration;
-                                    } else {
-                                        commands.entity(entity).insert(ServerCorrectionState {
-                                            start_pos: local_transform.translation,
-                                            target_pos: target_position,
-                                            start_time: current_time,
-                                            duration,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                        continue;
-                    }
-
-                    if let Some(entity) = params.entity_map.0.get(&player_state.id).copied() {
-                        if let Ok((transform, interp_state)) = params.remote_query.get_mut(entity) {
-                            if let Some(mut interp) = interp_state {
-                                interp.start_pos = transform.translation;
-                                interp.target_pos = player_state.position;
-                                interp.start_time = current_time;
-                                interp.duration = 0.1;
-                            } else {
-                                commands.entity(entity).insert(InterpolationState {
-                                    start_pos: transform.translation,
-                                    target_pos: player_state.position,
-                                    start_time: current_time,
-                                    duration: 0.1,
-                                });
-                            }
-                            continue;
-                        }
-                        params.entity_map.0.remove(&player_state.id);
-                    }
-
-                    let sprite_image = params
-                        .asset_server
-                        .as_ref()
-                        .map(|asset_server| asset_server.load("images/characters/shirou_idle1.jpg"))
-                        .unwrap_or_default();
-
-                    let entity = commands
-                        .spawn((
-                            Sprite {
-                                image: sprite_image,
-                                ..default()
-                            },
-                            Transform::from_translation(player_state.position)
-                                .with_scale(Vec3::splat(0.5)),
-                            RemotePlayer,
-                            crate::components::network::NetworkId(player_state.id),
-                            InterpolationState {
-                                start_pos: player_state.position,
-                                target_pos: player_state.position,
-                                start_time: current_time,
-                                duration: 0.1,
-                            },
-                        ))
-                        .id();
-                    params.entity_map.0.insert(player_state.id, entity);
-                }
-
-                let to_remove: Vec<(u64, Entity)> = params
-                    .entity_map
-                    .0
-                    .iter()
-                    .filter_map(|(id, entity)| {
-                        if Some(*id) == params.my_id.0 || snapshot_ids.contains(id) {
-                            None
-                        } else {
-                            Some((*id, *entity))
-                        }
-                    })
-                    .collect();
-
-                for (removed_id, removed_entity) in to_remove {
-                    params.entity_map.0.remove(&removed_id);
-                    commands.entity(removed_entity).despawn();
-                }
-            }
-            GamePacket::WorldSnapshotDelta {
+            GamePacket::WorldSnapshot { tick, ref players }
+            | GamePacket::WorldSnapshotDelta {
                 tick,
-                changed_players,
-                removed_player_ids,
+                changed_players: ref players,
+                ..
             } => {
                 if tick <= params.snapshot_state.last_server_tick {
                     continue;
                 }
                 params.snapshot_state.last_server_tick = tick;
-
                 let current_time = params.time.elapsed_secs();
-                for player_state in changed_players {
+                let removed_player_ids = match packet {
+                    GamePacket::WorldSnapshotDelta {
+                        removed_player_ids, ..
+                    } => removed_player_ids,
+                    _ => {
+                        let present: HashSet<_> = players.iter().map(|p| p.id).collect();
+                        params
+                            .entity_map
+                            .0
+                            .keys()
+                            .filter(|id| !present.contains(id))
+                            .copied()
+                            .collect()
+                    }
+                };
+                for player_state in players {
                     let is_local = Some(player_state.id) == params.my_id.0;
 
                     if is_local {
@@ -730,6 +644,11 @@ pub fn handle_network_events(mut commands: Commands, mut params: NetworkEventPar
                                 player_state.id,
                             );
 
+                            // The current server only simulates a flat plane. Its
+                            // coordinates cannot correct an authored LDtk level.
+                            if params.level.as_ref().is_some_and(|level| level.active) {
+                                continue;
+                            }
                             let target_position = Vec3::new(
                                 player_state.position.x,
                                 player_state.position.y,
@@ -833,10 +752,15 @@ pub fn apply_server_corrections(
     mut commands: Commands,
     mut query: Query<(Entity, &mut Transform, &ServerCorrectionState), With<LocalPlayer>>,
     time: Res<Time>,
+    level: Option<Res<crate::SkyLevelRuntime>>,
 ) {
     let current_time = time.elapsed_secs();
 
     for (entity, mut transform, correction) in query.iter_mut() {
+        if level.as_ref().is_some_and(|level| level.active) {
+            commands.entity(entity).remove::<ServerCorrectionState>();
+            continue;
+        }
         let elapsed = current_time - correction.start_time;
         let t = (elapsed / correction.duration).clamp(0.0, 1.0);
         transform.translation = correction
@@ -908,6 +832,84 @@ mod tests {
             .init_resource::<NetworkSnapshotState>()
             .add_systems(Update, handle_network_events);
         app
+    }
+
+    #[test]
+    fn offline_runs_ignore_late_packets_and_never_retry() {
+        use crate::{GameState, SkyLevelRuntime, plugins::netcode::NetcodePlugin};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<SkyLevelRuntime>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(250),
+            ))
+            .add_plugins(NetcodePlugin);
+        let local = app
+            .world_mut()
+            .spawn((LocalPlayer, NetworkId(0), Transform::IDENTITY))
+            .id();
+        app.update();
+        let old = app.world().resource::<NetworkResource>().packet_rx.clone();
+        app.insert_resource(OnlineRun);
+        app.world_mut().resource_mut::<NetworkResource>().status = NetworkStatus::Connected;
+        let snapshot = GamePacket::WorldSnapshot {
+            tick: 1,
+            players: vec![
+                test_player_state(1, Vec3::splat(500.)),
+                test_player_state(2, Vec3::ZERO),
+            ],
+        };
+        old.lock().unwrap().extend([
+            GamePacket::Welcome {
+                id: 1,
+                message: String::new(),
+            },
+            snapshot.clone(),
+        ]);
+        app.update();
+        assert_eq!(
+            app.world().get::<Transform>(local).unwrap().translation,
+            Vec3::ZERO
+        );
+        let remote = app.world().resource::<NetworkEntityMap>().0[&2];
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Menu);
+        app.update();
+        assert!(app.world().get_entity(remote).is_err());
+        assert!(!app.world().contains_resource::<OnlineRun>());
+        old.lock().unwrap().push_back(snapshot);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for practice in [false, true] {
+            app.world_mut()
+                .resource_mut::<SkyLevelRuntime>()
+                .boss_practice = practice;
+            for _ in 0..240 {
+                app.update();
+            }
+            assert_eq!(
+                app.world()
+                    .resource::<NetworkReconnectState>()
+                    .attempt_count,
+                0
+            );
+            assert!(
+                app.world()
+                    .resource::<NetworkResource>()
+                    .packet_rx
+                    .lock()
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(
+                app.world().get::<Transform>(local).unwrap().translation,
+                Vec3::ZERO
+            );
+        }
     }
 
     #[test]

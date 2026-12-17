@@ -29,6 +29,7 @@ pub enum SaveSystemError {
     // 验证错误
     InvalidFileName(String),
     ChecksumMismatch,
+    SaveChanged,
     VersionMismatch(String),
     NameAlreadyExists(String),
 
@@ -64,6 +65,7 @@ impl SaveSystemError {
 
             SaveSystemError::InvalidFileName(_) => SaveLoadText::INVALID_NAME_ERROR,
             SaveSystemError::ChecksumMismatch => "Save file integrity check failed",
+            SaveSystemError::SaveChanged => "Save changed. Refresh the list and try again.",
             SaveSystemError::VersionMismatch(_) => "Incompatible save file version",
             SaveSystemError::NameAlreadyExists(_) => SaveLoadText::NAME_EXISTS_ERROR,
 
@@ -115,6 +117,7 @@ impl SaveSystemError {
 
             SaveSystemError::DiskSpaceInsufficient => "Insufficient disk space".to_string(),
             SaveSystemError::ChecksumMismatch => "Checksum mismatch".to_string(),
+            SaveSystemError::SaveChanged => self.to_user_message().to_string(),
         }
     }
 
@@ -125,6 +128,7 @@ impl SaveSystemError {
             SaveSystemError::DiskSpaceInsufficient
                 | SaveSystemError::PermissionDenied(_)
                 | SaveSystemError::FileCorrupted(_)
+                | SaveSystemError::SaveChanged
                 | SaveSystemError::ChecksumMismatch
                 | SaveSystemError::VersionMismatch(_)
                 | SaveSystemError::InvalidFileName(_)

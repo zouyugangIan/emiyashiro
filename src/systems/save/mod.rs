@@ -11,7 +11,7 @@ mod tasks;
 pub use autosave::{Autosaves, autosave_due, save_game};
 pub(crate) use autosave::{SaveStatus, flush_on_exit, poll_autosaves, resume_snapshot};
 pub(crate) use codec::calculate_checksum;
-pub use io::{delete_save_file, rename_save_file, scan_save_files};
+pub use io::scan_save_files;
 pub(crate) use tasks::{handle_load_requests, handle_save_requests, poll_save_tasks};
 
 use bevy::prelude::*;

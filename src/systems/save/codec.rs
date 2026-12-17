@@ -60,6 +60,14 @@ pub fn calculate_checksum(data: &[u8]) -> String {
 
 /// Atomically writes file bytes to target path.
 pub fn atomic_write_file(path: &Path, data: &[u8]) -> Result<(), std::io::Error> {
+    atomic_write(path, data, OverwriteBehavior::AllowOverwrite)
+}
+
+pub(super) fn atomic_create_file(path: &Path, data: &[u8]) -> io::Result<()> {
+    atomic_write(path, data, OverwriteBehavior::DisallowOverwrite)
+}
+
+fn atomic_write(path: &Path, data: &[u8], mode: OverwriteBehavior) -> io::Result<()> {
     let target = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -70,7 +78,7 @@ pub fn atomic_write_file(path: &Path, data: &[u8]) -> Result<(), std::io::Error>
         fs::create_dir_all(parent)?;
     }
 
-    AtomicFile::new(&target, OverwriteBehavior::AllowOverwrite)
+    AtomicFile::new(&target, mode)
         .write(|file| file.write_all(data))
         .map_err(|error| io::Error::other(error.to_string()))
 }

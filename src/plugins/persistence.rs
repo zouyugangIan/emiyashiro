@@ -15,6 +15,7 @@ impl Plugin for PersistencePlugin {
                 Update,
                 (
                     systems::save::save_game
+                        .run_if(not(resource_exists::<systems::network::OnlineRun>))
                         .run_if(in_state(GameState::Playing).and_then(systems::save::autosave_due)),
                     systems::save::poll_autosaves,
                     systems::ui::update_autosave_notice,
@@ -28,22 +29,12 @@ impl Plugin for PersistencePlugin {
             )
             .add_systems(
                 Update,
-                systems::ui::update_save_load_status_text
-                    .in_set(GameSystemSet::Persistence)
-                    .run_if(
-                        in_state(GameState::Playing)
-                            .or_else(in_state(GameState::Paused))
-                            .or_else(in_state(GameState::SaveDialog))
-                            .or_else(in_state(GameState::LoadTable)),
-                    ),
-            )
-            .add_systems(
-                Update,
                 (
                     systems::save::handle_save_requests,
                     systems::save::handle_load_requests,
                     systems::save::poll_save_tasks,
                 )
+                    .chain()
                     .in_set(GameSystemSet::Persistence),
             )
             .add_systems(

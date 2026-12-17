@@ -95,65 +95,7 @@ impl Plugin for UiPlugin {
                 systems::ui::cleanup_pause_menu,
                 systems::settings_ui::cleanup_settings_overlay,
             ),
-        )
-        .add_systems(
-            OnEnter(GameState::SaveDialog),
-            (
-                systems::save::scan_save_files,
-                systems::ui::setup_save_dialog,
-            )
-                .chain(),
-        )
-        .add_systems(
-            Update,
-            (
-                systems::text_input::handle_keyboard_input,
-                systems::ui::handle_save_name_input,
-                systems::ui::handle_save_dialog_interactions,
-                systems::ui::update_text_cursor,
-            )
-                .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::SaveDialog)),
-        )
-        .add_systems(
-            OnExit(GameState::SaveDialog),
-            systems::ui::cleanup_save_dialog,
-        )
-        .add_systems(
-            OnEnter(GameState::LoadTable),
-            (
-                systems::save::scan_save_files,
-                systems::ui::setup_load_table,
-            )
-                .chain(),
-        )
-        .add_systems(
-            Update,
-            systems::ui::handle_load_table_interactions
-                .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::LoadTable)),
-        )
-        .add_systems(
-            OnExit(GameState::LoadTable),
-            systems::ui::cleanup_load_table,
-        )
-        .add_systems(
-            OnEnter(GameState::RenameDialog),
-            systems::ui::setup_rename_dialog,
-        )
-        .add_systems(
-            Update,
-            (
-                systems::text_input::handle_keyboard_input,
-                systems::ui::handle_rename_input,
-                systems::ui::handle_rename_dialog_interactions,
-            )
-                .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::RenameDialog)),
-        )
-        .add_systems(
-            OnExit(GameState::RenameDialog),
-            systems::ui::cleanup_rename_dialog,
         );
+        systems::ui::saves::register(app);
     }
 }

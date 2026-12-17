@@ -27,10 +27,11 @@ type StartButtonInteractionQuery<'w, 's> = Query<
         &'static Interaction,
         &'static mut BackgroundColor,
         Has<PracticeButton>,
+        Has<OnlineButton>,
     ),
     (
         Changed<Interaction>,
-        Or<(With<StartButton>, With<PracticeButton>)>,
+        Or<(With<StartButton>, With<PracticeButton>, With<OnlineButton>)>,
     ),
 >;
 
@@ -99,6 +100,9 @@ pub struct ContinueRun;
 
 #[derive(Component)]
 pub struct PracticeButton;
+
+#[derive(Component)]
+pub struct OnlineButton;
 
 pub fn select_stage(
     mut choice: ResMut<StageSelection>,
@@ -282,6 +286,7 @@ pub fn setup_menu(
                         ));
                     }
                     buttons.spawn((LoadButton, action(MainMenuText::LOAD_GAME, false)));
+                    buttons.spawn((OnlineButton, action("Online Preview", false)));
                     buttons.spawn((MenuSettingsButton, action(MainMenuText::SETTINGS, false)));
                 });
 
@@ -293,8 +298,8 @@ pub fn setup_menu(
                 })
                 .with_children(|buttons| {
                     for (character, name) in [
-                        (CharacterType::Shirou, "Shirou 1P"),
-                        (CharacterType::Sakura, "Sakura 2P"),
+                        (CharacterType::Shirou, "Shirou"),
+                        (CharacterType::Sakura, "Sakura"),
                     ] {
                         buttons.spawn((
                             Button,
@@ -321,6 +326,7 @@ pub struct NewRun<'w> {
 /// A practice run starts with the same clean slate as a new campaign.
 /// Keep Continue independent of both and ignore shortcuts under a modal.
 pub fn handle_start_button(
+    mut commands: Commands,
     mut buttons: StartButtonInteractionQuery,
     mut next: ResMut<NextState<GameState>>,
     mut run: NewRun,
@@ -330,6 +336,7 @@ pub fn handle_start_button(
     if !settings.is_empty() || !matches!(*next, NextState::Unchanged) {
         return;
     }
+    let mut online = false;
     let mut choice = keys.as_ref().and_then(|keys| {
         if keys.just_pressed(KeyCode::KeyB) {
             Some(true)
@@ -337,14 +344,15 @@ pub fn handle_start_button(
             keys.just_pressed(KeyCode::Enter).then_some(false)
         }
     });
-    for (interaction, mut color, practice) in &mut buttons {
+    for (interaction, mut color, practice, is_online) in &mut buttons {
         color.0 = match *interaction {
             Interaction::Pressed => {
                 choice = Some(practice);
+                online = is_online;
                 Color::srgba(0.1, 0.1, 0.1, 0.8)
             }
             Interaction::Hovered => Color::srgba(0.3, 0.3, 0.3, 0.8),
-            Interaction::None if practice => SURFACE,
+            Interaction::None if practice || is_online => SURFACE,
             Interaction::None => ACTIVE,
         };
     }
@@ -353,6 +361,9 @@ pub fn handle_start_button(
         level.boss_practice = practice;
     } else if practice {
         return;
+    }
+    if online {
+        commands.insert_resource(crate::systems::network::OnlineRun);
     }
     *run.loaded = default();
     *run.stats = default();
@@ -411,7 +422,6 @@ pub fn handle_load_button(
                 // 记录来源状态
                 loaded_game_state.previous_state = Some(GameState::Menu);
                 if let Some(ref mut save_ui) = save_load_ui_state {
-                    save_ui.pending_load_index = None;
                     save_ui.error_message.clear();
                     if !save_ui.is_busy {
                         save_ui.status_message.clear();
