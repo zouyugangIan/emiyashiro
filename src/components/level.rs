@@ -50,8 +50,31 @@ impl Default for SkyLevelRuntime {
     }
 }
 
+/// Gate IDs stay stable for saves. Their physical order determines the HUD ordinal.
+#[derive(Debug)]
+pub struct ArenaSpan {
+    pub id: i32,
+    pub left: f32,
+    pub right: f32,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+pub struct ArenaTargets {
+    pub left: usize,
+    pub right: usize,
+    pub nearby: usize,
+}
+
+impl ArenaTargets {
+    pub fn total(self) -> usize {
+        self.left + self.right + self.nearby
+    }
+}
+
 #[derive(Resource, Debug, Default)]
 pub struct SkyEncounterState {
+    pub route: Vec<ArenaSpan>,
+    pub remaining: ArenaTargets,
     pub active_arena: Option<i32>,
     pub completed_arenas: std::collections::BTreeSet<i32>,
 }

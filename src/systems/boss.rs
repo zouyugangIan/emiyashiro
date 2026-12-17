@@ -440,6 +440,7 @@ pub fn reset_duel(
 ) {
     let restart = level.checkpoint_position.x;
     encounters.active_arena = None;
+    encounters.remaining = default();
     for (entity, state) in &actors {
         if state.spawn_origin_x >= restart {
             commands.entity(entity).despawn();

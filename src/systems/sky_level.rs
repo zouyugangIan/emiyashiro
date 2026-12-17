@@ -36,11 +36,6 @@ pub(super) fn grid_translation(coords: GridCoords, z: f32) -> Vec3 {
     bevy_ecs_ldtk::utils::grid_coords_to_translation(coords, IVec2::splat(SKY_LEVEL_GRID)).extend(z)
 }
 
-fn player_is_inside_arena(player_x: f32, bounds: (f32, f32)) -> bool {
-    const ENTRY_MARGIN: f32 = 48.0;
-    player_x > bounds.0 + ENTRY_MARGIN && player_x < bounds.1 - ENTRY_MARGIN
-}
-
 /// The menu remembers its selection independently of the last save loaded.
 #[derive(Resource, Default)]
 pub struct StageSelection(pub Stage);
@@ -474,8 +469,8 @@ pub fn activate_map_enemies(
 pub fn update_combat_gates(
     mut commands: Commands,
     players: Query<&Transform, With<Player>>,
-    spawns: Query<&SkyEnemySpawn, Without<Deployed>>,
-    enemies: Query<(&SkyEncounterEnemy, &EnemyState), With<Enemy>>,
+    spawns: Query<(&SkyEnemySpawn, Option<&GridCoords>), Without<Deployed>>,
+    enemies: Query<(&SkyEncounterEnemy, &EnemyState, Option<&Transform>), With<Enemy>>,
     mut gates: RuntimeGateQuery,
     mut encounters: ResMut<SkyEncounterState>,
 ) {
@@ -483,61 +478,85 @@ pub fn update_combat_gates(
         return;
     };
 
-    let mut arena_bounds = BTreeMap::<i32, (f32, f32)>::new();
-    for (_, gate, coords, _, _) in gates.iter_mut() {
-        let gate_x = grid_translation(*coords, 0.0).x;
-        arena_bounds
-            .entry(gate.arena)
-            .and_modify(|bounds| {
-                bounds.0 = bounds.0.min(gate_x);
-                bounds.1 = bounds.1.max(gate_x);
-            })
-            .or_insert((gate_x, gate_x));
-    }
-
-    if let Some(arena) = encounters.active_arena
-        && arena_bounds
-            .get(&arena)
-            .is_none_or(|&(left, right)| !(left..=right).contains(&player.translation.x))
-    {
-        // A revive or external reposition must never leave the player locked
-        // outside a closed arena. Re-entering resumes the same encounter.
-        encounters.active_arena = None;
-    }
-
-    if encounters.active_arena.is_none() {
-        for (&arena, &bounds) in &arena_bounds {
-            if player_is_inside_arena(player.translation.x, bounds)
-                && !encounters.completed_arenas.contains(&arena)
-            {
-                encounters.active_arena = Some(arena);
-                break;
-            }
+    // LDtk instantiates one static level at a time. The route is discarded
+    // with the encounter state on a load, stage change or return to menu.
+    if encounters.route.is_empty() {
+        let mut spans = BTreeMap::new();
+        for (_, gate, coords, _, _) in &gates {
+            let x = grid_translation(*coords, 0.).x;
+            let span = spans.entry(gate.arena).or_insert(ArenaSpan {
+                id: gate.arena,
+                left: x,
+                right: x,
+            });
+            span.left = span.left.min(x);
+            span.right = span.right.max(x);
         }
+        let mut route: Vec<_> = spans.into_values().collect();
+        route.sort_by(|a, b| a.left.total_cmp(&b.left));
+        encounters.route = route;
     }
 
-    if let Some(arena) = encounters.active_arena {
-        let pending = spawns.iter().any(|spawn| spawn.arena == arena);
+    // Only apply the entry margin when closing a gate. A player backing
+    // against a closed gate is still inside, a revived player outside is not.
+    let x = player.translation.x;
+    let active = encounters
+        .route
+        .iter()
+        .find(|span| {
+            if encounters.active_arena == Some(span.id) {
+                (span.left..=span.right).contains(&x)
+            } else {
+                const MARGIN: f32 = 48.;
+                x > span.left + MARGIN
+                    && x < span.right - MARGIN
+                    && !encounters.completed_arenas.contains(&span.id)
+            }
+        })
+        .map(|span| span.id);
+
+    let mut remaining = ArenaTargets::default();
+    if let Some(arena) = active {
+        let pending = spawns
+            .iter()
+            .filter(|(spawn, _)| spawn.arena == arena)
+            .map(|(_, cell)| cell.map(|c| grid_translation(*c, 0.).x));
         let alive = enemies
             .iter()
-            .any(|(member, state)| member.arena == arena && state.is_alive);
-        if !pending && !alive {
-            encounters.completed_arenas.insert(arena);
-            encounters.active_arena = None;
+            .filter(|(member, state, _)| member.arena == arena && state.is_alive)
+            .map(|(_, _, pose)| pose.map(|p| p.translation.x));
+        for target in pending.chain(alive) {
+            match target {
+                Some(tx) if tx < x - 24. => remaining.left += 1,
+                Some(tx) if tx > x + 24. => remaining.right += 1,
+                _ => remaining.nearby += 1,
+            }
         }
+        if remaining.total() == 0 {
+            encounters.completed_arenas.insert(arena);
+        }
+    }
+    let locked = active.filter(|_| remaining.total() > 0);
+    if encounters.active_arena != locked || encounters.remaining != remaining {
+        encounters.active_arena = locked;
+        encounters.remaining = remaining;
     }
 
     for (entity, gate, _, ground, mut sprite) in &mut gates {
         let should_close = encounters.active_arena == Some(gate.arena);
         if should_close {
-            sprite.color = Color::WHITE;
+            if sprite.color != Color::WHITE {
+                sprite.color = Color::WHITE;
+            }
             if ground.is_none() {
                 commands
                     .entity(entity)
                     .insert((Ground, CollisionBox::new(Vec2::new(24.0, gate.height))));
             }
         } else {
-            sprite.color = Color::NONE;
+            if sprite.color != Color::NONE {
+                sprite.color = Color::NONE;
+            }
             if ground.is_some() {
                 commands.entity(entity).remove::<(Ground, CollisionBox)>();
             }

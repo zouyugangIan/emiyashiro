@@ -53,7 +53,16 @@ impl Plugin for UiPlugin {
         .add_systems(OnEnter(GameState::Playing), systems::ui::setup_game_hud)
         .add_systems(
             Update,
-            (systems::ui::update_game_hud, systems::ui::update_boss_hud)
+            (
+                systems::ui::update_game_hud,
+                systems::ui::update_boss_hud,
+                (
+                    systems::ui::route::setup_route
+                        .run_if(not(any_with_component::<systems::ui::route::RouteStrip>)),
+                    systems::ui::route::update_route,
+                )
+                    .chain(),
+            )
                 .in_set(GameSystemSet::UI)
                 .run_if(in_state(GameState::Playing)),
         )
