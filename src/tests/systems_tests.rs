@@ -505,7 +505,9 @@ mod tests {
             .init_resource::<GameStats>()
             .init_resource::<CharacterSelection>()
             .init_resource::<SaveManager>()
-            .add_systems(Update, save::save_game);
+            .init_resource::<save::Autosaves>()
+            .add_systems(Update, (save::save_game, save::poll_autosaves).chain())
+            .add_systems(Last, save::flush_on_exit);
 
         app.world_mut().resource_mut::<SaveManager>().save_file_path =
             temp_path.to_string_lossy().to_string();
@@ -515,6 +517,7 @@ mod tests {
         app.world_mut().resource_mut::<GameStats>().jump_count = 7;
         app.world_mut().resource_mut::<GameStats>().play_time = 42.0;
 
+        app.world_mut().write_message(AppExit::Success);
         app.update();
 
         let json = fs::read_to_string(&temp_path).expect("save file should exist");

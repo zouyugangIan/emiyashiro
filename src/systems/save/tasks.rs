@@ -1,7 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::{ComputeTaskPool, Task};
-use futures_lite::future;
+use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -109,8 +108,8 @@ pub(crate) fn handle_save_requests(
             selected_character: state.selected_character.clone(),
         };
 
-        let task = ComputeTaskPool::get()
-            .spawn(async move { io::save_game_state(file_path, state, metadata) });
+        let task =
+            IoTaskPool::get().spawn(async move { io::save_game_state(file_path, state, metadata) });
         commands.spawn(SaveTask(task));
         task_spawned = true;
 
@@ -143,7 +142,7 @@ pub(crate) fn handle_load_requests(
         }
 
         let file_path = PathBuf::from(&request.file_path);
-        let task = ComputeTaskPool::get().spawn(async move { io::load_game_state(file_path) });
+        let task = IoTaskPool::get().spawn(async move { io::load_game_state(file_path) });
         commands.spawn(LoadTask(task));
         task_spawned = true;
 
@@ -161,7 +160,7 @@ pub(crate) fn poll_save_tasks(
     mut state: PollSaveTasks,
 ) {
     for (entity, mut task) in &mut save_tasks {
-        if let Some(result) = future::block_on(future::poll_once(&mut task.0)) {
+        if let Some(result) = check_ready(&mut task.0) {
             state.save_load_ui_state.is_busy = false;
             match result {
                 Ok(()) => {
@@ -180,7 +179,7 @@ pub(crate) fn poll_save_tasks(
     }
 
     for (entity, mut task) in &mut load_tasks {
-        if let Some(result) = future::block_on(future::poll_once(&mut task.0)) {
+        if let Some(result) = check_ready(&mut task.0) {
             state.save_load_ui_state.is_busy = false;
             match result {
                 Ok((game_state, metadata)) => {

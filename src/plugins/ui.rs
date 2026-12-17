@@ -79,14 +79,7 @@ impl Plugin for UiPlugin {
                 .run_if(any_with_component::<crate::systems::settings_ui::SettingsOverlayRoot>)
                 .run_if(in_state(GameState::Menu).or_else(in_state(GameState::Paused))),
         )
-        .add_systems(
-            OnEnter(GameState::Paused),
-            (
-                systems::save::scan_save_files,
-                systems::ui::setup_pause_menu,
-            )
-                .chain(),
-        )
+        .add_systems(OnEnter(GameState::Paused), systems::ui::setup_pause_menu)
         .add_systems(
             Update,
             (
@@ -105,7 +98,11 @@ impl Plugin for UiPlugin {
         )
         .add_systems(
             OnEnter(GameState::SaveDialog),
-            systems::ui::setup_save_dialog,
+            (
+                systems::save::scan_save_files,
+                systems::ui::setup_save_dialog,
+            )
+                .chain(),
         )
         .add_systems(
             Update,

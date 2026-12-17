@@ -102,6 +102,7 @@ pub fn setup_game_hud(
             },
         ))
         .with_children(|root| {
+            root.spawn(autosave_notice(game_assets.as_deref(), false));
             root.spawn((
                 HudReadout,
                 Node {
@@ -382,5 +383,59 @@ pub fn update_game_hud(
 pub fn cleanup_game_hud(mut commands: Commands, hud_query: Query<Entity, With<GameHUD>>) {
     for entity in hud_query.iter() {
         commands.entity(entity).despawn();
+    }
+}
+
+#[derive(Component)]
+pub(crate) struct AutosaveNotice;
+
+pub(crate) fn autosave_notice(assets: Option<&GameAssets>, menu: bool) -> impl Bundle {
+    (
+        AutosaveNotice,
+        Text::default(),
+        TextFont {
+            font: assets.map(|a| a.font.clone().into()).unwrap_or_default(),
+            font_size: FontSize::Px(15.),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        BackgroundColor(Color::srgba(0.025, 0.06, 0.11, 0.94)),
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            top: Val::Px(if menu { 18. } else { 104. }),
+            left: if menu { Val::Auto } else { Val::Px(18.) },
+            right: if menu { Val::Px(18.) } else { Val::Auto },
+            padding: UiRect::axes(Val::Px(12.), Val::Px(6.)),
+            ..default()
+        },
+    )
+}
+
+pub(crate) fn update_autosave_notice(
+    queue: Res<crate::systems::save::Autosaves>,
+    time: Res<Time<Real>>,
+    mut notices: Query<(&mut Node, &mut Text, &mut TextColor), With<AutosaveNotice>>,
+) {
+    use crate::systems::save::SaveStatus;
+    let (message, tone) = match queue.status(time.elapsed()) {
+        SaveStatus::Idle => ("", Color::WHITE),
+        SaveStatus::Saving => ("Saving campaign...", Color::WHITE),
+        SaveStatus::Saved => ("Campaign saved", Color::srgb_u8(155, 240, 225)),
+        SaveStatus::Retrying => (
+            "Save failed   /   In memory only   ·   Retrying...",
+            Color::srgb_u8(255, 190, 115),
+        ),
+    };
+    for (mut node, mut text, mut color) in &mut notices {
+        if text.as_str() != message {
+            **text = message.into();
+            color.0 = tone;
+            node.display = if message.is_empty() {
+                Display::None
+            } else {
+                Display::Flex
+            };
+        }
     }
 }

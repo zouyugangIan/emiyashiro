@@ -2,7 +2,10 @@
 //!
 //! 包含主菜单界面的创建、交互处理和动画效果。
 
-use crate::systems::sky_level::StageSelection;
+use crate::systems::{
+    save::{Autosaves, resume_snapshot},
+    sky_level::StageSelection,
+};
 use crate::{
     components::*, resources::*, states::*, systems::settings_ui::MenuSettingsButton,
     systems::text_constants::MainMenuText, systems::ui::LoadButton,
@@ -128,14 +131,15 @@ pub fn select_stage(
 pub fn continue_run(
     buttons: Query<&Interaction, (With<ContinueRun>, Changed<Interaction>)>,
     saves: Res<SaveManager>,
+    queue: Res<Autosaves>,
     mut loaded: ResMut<crate::systems::ui::LoadedGameState>,
     mut pause: ResMut<PauseManager>,
     mut next: ResMut<NextState<GameState>>,
 ) {
     if buttons.iter().any(|i| *i == Interaction::Pressed)
-        && let Some(save) = &saves.current_save
+        && let Some(snapshot) = resume_snapshot(&saves, Some(&queue))
     {
-        loaded.state = Some(save.game_state.clone());
+        loaded.state = Some(snapshot.clone());
         loaded.should_restore = true;
         pause.clear_pause_state();
         next.set(GameState::Playing);
@@ -148,6 +152,7 @@ pub fn setup_menu(
     game_assets: Option<Res<GameAssets>>,
     camera_query: Query<Entity, With<Camera2d>>,
     saves: Option<Res<SaveManager>>,
+    queue: Option<Res<Autosaves>>,
     server: Option<Res<AssetServer>>,
 ) {
     if camera_query.is_empty() {
@@ -163,6 +168,11 @@ pub fn setup_menu(
             Color::srgb_u8(27, 42, 59).into(),
             Color::srgb_u8(11, 16, 29).into(),
         ])),
+    ));
+    commands.spawn((
+        MenuUI,
+        ZIndex(3),
+        crate::systems::ui::autosave_notice(game_assets.as_deref(), true),
     ));
     commands.spawn((cover_layer(0, 1.0), CoverImage1));
     commands.spawn((cover_layer(1, 0.0), CoverImage2, CoverFadeState::default()));
@@ -253,8 +263,8 @@ pub fn setup_menu(
                     buttons.spawn((PracticeButton, action("B   /   Boss Practice", false)));
                     if let Some(progress) = saves
                         .as_ref()
-                        .and_then(|s| s.current_save.as_ref())
-                        .and_then(|s| s.game_state.campaign.as_ref())
+                        .and_then(|s| resume_snapshot(s, queue.as_deref()))
+                        .and_then(|s| s.campaign.as_ref())
                     {
                         let mut caption = label("Continue", 17., GOLD);
                         caption.0 = Text::new(format!(

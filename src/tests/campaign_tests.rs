@@ -482,6 +482,7 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
         world.init_resource::<GameStats>();
         world.init_resource::<PauseManager>();
         world.init_resource::<SaveManager>();
+        world.init_resource::<save::Autosaves>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world
             .resource_mut::<ButtonInput<KeyCode>>()
