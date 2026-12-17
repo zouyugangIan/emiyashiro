@@ -182,6 +182,7 @@ pub fn setup_game(mut commands: Commands, mut params: SetupGameParams) {
         },
         Anchor(Vec2::new(0.0, PLAYER_VISUAL_BASELINE_ANCHOR_Y)),
         player_common,
+        super::image_sequence_animation::ImageSequenceAnimation::default(),
     ));
 
     crate::debug_log!("Character spawned in image sequence mode");

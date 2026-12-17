@@ -8,7 +8,7 @@ use crate::systems::{
 use crate::{components::*, resources::*, states::*, systems::text_constants::MainMenuText, systems::ui::LoadButton};
 use bevy::{ecs::system::SystemParam, prelude::*, ui::widget::NodeImageMode};
 
-const SURFACE:Color=Color::NONE;
+const SURFACE: Color = Color::srgba(0.04, 0.05, 0.12, 0.04);
 const ACTIVE:Color=Color::srgba(0.92,0.75,0.47,0.12);
 const EDGE:Color=Color::srgba(0.9,0.8,0.65,0.23);
 
@@ -116,7 +116,7 @@ pub fn panorama(
     let t=vista.blend;
     let opacity=t*t*(3.-2.*t);
     if image.color.alpha()!=opacity {image.color.set_alpha(opacity);}
-    for layer in [image, &mut *previous] {
+    for layer in [&mut **image, &mut **previous] {
         if let Some(source)=images.get(&layer.image) {
             let rect=Some(crop(source,view));
             if layer.rect!=rect {layer.rect=rect;}

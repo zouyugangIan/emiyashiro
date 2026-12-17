@@ -31,6 +31,8 @@ type PlayerJumpItem<'a> = (
     Option<&'a AttackMomentum>,
     Option<&'a LedgeTraversal>,
     Option<&'a mut SkyMotion>,
+    Option<&'a super::combat::action::Action>,
+    Option<&'a mut AttackAnimationState>,
 );
 
 type PlayerLedgeTraversalItem<'a> = (
@@ -174,23 +176,15 @@ pub fn player_movement(
 /// 更新玩家朝向状态，避免攻击朝向依赖瞬时按键查询。
 pub fn update_player_facing_from_input(
     game_input: Res<crate::systems::input::GameInput>,
-    mut player_query: Query<(&mut FacingDirection, &Velocity), With<Player>>,
+    mut player_query: Query<&mut FacingDirection, With<Player>>,
 ) {
-    if let Ok((mut facing, velocity)) = player_query.single_mut() {
+    if let Ok(mut facing) = player_query.single_mut() {
         let resolved = FacingDirection::from_horizontal_input(
             game_input.move_left,
             game_input.move_right,
             *facing,
         );
         *facing = resolved;
-
-        if game_input.move_left == game_input.move_right {
-            if velocity.x < -4.0 {
-                *facing = FacingDirection::Left;
-            } else if velocity.x > 4.0 {
-                *facing = FacingDirection::Right;
-            }
-        }
     }
 }
 
@@ -217,7 +211,6 @@ pub fn sync_player_sprite_facing(mut player_query: Query<PlayerFacingItem, With<
 /// 包含改进的物理计算和更精确的碰撞处理。
 pub fn player_jump(
     mut commands: Commands,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
     mut game_input: ResMut<crate::systems::input::GameInput>,
     mut player_query: Query<PlayerJumpItem, With<Player>>,
     time: Res<Time<Fixed>>,
@@ -239,6 +232,8 @@ pub fn player_jump(
         attack_momentum,
         traversal,
         mut motion,
+        action,
+        mut animation,
     )) = player_query.single_mut()
     {
         if traversal.is_some_and(LedgeTraversal::is_active) {
@@ -252,18 +247,17 @@ pub fn player_jump(
         let near_ground =
             !sky_level_active && transform.translation.y <= GameConfig::GROUND_LEVEL + 2.0;
 
-        // 同时读取实时按键与输入资源，避免 Update/FixedUpdate 时序导致丢跳
-        let direct_jump_pressed = keyboard_input.pressed(KeyCode::KeyW)
-            || keyboard_input.pressed(KeyCode::ArrowUp)
-            || keyboard_input.pressed(KeyCode::Numpad8)
-            || keyboard_input.pressed(KeyCode::Space);
-        let direct_jump_just_pressed = keyboard_input.just_pressed(KeyCode::KeyW)
-            || keyboard_input.just_pressed(KeyCode::ArrowUp)
-            || keyboard_input.just_pressed(KeyCode::Numpad8)
-            || keyboard_input.just_pressed(KeyCode::Space);
-        let wants_jump = direct_jump_just_pressed
-            || game_input.jump_pressed_this_frame
-            || game_input.jump_buffer_seconds > 0.0;
+        let launcher = action.zip(animation.as_deref()).filter(|(a, s)| {
+            a.style == AttackAnimationStyle::GroundLightRow(5)
+                && a.serial == s.trigger_serial
+                && s.is_active()
+        });
+        let jump_cancel = launcher.is_some_and(|(a, _)| a.connected);
+        let wants_jump = (game_input.jump_pressed_this_frame
+            || game_input.jump_buffer_seconds > 0.)
+            && (launcher.is_none() || jump_cancel);
+        game_input.jump_buffer_seconds = (game_input.jump_buffer_seconds - delta_time).max(0.);
+        game_input.jump_pressed_this_frame = false;
         let mut can_jump = was_grounded || near_ground;
         if sky_level_active && let Some(motion) = motion.as_deref_mut() {
             motion.grace = if was_grounded {
@@ -273,7 +267,7 @@ pub fn player_jump(
             };
             can_jump |= motion.grace > 0.0;
             // 下 + 跳只穿过有下层落点的支路，不能穿过救援底板。
-            if wants_jump && game_input.crouch && was_grounded && motion.can_drop {
+            if wants_jump && !jump_cancel && game_input.crouch && was_grounded && motion.can_drop {
                 transform.translation.y -= 3.0;
                 velocity.y = -100.0;
                 player_state.is_grounded = false;
@@ -294,6 +288,10 @@ pub fn player_jump(
         }
 
         if wants_jump && can_jump && !player_state.is_crouching {
+            if jump_cancel && let Some(ref mut attack) = animation {
+                attack.remaining = 0.;
+                game_input.combat.queued = None;
+            }
             // 最高常规台阶为 4 格 (128 px)，满跳需要留出落点余量。
             velocity.y = if sky_level_active {
                 460.0
@@ -315,14 +313,14 @@ pub fn player_jump(
                 should_play: true,
             });
 
-            crate::debug_log!("🗡️ 士郎跳跃！(第{}次)", game_stats.jump_count);
+            crate::debug_log!("🗡️ 玩家跳跃！(第{}次)", game_stats.jump_count);
         }
 
         // 松开只截短自主起跳一次，避免逐帧削掉上升气流和击退速度。
         if let Some(mut motion) = motion {
             if velocity.y <= 0.0 {
                 motion.cutting_jump = false;
-            } else if motion.cutting_jump && !direct_jump_pressed && !game_input.jump {
+            } else if motion.cutting_jump && !game_input.jump {
                 velocity.y = velocity.y.min(260.0);
                 motion.cutting_jump = false;
             }
@@ -529,6 +527,8 @@ pub fn player_ledge_traversal(
     player_state.is_grounded = false;
     player_state.is_crouching = false;
     attack_state.remaining = 0.0;
+    attack_state.trigger_serial = attack_state.trigger_serial.wrapping_add(1);
+    game_input.combat.queued = None;
     *facing = if direction < 0.0 {
         FacingDirection::Left
     } else {
@@ -599,9 +599,9 @@ fn handle_ground_collision(
 
             // 根据冲击力输出不同的着陆消息
             if impact_velocity > 300.0 {
-                crate::debug_log!("🗡️ 士郎重重着陆！冲击力: {:.1}", impact_velocity);
+                crate::debug_log!("🗡️ 玩家重重着陆！冲击力: {:.1}", impact_velocity);
             } else {
-                crate::debug_log!("🗡️ 士郎轻巧着陆！");
+                crate::debug_log!("🗡️ 玩家轻巧着陆！");
             }
         }
 
@@ -708,11 +708,11 @@ pub fn player_crouch(
         if is_crouch_pressed && !player_state.is_crouching && player_state.is_grounded {
             // 开始趴下
             player_state.is_crouching = true;
-            crate::debug_log!("🗡️ 士郎趴下！");
+            crate::debug_log!("🗡️ 玩家趴下！");
         } else if !is_crouch_pressed && player_state.is_crouching {
             // 停止趴下
             player_state.is_crouching = false;
-            crate::debug_log!("🗡️ 士郎站起！");
+            crate::debug_log!("🗡️ 玩家站起！");
         }
 
         if let Some(collision_box) = collision_box.as_deref_mut() {

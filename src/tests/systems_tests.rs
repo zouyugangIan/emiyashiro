@@ -956,7 +956,7 @@ mod tests {
     #[test]
     fn test_jump_allows_near_ground_recovery_when_ground_state_stale() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .insert_resource(ButtonInput::<KeyCode>::default())
             .init_resource::<input::GameInput>()
@@ -1848,9 +1848,105 @@ mod tests {
     }
 
     #[test]
+    fn buffered_finisher_is_identical_at_30_60_and_120_fps() {
+        use crate::systems::combat::{
+            KnifeSlash, player_knife_attack, resolve_pending_knife_attacks,
+        };
+        use AttackAnimationStyle::*;
+        for fps in [30, 60, 120] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(Time::<Fixed>::from_hz(60.))
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                    // Round up to avoid losing a fixed tick at 120 Hz to integer truncation.
+                    Duration::from_nanos(1_000_000_000_u64.div_ceil(fps)),
+                ))
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<input::GameInput>()
+                .init_resource::<input::NetworkInputSyncState>()
+                .init_resource::<crate::systems::network::NetworkResource>()
+                .add_systems(PreUpdate, input::update_game_input)
+                .add_systems(
+                    FixedUpdate,
+                    (
+                        sprite_animation::tick_attack_animation_states,
+                        player_knife_attack,
+                        resolve_pending_knife_attacks,
+                    )
+                        .chain(),
+                );
+            let actor = app
+                .world_mut()
+                .spawn((
+                    Player,
+                    Transform::default(),
+                    Velocity::default(),
+                    PlayerState::default(),
+                    FacingDirection::Right,
+                    ShroudState::default(),
+                    AttackAnimationState::default(),
+                ))
+                .id();
+            app.update();
+            let mut moves = Vec::new();
+            for frame in 0..fps {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.clear();
+                if frame == 0 {
+                    keys.press(KeyCode::KeyJ);
+                }
+                if frame == fps / 10 {
+                    keys.release(KeyCode::KeyJ);
+                }
+                if frame == fps / 6 {
+                    keys.press(KeyCode::KeyJ);
+                }
+                if frame == fps * 2 / 5 {
+                    keys.press(KeyCode::KeyK);
+                }
+                // A later request cannot overwrite a buffered finisher.
+                if frame == fps * 13 / 30 {
+                    keys.press(KeyCode::KeyL);
+                }
+                app.update();
+                let state = app.world().get::<AttackAnimationState>(actor).unwrap();
+                if state.trigger_serial as usize > moves.len() {
+                    moves.push(state.style);
+                }
+            }
+            assert_eq!(
+                moves,
+                [GroundLightRow(1), GroundLightRow(2), HeavyRefRow(5)]
+            );
+            let mut slashes = app.world_mut().query::<&KnifeSlash>();
+            let steps: Vec<_> = slashes.iter(app.world()).map(|s| s.combo_step).collect();
+            assert_eq!(steps, [1, 2, 3]);
+        }
+    }
+
+    // These fixtures exercise the classic shortcuts, including row selection.
+    fn classic_controls(app: &mut App) {
+        app.insert_resource(input::controls::CombatSettings {
+            layout: input::controls::Layout::Classic,
+            ..default()
+        })
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<input::GameInput>()
+        .init_resource::<input::NetworkInputSyncState>()
+        .init_resource::<crate::systems::network::NetworkResource>()
+        .add_systems(
+            PreUpdate,
+            (
+                input::update_game_input,
+                sprite_animation::tick_attack_animation_states,
+            ),
+        );
+    }
+
+    #[test]
     fn test_knife_combo_buffer_spawns_followup_slash() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -1935,7 +2031,7 @@ mod tests {
     #[test]
     fn test_switching_attack_families_resets_combo_step() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2023,7 +2119,7 @@ mod tests {
     #[test]
     fn test_queued_attack_family_switch_resets_combo_step() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2098,7 +2194,7 @@ mod tests {
     #[test]
     fn test_gameplay_x_uses_ninjutsu_windup_without_legacy_double_projectile() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2169,7 +2265,7 @@ mod tests {
     #[test]
     fn test_overedge_activation_updates_player_body_without_reference_preview() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(ButtonInput::<KeyCode>::default())
             .add_message::<crate::events::DamageEvent>()
             .add_systems(Update, crate::systems::shirou::handle_shroud_input);
@@ -2222,12 +2318,10 @@ mod tests {
     #[test]
     fn test_default_attack_input_uses_melee_windup_before_hitbox() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
-            .insert_resource(ButtonInput::<KeyCode>::default())
-            .init_resource::<crate::systems::input::GameInput>()
             .add_systems(
                 Update,
                 (
@@ -2250,13 +2344,9 @@ mod tests {
             ))
             .id();
 
-        {
-            let mut input = app
-                .world_mut()
-                .resource_mut::<crate::systems::input::GameInput>();
-            input.action1_pressed_this_frame = true;
-            input.action1 = true;
-        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyJ);
         app.update();
 
         let slash_count_after_press = {
@@ -2280,13 +2370,9 @@ mod tests {
             "default attack should trigger the melee animation state"
         );
 
-        {
-            let mut input = app
-                .world_mut()
-                .resource_mut::<crate::systems::input::GameInput>();
-            input.action1_pressed_this_frame = false;
-            input.action1 = false;
-        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
 
         for _ in 0..7 {
             app.update();
@@ -2307,12 +2393,10 @@ mod tests {
     #[test]
     fn test_overedge_j_attack_cycles_three_light_punches() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
-            .insert_resource(ButtonInput::<KeyCode>::default())
-            .init_resource::<crate::systems::input::GameInput>()
             .add_systems(Update, crate::systems::combat::player_knife_attack);
 
         let mut shroud = ShroudState::default();
@@ -2331,22 +2415,14 @@ mod tests {
             .id();
 
         let press_light = |app: &mut App| {
-            {
-                let mut input = app
-                    .world_mut()
-                    .resource_mut::<crate::systems::input::GameInput>();
-                input.action1_pressed_this_frame = true;
-                input.action1 = true;
-            }
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyJ);
             app.update();
 
-            {
-                let mut input = app
-                    .world_mut()
-                    .resource_mut::<crate::systems::input::GameInput>();
-                input.action1_pressed_this_frame = false;
-                input.action1 = false;
-            }
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
         };
         let advance_past_light_cooldown = |app: &mut App| {
             for _ in 0..18 {
@@ -2379,22 +2455,19 @@ mod tests {
             .get::<AttackAnimationState>()
             .expect("third attack animation state");
         assert_eq!(attack_state.style, AttackAnimationStyle::GroundLightRow(5));
-        assert!(
-            attack_state.remaining
-                >= crate::asset_paths::REFERENCE_BOARD_GROUND_LIGHT_COLS as f32
-                    * crate::asset_paths::HF_SHIROU_OVEREDGE_ATTACK_FRAME_DURATION_SECS,
-            "each J press should play one complete generated ground-light row"
+        assert_eq!(
+            attack_state.duration, 0.36,
+            "animation should fit the action lock"
         );
     }
 
     #[test]
     fn test_overedge_k_attack_uses_generated_heavy_module_style() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
-            .insert_resource(ButtonInput::<KeyCode>::default())
             .add_systems(Update, crate::systems::combat::player_knife_attack);
 
         let mut shroud = ShroudState::default();
@@ -2423,12 +2496,9 @@ mod tests {
             .get::<AttackAnimationState>()
             .expect("attack animation state");
         assert_eq!(attack_state.style, AttackAnimationStyle::HeavyRefRow(3));
-        assert!(
-            attack_state.remaining
-                >= crate::asset_paths::REFERENCE_BOARD_HEAVY_COLS as f32
-                    * crate::asset_paths::HF_SHIROU_OVEREDGE_ATTACK_FRAME_DURATION_SECS
-                    - 0.001,
-            "K should keep the generated heavy module active long enough to play"
+        assert_eq!(
+            attack_state.duration, 0.48,
+            "animation should fit the action lock"
         );
     }
 
@@ -2436,7 +2506,7 @@ mod tests {
     fn test_overedge_attack_inputs_use_generated_reference_modules() {
         fn trigger_overedge_style(keys: &[KeyCode]) -> AttackAnimationStyle {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -2489,7 +2559,7 @@ mod tests {
     fn test_reference_attack_row_shortcuts_select_expected_styles() {
         fn trigger_style(key: KeyCode, shift: bool) -> AttackAnimationStyle {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -2547,7 +2617,7 @@ mod tests {
             shift: bool,
         ) -> AttackAnimationStyle {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -2654,7 +2724,7 @@ mod tests {
     #[test]
     fn test_repeated_ninjutsu_attacks_skip_clone_split_row() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2713,7 +2783,7 @@ mod tests {
     #[test]
     fn test_reference_light_can_chain_before_full_row_animation_ends() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2774,7 +2844,7 @@ mod tests {
     #[test]
     fn test_crouch_mobility_attack_dashes_without_downward_pull() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2820,7 +2890,7 @@ mod tests {
     #[test]
     fn test_crouch_attack_slash_visual_stays_above_ground() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -2885,7 +2955,7 @@ mod tests {
     #[test]
     fn test_attack_momentum_preserves_dash_against_idle_movement() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .insert_resource(ButtonInput::<KeyCode>::default())
             .init_resource::<GameStats>()
@@ -2947,7 +3017,7 @@ mod tests {
     #[test]
     fn test_wall_mobility_momentum_preserves_upward_launch() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .insert_resource(ButtonInput::<KeyCode>::default())
             .init_resource::<GameStats>()
@@ -3011,7 +3081,7 @@ mod tests {
     fn test_direct_mobility_special_rows_have_safe_impulses() {
         fn trigger_direct_mobility(key: KeyCode) -> (AttackAnimationStyle, Velocity) {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -3088,7 +3158,7 @@ mod tests {
         player_state: PlayerState,
     ) -> ReferenceSlashSnapshot {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -3271,7 +3341,7 @@ mod tests {
     fn test_heavy_slash_feedback_is_stronger_than_light() {
         fn spawn_feedback_for_key(key: KeyCode) -> crate::systems::combat::KnifeSlashFeedback {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -3341,7 +3411,7 @@ mod tests {
     #[test]
     fn test_knife_slash_visual_expands_and_expires() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(0.05),
             ))
@@ -3407,7 +3477,7 @@ mod tests {
             player_state: PlayerState,
         ) -> (AttackAnimationStyle, usize, usize) {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -3496,7 +3566,7 @@ mod tests {
     #[test]
     fn test_reference_action_vfx_uses_generated_atlas_not_fallback_rectangles() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -3567,7 +3637,7 @@ mod tests {
             player_state: PlayerState,
         ) -> (AttackAnimationStyle, usize, usize, usize, Vec2) {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins((MinimalPlugins, classic_controls))
                 .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     Duration::from_secs_f32(1.0 / 60.0),
                 ))
@@ -3726,7 +3796,7 @@ mod tests {
         }
 
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -3847,7 +3917,7 @@ mod tests {
     #[test]
     fn test_reference_action_vfx_expires_quickly() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -3913,7 +3983,7 @@ mod tests {
     #[test]
     fn test_shadow_clone_semantic_still_fires_clone_projectile() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -3982,7 +4052,7 @@ mod tests {
     #[test]
     fn test_ninjutsu_x_uses_windup_animation_then_projectile() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 Duration::from_secs_f32(1.0 / 60.0),
             ))
@@ -4048,7 +4118,7 @@ mod tests {
     #[test]
     fn test_overedge_disables_player_projectile_casting() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .insert_resource(ButtonInput::<KeyCode>::default())
             .add_systems(Update, crate::systems::combat::player_shoot_projectile);
 
@@ -4663,7 +4733,7 @@ mod tests {
     #[test]
     fn test_shroud_damage_event_pipeline_and_timeout_recovery() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, classic_controls))
             .add_plugins(bevy::state::app::StatesPlugin)
             .init_state::<GameState>()
             .insert_resource(ButtonInput::<KeyCode>::default())

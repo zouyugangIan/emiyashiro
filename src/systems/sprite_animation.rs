@@ -807,6 +807,11 @@ pub fn update_sprite_animations(
         // Keep the shared fallback style for sequence players. Atlas players
         // can show the isolated kick and shadow poses from their own rows.
         let attack_style = match timed.map(|(cue, _)| cue.style) {
+            // The fifth ground board contains a descending dive and remnants
+            // of the row above it. Keep the rising body under the launcher arc.
+            Some(AttackAnimationStyle::GroundLightRow(5)) => {
+                AttackAnimationStyle::GroundLightRow(2)
+            }
             Some(
                 style @ (AttackAnimationStyle::MobilityRefRow(4)
                 | AttackAnimationStyle::NinjutsuRefRow(4)),
@@ -1297,11 +1302,15 @@ mod tests {
                 std::time::Duration::from_secs_f32(1.0 / 60.0),
             ))
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<super::super::input::GameInput>()
+            .init_resource::<super::super::input::NetworkInputSyncState>()
+            .init_resource::<super::super::network::NetworkResource>()
+            .add_systems(PreUpdate, super::super::input::update_game_input)
             .add_systems(
                 Update,
                 (
-                    super::super::combat::player_knife_attack,
                     tick_attack_animation_states,
+                    super::super::combat::player_knife_attack,
                     update_character_animation_state,
                     update_sprite_animations,
                 )
@@ -1326,7 +1335,7 @@ mod tests {
         app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyL);
+            .press(KeyCode::KeyJ);
         app.update();
         let duration = app
             .world()
@@ -1343,10 +1352,10 @@ mod tests {
         let mut frames = Vec::new();
         let mut chained = false;
         for tick in 0..20 {
-            if tick == 3 {
+            if tick == 7 {
                 app.world_mut()
                     .resource_mut::<ButtonInput<KeyCode>>()
-                    .press(KeyCode::KeyL);
+                    .press(KeyCode::KeyJ);
             }
             app.update();
             app.world_mut()

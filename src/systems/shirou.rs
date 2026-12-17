@@ -6,60 +6,56 @@ use crate::{
     events::{DamageEvent, DamageSource},
 };
 
-fn shift_pressed(keyboard: &ButtonInput<KeyCode>) -> bool {
-    keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight)
-}
+use super::input::{GameInput, controls::Intent};
+use crate::components::{AttackMomentum, LedgeTraversal};
 
-fn release_modifier_pressed(keyboard: &ButtonInput<KeyCode>) -> bool {
-    shift_pressed(keyboard)
-        || keyboard.pressed(KeyCode::ControlLeft)
-        || keyboard.pressed(KeyCode::ControlRight)
-}
+type ReleasePlayer<'a> = (
+    Entity,
+    &'a mut ShroudState,
+    &'a Health,
+    Option<&'a mut AttackAnimationState>,
+    Option<&'a LedgeTraversal>,
+);
 
-/// 处理绯红圣骸布开启输入。
 pub fn handle_shroud_input(
-    keyboard: Res<ButtonInput<KeyCode>>,
-    mut query: Query<
-        (
-            Entity,
-            &mut ShroudState,
-            &Health,
-            Option<&mut AttackAnimationState>,
-        ),
-        With<Player>,
-    >,
+    mut commands: Commands,
+    mut input: ResMut<GameInput>,
+    mut query: Query<ReleasePlayer, With<Player>>,
     mut damage_writer: MessageWriter<DamageEvent>,
 ) {
-    if release_modifier_pressed(&keyboard) && keyboard.just_pressed(KeyCode::KeyV) {
-        for (player_entity, mut shroud, health, attack_animation) in query.iter_mut() {
-            if health.is_dead() {
-                continue;
-            }
-
-            if !shroud.try_enable_release() {
-                info!("Shroud activation ignored: Overedge mode is already active");
-                continue;
-            }
-
-            damage_writer.write(DamageEvent {
-                target: player_entity,
-                amount: shroud.activation_health_cost,
-                source: DamageSource::ShroudDrain,
-            });
-
-            if let Some(mut attack_animation) = attack_animation {
-                let release_duration = (asset_paths::HF_SHIROU_OVEREDGE_RELEASE_FRAME_COUNT as f32
-                    + 1.0)
-                    * asset_paths::HF_SHIROU_OVEREDGE_ATTACK_FRAME_DURATION_SECS;
-                attack_animation
-                    .trigger_with_style(release_duration, AttackAnimationStyle::OveredgeRelease);
-            }
-
-            info!(
-                "Shroud released: Crimson Overedge mode activated for {:.1}s",
-                ShroudState::OVEREDGE_DURATION_SECS
-            );
-        }
+    if input
+        .combat
+        .pressed
+        .is_none_or(|press| press.intent != Intent::Release)
+    {
+        return;
+    }
+    input.combat.pressed = None;
+    let Ok((entity, mut shroud, health, animation, traversal)) = query.single_mut() else {
+        return;
+    };
+    if traversal.is_some_and(LedgeTraversal::is_active) || shroud.is_released {
+        return;
+    }
+    if health.current <= shroud.activation_health_cost {
+        input.combat.notify("Not enough HP to release");
+        return;
+    }
+    shroud.enable_release();
+    input.combat.queued = None;
+    input.combat.notice = None;
+    commands
+        .entity(entity)
+        .remove::<(AttackMomentum, super::combat::action::Action)>();
+    damage_writer.write(DamageEvent {
+        target: entity,
+        amount: shroud.activation_health_cost,
+        source: DamageSource::ShroudDrain,
+    });
+    if let Some(mut animation) = animation {
+        let duration = (asset_paths::HF_SHIROU_OVEREDGE_RELEASE_FRAME_COUNT as f32 + 1.)
+            * asset_paths::HF_SHIROU_OVEREDGE_ATTACK_FRAME_DURATION_SECS;
+        animation.trigger_with_style(duration, AttackAnimationStyle::OveredgeRelease);
     }
 }
 

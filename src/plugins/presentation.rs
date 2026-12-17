@@ -35,7 +35,7 @@ impl Plugin for PresentationPlugin {
                 systems::player::sync_player_sprite_facing,
                 systems::enemy::update_enemy_telegraph_visuals,
                 systems::audio::trigger_audio_effects,
-                systems::combat::animate_projectile_visuals,
+                systems::combat::spells::draw,
                 systems::bow::draw_arrows,
                 systems::combat::trails::draw,
                 systems::combat::animate_attack_reference_action_vfx,
@@ -47,21 +47,14 @@ impl Plugin for PresentationPlugin {
         )
         .add_systems(
             Update,
-            (
-                systems::image_sequence_animation::setup_sakura_image_sequence_animation,
-                systems::image_sequence_animation::update_image_sequence_animation_state,
-                systems::image_sequence_animation::advance_sakura_attack_image_sequences,
-                systems::image_sequence_animation::advance_image_sequence_animations,
-            )
-                .chain()
-                .after(systems::sprite_animation::tick_attack_animation_states)
+            systems::image_sequence_animation::update_image_sequence_animation_state
+                .after(systems::player::sync_player_sprite_facing)
                 .in_set(GameSystemSet::Animation)
                 .run_if(in_state(GameState::Playing)),
         )
         .add_systems(
             Update,
             (
-                systems::sprite_animation::tick_attack_animation_states,
                 systems::sprite_animation::update_character_animation_state,
                 systems::sprite_animation::update_sprite_animations,
             )

@@ -49,28 +49,28 @@ pub enum SpriteSheetKind {
 pub enum AttackAnimationStyle {
     #[default]
     Normal,
-    // --- Overedge 模组（Shift+V 激活后使用 overedge 精灵表）---
+    // --- Overedge 模组---
     OveredgeRelease,
     OveredgeLight1,
     OveredgeLight2,
     OveredgeLight3,
     OveredgeHeavy,
-    // --- Reference Board 模组（Shift+V 未激活时使用 reference board 精灵表）---
-    GroundLight,          // J/L 站立轻攻击
-    GroundLightRow(u8),   // Y/U/I/O/P 站立轻攻击第 1-5 行
-    AirCombo,             // J/L 空中轻攻击
+    // --- Reference Board 模组---
+    GroundLight,          // 站立轻攻击
+    GroundLightRow(u8),   // 站立轻攻击第 1-5 行
+    AirCombo,             // 空中轻攻击
     AirComboRow(u8),      // 空中连段第 1-5 行
-    HeavyRef,             // K 站立重攻击（地面）
-    HeavyRefRow(u8),      // Shift+Y/U/I/O/P 站立重攻击第 1-5 行
-    UltimateRef,          // K 蹲着重攻击（必杀技）
+    HeavyRef,             // 地面重击
+    HeavyRefRow(u8),      // 站立重攻击第 1-5 行
+    UltimateRef,          // 奥义
     UltimateRefRow(u8),   // 奥义第 1-3 行
-    MobilityRef,          // Shift+方向 移动攻击
+    MobilityRef,          // 机动
     MobilityRefRow(u8),   // 移动/闪避第 1-4 行
-    NinjutsuRef,          // X 忍术投射
+    NinjutsuRef,          // 远程投射
     NinjutsuRefRow(u8),   // 忍术投射第 1-4 行
-    WeaponProjRef,        // X 蹲下 武器投射
+    WeaponProjRef,        // 武器投影
     WeaponProjRefRow(u8), // 武器投影第 1-4 行
-    AdvanceRef,           // Shift+V（模块激活中）高级总览
+    AdvanceRef,           // 高级总览
 }
 
 #[derive(Component, Debug, Clone, Default)]
@@ -114,7 +114,7 @@ impl AttackAnimationStyle {
         )
     }
 
-    /// Reference board 模组使用 reference board 精灵表（Shift+V 未激活）
+    /// Reference board 模组使用 reference board 精灵表
     pub fn uses_reference_sheet(self) -> bool {
         matches!(
             self,
@@ -158,7 +158,7 @@ pub struct SpriteAnimationSheets {
     pub running_layout: Handle<TextureAtlasLayout>,
     pub attacking_texture: Handle<Image>,
     pub attacking_layout: Handle<TextureAtlasLayout>,
-    // --- Overedge 精灵表（Shift+V 激活后使用）---
+    // --- Overedge 精灵表---
     pub overedge_light_attacking_texture: Option<Handle<Image>>,
     pub overedge_light_attacking_layout: Option<Handle<TextureAtlasLayout>>,
     pub overedge_light_attacking_frame_count: usize,

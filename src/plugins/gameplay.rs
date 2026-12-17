@@ -15,6 +15,7 @@ impl Plugin for GameplayPlugin {
                 PreUpdate,
                 systems::input::update_game_input
                     .after(bevy::input::InputSystems)
+                    .run_if(systems::sky_level::simulation_ready)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(
@@ -36,20 +37,7 @@ impl Plugin for GameplayPlugin {
                     .in_set(GameSystemSet::GameLogic)
                     .run_if(in_state(GameState::Playing)),
             )
-            .add_systems(
-                Update,
-                (
-                    systems::player::update_player_facing_from_input,
-                    systems::shirou::handle_shroud_input,
-                    systems::combat::player_knife_attack,
-                    systems::combat::player_shoot_projectile,
-                    systems::combat::resolve_pending_knife_attacks,
-                )
-                    .chain()
-                    .run_if(systems::sky_level::simulation_ready)
-                    .in_set(GameSystemSet::Input)
-                    .run_if(in_state(GameState::Playing)),
-            )
+            .add_systems(OnExit(GameState::Playing), systems::input::clear_input)
             .add_systems(
                 Update,
                 (
@@ -57,8 +45,6 @@ impl Plugin for GameplayPlugin {
                     systems::enemy::spawn_enemies,
                     systems::enemy::cleanup_dead_enemies,
                     systems::enemy::cleanup_offscreen_enemies,
-                    systems::combat::cleanup_expired_projectiles,
-                    systems::combat::cleanup_expired_enemy_projectiles,
                 )
                     .in_set(GameSystemSet::GameLogic)
                     .run_if(in_state(GameState::Playing)),
@@ -82,6 +68,10 @@ impl Plugin for GameplayPlugin {
                 FixedUpdate,
                 (
                     (
+                        systems::sprite_animation::tick_attack_animation_states,
+                        systems::player::update_player_facing_from_input,
+                        systems::shirou::handle_shroud_input,
+                        systems::combat::player_knife_attack,
                         systems::player::player_movement,
                         systems::player::player_jump,
                         systems::sky_level::apply_wind_lifts,
@@ -97,7 +87,10 @@ impl Plugin for GameplayPlugin {
                         systems::enemy::enemy_ranged_attack,
                         systems::combat::update_projectiles,
                         systems::combat::update_enemy_projectiles,
+                        systems::combat::cleanup_expired_projectiles,
+                        systems::combat::cleanup_expired_enemy_projectiles,
                         systems::boss::tick_duel,
+                        systems::combat::resolve_pending_knife_attacks,
                         systems::combat::projectile_enemy_collision,
                         systems::combat::knife_enemy_collision,
                         systems::combat::cleanup_expired_knife_slashes,
@@ -112,6 +105,12 @@ impl Plugin for GameplayPlugin {
                 )
                     .chain()
                     .run_if(systems::sky_level::simulation_ready)
+                    .run_if(
+                        |stop: Res<systems::combat::HitStopState>,
+                         input: Res<systems::input::GameInput>| {
+                            stop.remaining <= 0. && !input.pause
+                        },
+                    )
                     .in_set(GameSystemSet::GameLogic)
                     .run_if(in_state(GameState::Playing)),
             );

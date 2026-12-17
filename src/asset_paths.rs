@@ -50,70 +50,31 @@ pub const UI_COVER_IMAGES: &[&str] = &[
 // CHARACTER ASSETS - HEAVEN'S FEEL SHIROU
 pub const IMAGE_HF_SHIROU_IDLE: &str = "images/characters/hf_idle.png";
 
-// CHARACTER ASSETS - SAKURA (2P角色精灵动画)
-pub const IMAGE_CHAR_SAKURA_IDLE01: &str = "images/characters/sakura_jk/base_frames/f01.png";
-
-// Sakura JK redesign: every gameplay state switches standalone 256x256 images.
-pub const SAKURA_IDLE_FRAMES: &[&str] = &[
-    "images/characters/sakura_jk/base_frames/f01.png",
-    "images/characters/sakura_jk/base_frames/f02.png",
-    "images/characters/sakura_jk/base_frames/f01.png",
-];
-
-// Sakura 跑步动画帧
-pub const SAKURA_RUNNING_FRAMES: &[&str] = &[
-    "images/characters/sakura_jk/base_frames/f03.png",
-    "images/characters/sakura_jk/base_frames/f04.png",
-];
-
-// Sakura 跳跃动画帧
-pub const SAKURA_JUMPING_FRAMES: &[&str] = &[
-    "images/characters/sakura_jk/base_frames/f05.png",
-    "images/characters/sakura_jk/base_frames/f06.png",
-];
-
-// Sakura 蹲下动画帧
-pub const SAKURA_CROUCHING_FRAMES: &[&str] = &[
-    "images/characters/sakura_jk/base_frames/f07.png",
-    "images/characters/sakura_jk/base_frames/f08.png",
-];
-
-// Sakura 2P attack source atlases. Runtime playback uses the standalone images
-// generated under `SAKURA_ATTACK_FRAME_ROOT`, never a TextureAtlas.
-pub const IMAGE_SAKURA_ATTACK_GROUND_LIGHT: &str =
-    "images/characters/sakura_attack/sakura_attack_ground_light.png";
-pub const IMAGE_SAKURA_ATTACK_HEAVY: &str =
-    "images/characters/sakura_attack/sakura_attack_heavy.png";
-pub const IMAGE_SAKURA_ATTACK_AIR_COMBO: &str =
-    "images/characters/sakura_attack/sakura_attack_air_combo.png";
-pub const IMAGE_SAKURA_ATTACK_MOBILITY: &str =
-    "images/characters/sakura_attack/sakura_attack_mobility.png";
-pub const IMAGE_SAKURA_ATTACK_NINJUTSU: &str =
-    "images/characters/sakura_attack/sakura_attack_ninjutsu.png";
-pub const IMAGE_SAKURA_ATTACK_ULTIMATE: &str =
-    "images/characters/sakura_attack/sakura_attack_ultimate.png";
-pub const IMAGE_SAKURA_ATTACK_WEAPON_PROJECTION: &str =
-    "images/characters/sakura_attack/sakura_attack_weapon_projection.png";
-pub const SAKURA_ATTACK_CELL: (u32, u32) = (256, 256);
-pub const SAKURA_ATTACK_GROUND_LIGHT_GRID: (u32, u32) = (8, 5);
-pub const SAKURA_ATTACK_HEAVY_GRID: (u32, u32) = (8, 5);
-pub const SAKURA_ATTACK_AIR_COMBO_GRID: (u32, u32) = (8, 5);
-pub const SAKURA_ATTACK_MOBILITY_GRID: (u32, u32) = (6, 4);
-pub const SAKURA_ATTACK_NINJUTSU_GRID: (u32, u32) = (8, 4);
-pub const SAKURA_ATTACK_ULTIMATE_GRID: (u32, u32) = (8, 3);
-pub const SAKURA_ATTACK_WEAPON_PROJECTION_GRID: (u32, u32) = (6, 4);
-pub const SAKURA_ATTACK_FRAME_ROOT: &str = "images/characters/sakura_attack/frames";
-pub const SAKURA_ATTACK_GROUND_LIGHT_GROUP: &str = "ground_light";
-pub const SAKURA_ATTACK_HEAVY_GROUP: &str = "heavy";
-pub const SAKURA_ATTACK_AIR_COMBO_GROUP: &str = "air_combo";
-pub const SAKURA_ATTACK_MOBILITY_GROUP: &str = "mobility";
-pub const SAKURA_ATTACK_NINJUTSU_GROUP: &str = "ninjutsu_projectiles";
-pub const SAKURA_ATTACK_ULTIMATE_GROUP: &str = "ultimate";
-pub const SAKURA_ATTACK_WEAPON_PROJECTION_GROUP: &str = "weapon_projection";
-
-pub fn sakura_attack_frame_path(group: &str, row: u8, frame: usize) -> String {
-    format!("{SAKURA_ATTACK_FRAME_ROOT}/{group}/r{row:02}_f{frame:02}.png")
+// Sakura uses irregular hand-drawn frames. Every move has four distinct poses.
+macro_rules! sakura_sheet {
+    ($name:literal, $rows:literal) => {
+        (
+            concat!("images/characters/sakura/", $name, ".png"),
+            include_str!(concat!(
+                "../assets/images/characters/sakura/",
+                $name,
+                ".json"
+            )),
+            $rows,
+        )
+    };
 }
+pub const SAKURA_SHEETS: [(&str, &str, usize); 8] = [
+    sakura_sheet!("locomotion", 4),
+    sakura_sheet!("ground_light", 5),
+    sakura_sheet!("heavy", 5),
+    sakura_sheet!("air_combo", 5),
+    sakura_sheet!("mobility", 4),
+    sakura_sheet!("ninjutsu_projectiles", 4),
+    sakura_sheet!("ultimate", 3),
+    sakura_sheet!("weapon_projection", 4),
+];
+pub const IMAGE_CHAR_SAKURA_IDLE01: &str = SAKURA_SHEETS[0].0;
 
 pub const IMAGE_HF_SHIROU_CORE_SHEET: &str = "images/characters/shirou_repaired/locomotion.png";
 pub const IMAGE_HF_SHIROU_REPAIRED_GROUND_ATTACKS: &str =

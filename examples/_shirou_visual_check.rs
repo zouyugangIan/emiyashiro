@@ -10,7 +10,7 @@ use emiyashiro::{
         persistence::PersistencePlugin, presentation::PresentationPlugin, ui::UiPlugin,
     },
     states::GameState,
-    systems::interfaces::GameSystemSet,
+    systems::input::update_game_input,
 };
 
 #[derive(Default, Resource)]
@@ -63,20 +63,20 @@ fn drive(
     }
     for (at, key) in [
         (5.2, KeyCode::KeyJ),
-        (5.3, KeyCode::KeyJ),
-        (6.0, KeyCode::KeyI),
-        (6.4, KeyCode::KeyO),
-        (7.05, KeyCode::KeyJ),
+        (5.36, KeyCode::KeyJ),
+        (6.0, KeyCode::KeyJ),
+        (6.4, KeyCode::KeyJ),
+        (7.05, KeyCode::ShiftLeft),
         (7.8, KeyCode::Space),
         (7.95, KeyCode::KeyJ),
         (8.6, KeyCode::KeyK),
-        (9.5, KeyCode::KeyV),
+        (9.5, KeyCode::KeyU),
         (10.0, KeyCode::KeyJ),
     ] {
         if previous < at && t >= at {
             keys.press(key);
-            if key == KeyCode::KeyV {
-                keys.press(KeyCode::ShiftLeft);
+            if at == 6.4 {
+                keys.press(KeyCode::KeyS);
             }
         }
     }
@@ -140,6 +140,11 @@ fn main() {
         .init_resource::<emiyashiro::components::SkyLevelRuntime>()
         .init_resource::<emiyashiro::components::SkyEncounterState>()
         .init_resource::<Review>()
-        .add_systems(Update, drive.before(GameSystemSet::Input))
+        .add_systems(
+            PreUpdate,
+            drive
+                .after(bevy::input::InputSystems)
+                .before(update_game_input),
+        )
         .run();
 }

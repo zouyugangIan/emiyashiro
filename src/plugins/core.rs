@@ -36,6 +36,7 @@ impl Plugin for CorePlugin {
             .init_resource::<PauseManager>()
             .init_resource::<AudioStateManager>()
             .init_resource::<systems::input::GameInput>()
+            .insert_resource(systems::input::controls::CombatSettings::load())
             .init_resource::<systems::input::NetworkInputSyncState>()
             .init_resource::<systems::ui::SaveLoadUiState>()
             .init_resource::<systems::ui::LoadedGameState>()
@@ -105,7 +106,7 @@ fn setup_game_resources(
     let overedge_heavy_attack_layout =
         TextureAtlasLayout::from_grid(UVec2::new(256, 256), 17, 1, None, None);
 
-    // Reference Board 精灵表布局（Shift+V 未激活时使用）
+    // Reference Board 精灵表布局
     let ref_ground_light_layout = TextureAtlasLayout::from_grid(
         UVec2::from(asset_paths::REFERENCE_BOARD_GROUND_LIGHT_CELL),
         asset_paths::REFERENCE_BOARD_GROUND_LIGHT_COLS,
@@ -251,6 +252,10 @@ fn setup_game_resources(
     commands.insert_resource(systems::audio::CombatSounds::load(&asset_server));
     commands.insert_resource(game_assets);
     commands.insert_resource(repaired);
+    commands.insert_resource(systems::image_sequence_animation::SakuraSheets::load(
+        &asset_server,
+        &mut texture_atlases,
+    ));
 }
 
 /// Load Animation Data.

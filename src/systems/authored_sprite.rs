@@ -1,4 +1,4 @@
-//! Explicit frame bounds and foot origins for the repaired Shirou artwork.
+//! Explicit frame bounds and foot origins for hand-drawn artwork.
 //! Generated boards are not assumed to be evenly spaced grids.
 
 use bevy::{prelude::*, sprite::Anchor};
@@ -16,6 +16,8 @@ pub(crate) struct AuthoredFrame {
     pub rect: [u32; 4],
     /// Horizontal body origin and foot baseline, in source pixels.
     pub origin: [f32; 2],
+    /// Optional adjoining strip when a blade or foot crosses a column gutter.
+    pub extension: Option<[u32; 4]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,6 +38,10 @@ impl AuthoredSheetData {
             assert!(left < right && top < bottom);
             assert!(right <= data.size[0] && bottom <= data.size[1]);
             assert!(frame.origin.iter().all(|value| value.is_finite()));
+            if let Some([x, y, r, b]) = frame.extension {
+                assert!(x < r && y < b && r <= data.size[0] && b <= data.size[1]);
+                assert!(r == left || x == right || b == top || y == bottom);
+            }
         }
         data
     }
@@ -57,7 +63,19 @@ pub(crate) struct AuthoredSheet {
 }
 
 impl AuthoredSheet {
-    fn load(
+    pub fn frames(&self) -> usize {
+        self.data.frames.len()
+    }
+
+    pub fn pose(&self, index: usize) -> AuthoredPose<'_> {
+        AuthoredPose {
+            sheet: self,
+            frame: &self.data.frames[index],
+            index,
+        }
+    }
+
+    pub fn load(
         path: &'static str,
         metadata: &str,
         server: &AssetServer,
@@ -135,7 +153,37 @@ pub(crate) struct AuthoredPose<'a> {
 
 impl AuthoredPose<'_> {
     pub fn apply(&self, sprite: &mut Sprite, anchor: &mut Anchor, scale: Vec2, canvas_height: f32) {
-        let [left, top, right, bottom] = self.frame.rect;
+        self.place(sprite, anchor, self.frame.rect, scale, canvas_height);
+        sprite.image = self.sheet.image.clone();
+        sprite.texture_atlas = Some(TextureAtlas {
+            layout: self.sheet.layout.clone(),
+            index: self.index,
+        });
+    }
+
+    pub fn extension(&self, flip_x: bool, canvas_height: f32) -> Option<(Sprite, Anchor)> {
+        let rect = self.frame.extension?;
+        let [x, y, r, b] = rect;
+        let mut sprite = Sprite {
+            image: self.sheet.image.clone(),
+            rect: Some(Rect::new(x as f32, y as f32, r as f32, b as f32)),
+            flip_x,
+            ..default()
+        };
+        let mut anchor = Anchor::default();
+        self.place(&mut sprite, &mut anchor, rect, Vec2::ONE, canvas_height);
+        Some((sprite, anchor))
+    }
+
+    fn place(
+        &self,
+        sprite: &mut Sprite,
+        anchor: &mut Anchor,
+        rect: [u32; 4],
+        scale: Vec2,
+        canvas_height: f32,
+    ) {
+        let [left, top, right, bottom] = rect;
         let source_size = Vec2::new((right - left) as f32, (bottom - top) as f32);
         let size = source_size * (canvas_height / 256.0 * self.sheet.data.logical_scale) * scale;
         let origin =
@@ -146,11 +194,6 @@ impl AuthoredPose<'_> {
             (origin.x - 0.5) * if sprite.flip_x { -1.0 } else { 1.0 },
             0.5 - origin.y + GameConfig::PLAYER_SIZE.y * 0.5 / size.y,
         );
-        sprite.image = self.sheet.image.clone();
-        sprite.texture_atlas = Some(TextureAtlas {
-            layout: self.sheet.layout.clone(),
-            index: self.index,
-        });
         sprite.custom_size = Some(size);
     }
 }

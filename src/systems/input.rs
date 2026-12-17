@@ -2,7 +2,9 @@
 //!
 //! 包含游戏输入的捕获、状态管理与网络同步。
 
+pub mod controls;
 use bevy::prelude::*;
+use controls::{CombatInput, CombatSettings, Controls, Intent};
 
 #[derive(Resource, Debug, Clone)]
 pub struct NetworkInputSyncState {
@@ -45,6 +47,8 @@ pub struct GameInput {
     pub cancel: bool,
     pub pause: bool,
 
+    pub combat: CombatInput,
+
     // 特殊输入
     pub action1: bool, // 默认平A / 近战挥刀
     pub action2: bool, // 投影魔术（远程）
@@ -64,25 +68,36 @@ pub fn update_game_input(
     net: Res<crate::systems::network::NetworkResource>,
     online: Option<Res<crate::systems::network::OnlineRun>>,
     mut net_sync: ResMut<NetworkInputSyncState>,
+    settings: Option<Res<CombatSettings>>,
+    pads: Query<&Gamepad>,
 ) {
     const JUMP_BUFFER_DURATION: f32 = 0.15;
 
     let current_time = time.elapsed_secs();
-    let delta_seconds = time.delta_secs();
-
-    // 更新移动输入
-    let new_move_left =
-        keyboard_input.pressed(KeyCode::KeyA) || keyboard_input.pressed(KeyCode::ArrowLeft);
-    let new_move_right =
-        keyboard_input.pressed(KeyCode::KeyD) || keyboard_input.pressed(KeyCode::ArrowRight);
-    let new_jump = keyboard_input.pressed(KeyCode::KeyW)
-        || keyboard_input.pressed(KeyCode::ArrowUp)
-        || keyboard_input.pressed(KeyCode::Space);
-    let new_jump_just_pressed = keyboard_input.just_pressed(KeyCode::KeyW)
-        || keyboard_input.just_pressed(KeyCode::ArrowUp)
-        || keyboard_input.just_pressed(KeyCode::Space);
-    let new_crouch =
-        keyboard_input.pressed(KeyCode::KeyS) || keyboard_input.pressed(KeyCode::ArrowDown);
+    let controls = Controls {
+        keys: &keyboard_input,
+        pad: pads.iter().next(),
+        layout: settings.as_deref().map(|s| s.layout).unwrap_or_default(),
+    };
+    let stick = controls.pad.map(Gamepad::left_stick).unwrap_or_default();
+    let new_move_left = keyboard_input.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])
+        || controls.held(GamepadButton::DPadLeft)
+        || stick.x < -0.4;
+    let new_move_right = keyboard_input.any_pressed([KeyCode::KeyD, KeyCode::ArrowRight])
+        || controls.held(GamepadButton::DPadRight)
+        || stick.x > 0.4;
+    let jumps = [
+        KeyCode::KeyW,
+        KeyCode::ArrowUp,
+        KeyCode::Space,
+        KeyCode::Numpad8,
+    ];
+    let new_jump = keyboard_input.any_pressed(jumps) || controls.held(GamepadButton::South);
+    let new_jump_just_pressed =
+        keyboard_input.any_just_pressed(jumps) || controls.edge(GamepadButton::South);
+    let new_crouch = keyboard_input.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown])
+        || controls.held(GamepadButton::DPadDown)
+        || stick.y < -0.5;
 
     // 同时按下左右时仅清空水平移动，不中断本帧其它输入更新（避免丢失跳跃/起身）。
     let (resolved_move_left, resolved_move_right) = if new_move_left && new_move_right {
@@ -91,30 +106,35 @@ pub fn update_game_input(
         (new_move_left, new_move_right)
     };
 
-    // 更新动作输入
-    let new_action1 =
-        keyboard_input.pressed(KeyCode::KeyJ) || keyboard_input.pressed(KeyCode::KeyZ);
-    let new_action2 = keyboard_input.pressed(KeyCode::KeyX);
+    let new_action1 = controls.light();
+    let new_action2 = controls.ranged();
+    let horizontal = resolved_move_right as i8 - resolved_move_left as i8;
+    let press = controls.attack(horizontal, new_crouch);
 
     // 更新菜单输入
     let new_confirm =
         keyboard_input.pressed(KeyCode::Enter) || keyboard_input.pressed(KeyCode::Space);
     let new_cancel =
         keyboard_input.pressed(KeyCode::KeyQ) || keyboard_input.pressed(KeyCode::Backspace);
-    let new_pause = keyboard_input.just_pressed(KeyCode::Escape);
+    let new_pause =
+        keyboard_input.just_pressed(KeyCode::Escape) || controls.edge(GamepadButton::Start);
+    if new_pause {
+        game_input.reset();
+        game_input.pause = true;
+        return;
+    }
 
-    // 边沿状态需要与上一帧比较。
-    let old_jump = game_input.jump;
-    let old_action1 = game_input.action1;
-    let old_action2 = game_input.action2;
-
-    game_input.action1_pressed_this_frame = new_action1 && !old_action1;
-    game_input.action2_pressed_this_frame = new_action2 && !old_action2;
-    game_input.jump_pressed_this_frame = new_jump_just_pressed || (new_jump && !old_jump);
-    if game_input.jump_pressed_this_frame {
+    // Keep one edge across renders without a fixed step. Holding a key across
+    // pause/resume never synthesizes a new attack.
+    if game_input.combat.pressed.is_none() {
+        game_input.combat.pressed = press;
+    }
+    game_input.action1_pressed_this_frame = press.is_some_and(|p| p.intent == Intent::Light);
+    game_input.action2_pressed_this_frame = press.is_some_and(|p| p.intent == Intent::Ranged);
+    let jump_event = new_jump && !game_input.jump;
+    if new_jump_just_pressed {
+        game_input.jump_pressed_this_frame = true;
         game_input.jump_buffer_seconds = JUMP_BUFFER_DURATION;
-    } else {
-        game_input.jump_buffer_seconds = (game_input.jump_buffer_seconds - delta_seconds).max(0.0);
     }
 
     // 更新输入状态
@@ -134,7 +154,7 @@ pub fn update_game_input(
         && let Some(tx) = &net.action_tx
     {
         // Instant events use edge-triggered stream.
-        if new_jump && !old_jump {
+        if jump_event {
             let sequence = net_sync.next_sequence;
             net_sync.next_sequence = net_sync.next_sequence.wrapping_add(1);
             let _ = tx.send(crate::protocol::PlayerAction::InputEvent {
@@ -144,7 +164,7 @@ pub fn update_game_input(
             net_sync.sent_event_count = net_sync.sent_event_count.wrapping_add(1);
         }
 
-        if new_action1 && !old_action1 {
+        if game_input.action1_pressed_this_frame {
             let sequence = net_sync.next_sequence;
             net_sync.next_sequence = net_sync.next_sequence.wrapping_add(1);
             let _ = tx.send(crate::protocol::PlayerAction::InputEvent {
@@ -198,18 +218,10 @@ impl GameInput {
     ///
     /// 用于状态切换时清理输入状态。
     pub fn reset(&mut self) {
-        self.move_left = false;
-        self.move_right = false;
-        self.jump = false;
-        self.crouch = false;
-        self.confirm = false;
-        self.cancel = false;
-        self.pause = false;
-        self.action1 = false;
-        self.action2 = false;
-        self.action1_pressed_this_frame = false;
-        self.action2_pressed_this_frame = false;
-        self.jump_pressed_this_frame = false;
-        self.jump_buffer_seconds = 0.0;
+        *self = Self::default();
     }
+}
+
+pub fn clear_input(mut input: ResMut<GameInput>) {
+    input.reset();
 }

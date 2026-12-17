@@ -13,6 +13,7 @@ use std::time::Duration;
 #[derive(Component, Debug, Clone)] // derive Clone for simple fields
 pub struct ShroudState {
     pub is_released: bool,
+    pub ultimate_used: bool,
     pub overedge_timer: Timer,
     pub activation_health_cost: f32,
 }
@@ -24,6 +25,7 @@ impl Default for ShroudState {
 
         Self {
             is_released: false,
+            ultimate_used: false,
             overedge_timer,
             activation_health_cost: 5.0,
         }
@@ -54,6 +56,7 @@ impl ShroudState {
 
     pub fn enable_release(&mut self) {
         self.is_released = true;
+        self.ultimate_used = false;
         self.overedge_timer.reset();
         self.overedge_timer.unpause();
     }

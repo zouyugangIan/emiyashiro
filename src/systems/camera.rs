@@ -200,6 +200,7 @@ pub fn apply_camera_shake(
     tuning: Option<Res<crate::resources::GameplayTuning>>,
     time: Res<Time>,
     mut last_offset: Local<Vec2>,
+    settings: Option<Res<super::input::controls::CombatSettings>>,
 ) {
     if camera_query.is_empty() {
         *last_offset = Vec2::ZERO;
@@ -210,9 +211,16 @@ pub fn apply_camera_shake(
     let default_tuning = crate::resources::GameplayTuning::default();
     let feedback = &tuning.as_deref().unwrap_or(&default_tuning).camera_feedback;
 
+    use super::input::controls::Shake;
+    let scale = match settings.as_deref().map(|s| s.shake).unwrap_or_default() {
+        Shake::Full => 1.,
+        Shake::Reduced => 0.35,
+        Shake::Off => 0.,
+    };
     let next_offset = if shake_state.remaining > 0.0 && shake_state.duration > 0.0 {
         let progress = (shake_state.remaining / shake_state.duration).clamp(0.0, 1.0);
-        let amplitude = shake_state.intensity * progress.powf(feedback.decay_power.clamp(0.2, 1.5));
+        let amplitude =
+            scale * shake_state.intensity * progress.powf(feedback.decay_power.clamp(0.2, 1.5));
         let t = time.elapsed_secs() * 58.0 + shake_state.phase;
         Vec2::new(t.sin() * amplitude, (t * 1.31).cos() * amplitude * 0.72)
     } else {

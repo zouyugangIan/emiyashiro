@@ -13,7 +13,8 @@ pub fn viewport(camera: Query<&Camera, With<Camera2d>>, mut scale: ResMut<UiScal
     if let Ok(camera) = camera.single() && let Some(size) = camera.logical_viewport_size() {
         // Snap to small increments to avoid rebuilding font atlases on every resize pixel.
         let unit = (size.x / 1280.).min(size.y / 720.).clamp(0.8125, 2.5);
-        scale.set_if_neq(UiScale((unit*16.).round()/16.));
+        let snapped = (unit * 16.).round() / 16.;
+        if scale.0 != snapped { scale.0 = snapped; }
     }
 }
 

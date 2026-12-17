@@ -1,3 +1,7 @@
+use crate::systems::input::{
+    GameInput,
+    controls::{CombatSettings, Layout},
+};
 use crate::{
     components::*,
     resources::*,
@@ -198,7 +202,7 @@ pub fn setup_game_hud(
             });
             root.spawn((
                 ControlsHint,
-                Text::new(crate::systems::text_constants::PauseMenuText::CONTROLS_HINT),
+                Text::new(Layout::Standard.hint()),
                 font(15.),
                 TextColor(Color::srgb_u8(209, 232, 239)),
                 panel,
@@ -274,7 +278,9 @@ pub fn update_game_hud(
         DistanceTextQuery,
         HealthTextQuery,
     ),
-    player_health_query: Query<&Health, With<Player>>,
+    player_health_query: Query<(&Health, Option<&ShroudState>), With<Player>>,
+    controls: Option<Res<CombatSettings>>,
+    input: Option<Res<GameInput>>,
     game_stats: Res<GameStats>,
     sky: Option<Res<SkyLevelRuntime>>,
     encounters: Option<Res<SkyEncounterState>>,
@@ -284,7 +290,8 @@ pub fn update_game_hud(
         Option<Res<crate::systems::network::NetworkResource>>,
     ),
 ) {
-    use crate::systems::text_constants::{GameHUDText, PauseMenuText};
+    use crate::systems::text_constants::GameHUDText;
+    let layout = controls.as_deref().map(|s| s.layout).unwrap_or_default();
     let fight = duels.iter().find(|(_, enemy)| enemy.is_alive);
     let cleared = encounters
         .as_ref()
@@ -305,12 +312,12 @@ pub fn update_game_hud(
             "Lantern lit   /   Respawn point updated"
         } else if let Some(level) = sky.as_ref() {
             match level.elapsed_ticks {
-                0..=210 if level.stage == Stage::DuskCoast => PauseMenuText::CONTROLS_HINT,
+                0..=210 if level.stage == Stage::DuskCoast => layout.hint(),
                 0..=600 => level.stage.spec().hint,
                 _ => "",
             }
         } else if game_stats.play_time < 8. {
-            PauseMenuText::CONTROLS_HINT
+            layout.hint()
         } else {
             ""
         };
@@ -383,13 +390,26 @@ pub fn update_game_hud(
     }
 
     // 更新生命值显示
-    if let (Ok(mut health_text), Ok(player_health)) =
+    if let (Ok(mut health_text), Ok((player_health, shroud))) =
         (health_text_query.single_mut(), player_health_query.single())
     {
-        health_text.set_if_neq(Text::new(format!(
-            "HP: {:.0}/{:.0}",
-            player_health.current, player_health.max
-        )));
+        let mut caption = format!("HP: {:.0}/{:.0}", player_health.current, player_health.max);
+        if let Some((notice, _)) = input.as_deref().and_then(|i| i.combat.notice) {
+            caption.push_str(&format!("   {notice}"));
+        } else if let Some(s) = shroud.filter(|s| s.is_released) {
+            caption.push_str(&format!(
+                "   Overedge {:.1}s",
+                s.overedge_timer.remaining_secs()
+            ));
+            if !s.ultimate_used && layout != Layout::Classic {
+                caption.push_str(if layout == Layout::Mirror {
+                    "   G"
+                } else {
+                    "   I"
+                });
+            }
+        }
+        health_text.set_if_neq(Text::new(caption));
     }
 }
 

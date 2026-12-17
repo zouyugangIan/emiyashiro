@@ -5,6 +5,8 @@ use AttackAnimationStyle::*;
 
 #[derive(Component)]
 pub struct Trail {
+    pub owner: Entity,
+    pub serial: u32,
     pub style: AttackAnimationStyle,
     pub facing: f32,
     pub color: Color,
@@ -90,7 +92,7 @@ pub(super) fn burst(
     let style = attack.attack_style;
     let (column, count) = match style {
         HeavyRefRow(5) | UltimateRefRow(_) => (4, 3),
-        AirComboRow(3 | 5) | GroundLightRow(5) => (5, 1),
+        AirComboRow(3 | 5) => (5, 1),
         _ => return,
     };
     let Some((texture, layout)) =

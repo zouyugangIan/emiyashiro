@@ -1,5 +1,6 @@
 //! 设置界面（主菜单 / 暂停菜单共用的音频等选项）
 
+use super::input::controls::{CombatSettings, Layout, Shake};
 use crate::resources::{AudioSettings, GameAssets};
 use crate::systems::text_constants::SettingsMenuText;
 use bevy::prelude::*;
@@ -193,6 +194,41 @@ pub fn open_settings_overlay(
                     volume_muted_icon,
                     initial_volume,
                 );
+
+                for option in [CombatOption::Keys, CombatOption::Shake] {
+                    panel.spawn((
+                        Button,
+                        option,
+                        Node {
+                            height: Val::Px(40.),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            border: UiRect::all(Val::Px(1.)),
+                            ..default()
+                        },
+                        BorderColor::all(palette::BTN_BORDER_IDLE),
+                        BackgroundColor(palette::BTN_IDLE),
+                        children![(
+                            Text::default(),
+                            TextFont {
+                                font: font.clone().into(),
+                                font_size: FontSize::Px(16.),
+                                ..default()
+                            },
+                            TextColor(palette::TITLE),
+                        )],
+                    ));
+                }
+                panel.spawn((
+                    CombatHelp,
+                    Text::default(),
+                    TextFont {
+                        font: font.clone().into(),
+                        font_size: FontSize::Px(15.),
+                        ..default()
+                    },
+                    TextColor(palette::LABEL),
+                ));
 
                 panel
                     .spawn((
@@ -527,4 +563,89 @@ fn spawn_master_volume_control(
                 TextColor(palette::MUTED_LABEL),
             ));
         });
+}
+
+#[derive(Component)]
+pub enum CombatOption {
+    Keys,
+    Shake,
+}
+
+#[derive(Component)]
+pub struct CombatHelp;
+
+pub fn combat_options(
+    mut options: Query<(
+        &CombatOption,
+        Ref<Interaction>,
+        &Children,
+        &mut BackgroundColor,
+    )>,
+    mut labels: Query<&mut Text, Without<CombatHelp>>,
+    mut help: Query<&mut Text, With<CombatHelp>>,
+    mut settings: ResMut<CombatSettings>,
+) {
+    for (option, interaction, children, mut color) in &mut options {
+        if interaction.is_changed() {
+            color.0 = match *interaction {
+                Interaction::None => palette::BTN_IDLE,
+                Interaction::Hovered => palette::BACK_HOVER,
+                Interaction::Pressed => palette::BTN_PRESS,
+            };
+            if *interaction == Interaction::Pressed {
+                match option {
+                    CombatOption::Keys => {
+                        settings.layout = match settings.layout {
+                            Layout::Standard => Layout::Mirror,
+                            Layout::Mirror => Layout::Classic,
+                            Layout::Classic => Layout::Standard,
+                        }
+                    }
+                    CombatOption::Shake => {
+                        settings.shake = match settings.shake {
+                            Shake::Full => Shake::Reduced,
+                            Shake::Reduced => Shake::Off,
+                            Shake::Off => Shake::Full,
+                        }
+                    }
+                }
+                if let Err(err) = settings.save() {
+                    warn!("Failed to save controls: {err}");
+                }
+            }
+        }
+        let label = match option {
+            CombatOption::Keys => match settings.layout {
+                Layout::Standard => "Controls     Standard   /   J K L      >",
+                Layout::Mirror => "Controls     Mirror   /   Z X C      >",
+                Layout::Classic => "Controls     Classic   /   J K X      >",
+            },
+            CombatOption::Shake => match settings.shake {
+                Shake::Full => "Camera shake     Full      >",
+                Shake::Reduced => "Camera shake     Reduced      >",
+                Shake::Off => "Camera shake     Off      >",
+            },
+        };
+        if let Ok(mut text) = labels.get_mut(children[0])
+            && text.as_str() != label
+        {
+            **text = label.into();
+        }
+    }
+    for mut text in &mut help {
+        let hint = match settings.layout {
+            Layout::Standard => {
+                "J Light    K Heavy    L Ranged    Shift Step\nDown + K Launch / Dive    U Release    I Ultimate"
+            }
+            Layout::Mirror => {
+                "Z Light    X Heavy    C Ranged    Shift Step\nDown + X Launch / Dive    F Release    G Ultimate"
+            }
+            Layout::Classic => {
+                "J / Z / L Light    K Heavy    X Ranged    Ctrl + V Release\nDown + K Ultimate    Y U I O P Select move"
+            }
+        };
+        if text.as_str() != hint {
+            **text = hint.into();
+        }
+    }
 }

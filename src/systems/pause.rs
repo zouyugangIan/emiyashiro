@@ -116,10 +116,14 @@ pub fn handle_pause_input(
     snapshot: PauseSnapshotParams,
     settings_overlay_query: Query<(), With<crate::systems::settings_ui::SettingsOverlayRoot>>,
     mut last_escape_state: Local<bool>,
+    pads: Query<&Gamepad>,
 ) {
     let escape_pressed = keyboard_input.pressed(KeyCode::Escape);
     let escape_just_pressed =
-        keyboard_input.just_pressed(KeyCode::Escape) && escape_pressed && !*last_escape_state;
+        (keyboard_input.just_pressed(KeyCode::Escape) && escape_pressed && !*last_escape_state)
+            || pads
+                .iter()
+                .any(|pad| pad.just_pressed(GamepadButton::Start));
     let quit_just_pressed = keyboard_input.just_pressed(KeyCode::KeyQ);
     *last_escape_state = escape_pressed;
 

@@ -10,6 +10,8 @@ pub struct Action {
     pub facing: f32,
     pub serial: u32,
     pub windup: f32,
+    pub connected: bool,
+    pub combo_remaining: f32,
 }
 
 impl Action {
@@ -17,19 +19,23 @@ impl Action {
         let contact = match self.style {
             GroundLightRow(1) | MobilityRefRow(_) => 2,
             NinjutsuRefRow(1..=3) => 5,
-            WeaponProjRefRow(4) | GroundLightRow(5) => 4,
+            WeaponProjRefRow(_) | GroundLightRow(5) => 4,
             _ => 3,
-        }
-        .min(count - 1);
+        };
+        self.frame_at(state, count, contact)
+    }
+
+    pub fn frame_at(&self, state: &AttackAnimationState, count: usize, contact: usize) -> usize {
+        let contact = contact.min(count.saturating_sub(1));
         let elapsed = state.duration - state.remaining;
-        let cursor = if elapsed < self.windup {
+        let cursor = if elapsed + 1e-6 < self.windup {
             contact as f32 * elapsed / self.windup
         } else {
             contact as f32
                 + (count - contact) as f32 * (elapsed - self.windup)
                     / (state.duration - self.windup).max(0.001)
         };
-        ((cursor + 0.00001) as usize).min(count - 1)
+        ((cursor + 0.00001) as usize).min(count.saturating_sub(1))
     }
 
     // Explicit hip and sole positions in the 256px boards. Keep the torso
@@ -40,10 +46,10 @@ impl Action {
         };
         let (x, y, scale) = match self.style {
             GroundLightRow(1) => ([128., 105., 102., 104., 90., 87., 83., 103.][i], 236., 1.05),
-            GroundLightRow(2) | HeavyRefRow(2) => {
+            GroundLightRow(2 | 5) | HeavyRefRow(2) => {
                 ([121., 99., 97., 120., 86., 85., 85., 102.][i], 229., 1.04)
             }
-            GroundLightRow(5) | AirComboRow(3) => {
+            AirComboRow(3) => {
                 if i == 5 {
                     atlas.index -= 1;
                 }
@@ -88,7 +94,7 @@ impl Action {
                 (131., 211., 1.10)
             }
             NinjutsuRefRow(4) => {
-                atlas.index = atlas.index - i + [0, 1, 2, 4, 4, 6, 6, 7][i];
+                atlas.index = atlas.index - i + [0, 0, 1, 1, 2, 2, 6, 7][i];
                 (116., 190., 1.35)
             }
             WeaponProjRefRow(_) => {

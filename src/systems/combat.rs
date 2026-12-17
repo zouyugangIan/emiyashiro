@@ -1,5 +1,6 @@
 //! 战斗系统 - 攻击、投射物、命中与伤害结算
 
+use super::input::{GameInput, controls::Intent};
 use crate::{
     asset_paths,
     components::*,
@@ -7,63 +8,23 @@ use crate::{
     resources::{GameConfig, GameplayTuning},
     states::GameState,
 };
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 pub mod action;
+mod routes;
+pub mod spells;
 pub mod trails;
 const PLAYER_CONTACT_DAMAGE_COOLDOWN: f32 = 1.0;
-const PROJECTILE_MUZZLE_X_OFFSET: f32 = 54.0;
-const PROJECTILE_MUZZLE_Y_OFFSET: f32 = 18.0;
-const REFERENCE_ATTACK_FRAME_SECS: f32 = asset_paths::HF_SHIROU_OVEREDGE_ATTACK_FRAME_DURATION_SECS;
-const GROUND_LIGHT_RUNTIME_ROWS: &[u8] = &[1, 2, 3, 4, 5];
-const AIR_COMBO_RUNTIME_ROWS: &[u8] = &[1, 2, 3, 4, 5];
-const HEAVY_RUNTIME_ROWS: &[u8] = &[1, 2, 3, 4, 5];
-const ULTIMATE_RUNTIME_ROWS: &[u8] = &[1, 2, 3];
-const MOBILITY_RUNTIME_ROWS: &[u8] = &[1, 2];
-const NINJUTSU_RUNTIME_ROWS: &[u8] = &[1, 2, 3];
-const WEAPON_PROJ_RUNTIME_ROWS: &[u8] = &[1, 2, 3, 4];
-const OVEREDGE_GROUND_LIGHT_ROWS: &[u8] = &[3, 4, 5];
-const OVEREDGE_AIR_COMBO_ROWS: &[u8] = &[2, 4, 5];
-const OVEREDGE_HEAVY_ROWS: &[u8] = &[3, 5, 4];
-const OVEREDGE_ULTIMATE_ROWS: &[u8] = &[2, 3];
-const OVEREDGE_MOBILITY_ROWS: &[u8] = &[3, 4, 2];
-const OVEREDGE_NINJUTSU_ROWS: &[u8] = &[2, 3, 4];
-const OVEREDGE_WEAPON_PROJ_ROWS: &[u8] = &[2, 3, 4];
 const REFERENCE_ACTION_VFX_FRAME_SECS: f32 = 0.045;
 
 const ENEMY_PROJECTILE_RENDER_SIZE: Vec2 = Vec2::new(16.0, 16.0);
 const ENEMY_PROJECTILE_COLLISION_SIZE: Vec2 = Vec2::new(16.0, 16.0);
 
 #[derive(Clone, Copy)]
-struct ProjectileConfig {
-    projectile_type: ProjectileType,
-    damage: i32,
-    speed: f32,
-    lifetime: f32,
-    collision_size: Vec2,
-    core_size: Vec2,
-    core_color: Color,
-    aura_size: Vec2,
-    aura_color: Color,
-    accent_size: Vec2,
-    accent_color: Color,
-    aura_offset: Vec3,
-    accent_offset: Vec3,
-    initial_rotation: f32,
-    accent_rotation: f32,
-    cooldown: f32,
-    pulse_speed: f32,
-    pulse_amount: f32,
-    spin_speed: f32,
-}
-
-#[derive(Clone, Copy)]
 struct KnifeAttackPreset {
     damage: f32,
     cooldown: f32,
     windup_secs: f32,
-    animation_duration_secs: f32,
     lifetime: f32,
     hitbox_size: Vec2,
     x_offset: f32,
@@ -73,45 +34,6 @@ struct KnifeAttackPreset {
     knockback_x: f32,
     knockback_y: f32,
     hit_stop_secs: f32,
-}
-
-#[derive(Default)]
-pub struct KnifeComboRuntime {
-    light_hold: f32,
-    cooldown: f32,
-    combo_step: u8,
-    combo_family: Option<AttackComboFamily>,
-    combo_reset_timer: f32,
-    queued_attack: Option<AttackAnimationStyle>,
-    ground_light_visual_step: u8,
-    heavy_visual_step: u8,
-    air_combo_visual_step: u8,
-    mobility_visual_step: u8,
-    ninjutsu_visual_step: u8,
-    ultimate_visual_step: u8,
-    weapon_proj_visual_step: u8,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AttackComboFamily {
-    GroundLight,
-    AirCombo,
-    Heavy,
-    Ultimate,
-    Mobility,
-    Ninjutsu,
-    WeaponProjection,
-    OveredgeLight,
-    OveredgeHeavy,
-    Other,
-}
-
-#[derive(Component, Debug, Clone, Copy)]
-pub struct ProjectileVisualMotion {
-    base_scale: Vec3,
-    pulse_speed: f32,
-    pulse_amount: f32,
-    spin_speed: f32,
 }
 
 #[derive(Component, Debug)]
@@ -147,7 +69,7 @@ pub struct AttackReferenceActionVfx {
 #[derive(Component, Debug)]
 pub struct PendingKnifeAttack {
     owner: Entity,
-    timer: Timer,
+    serial: u32,
     pub(super) combo_step: u8,
     pub(super) facing: f32,
     is_crouching: bool,
@@ -163,8 +85,10 @@ type PlayerKnifeAttackItem<'a> = (
     &'a mut Velocity,
     &'a PlayerState,
     Option<&'a FacingDirection>,
-    &'a ShroudState,
+    &'a mut ShroudState,
     &'a mut AttackAnimationState,
+    Option<&'a mut action::Action>,
+    Option<&'a LedgeTraversal>,
 );
 
 type PlayerProjectileItem<'a> = (
@@ -180,29 +104,6 @@ type KnifeSlashCleanupItem<'a> = (
     Option<&'a mut Sprite>,
     Option<&'a mut Transform>,
 );
-
-#[derive(SystemParam)]
-pub struct KnifeAttackResources<'w, 's> {
-    keyboard: Res<'w, ButtonInput<KeyCode>>,
-    game_input: Option<Res<'w, crate::systems::input::GameInput>>,
-    tuning: Option<Res<'w, GameplayTuning>>,
-    runtime: Local<'s, KnifeComboRuntime>,
-    time: Res<'w, Time>,
-}
-
-struct KnifeAttackRequest<'a> {
-    player_entity: Entity,
-    frame_delta: f32,
-    player_transform: Option<&'a Transform>,
-    player_sprite: Option<&'a Sprite>,
-    sprite_sheets: Option<&'a SpriteAnimationSheets>,
-    player_velocity: &'a mut Velocity,
-    player_state: &'a PlayerState,
-    facing_sign: f32,
-    knife_tuning: &'a crate::resources::KnifeCombatTuning,
-    overedge_enabled: bool,
-    requested_style: AttackAnimationStyle,
-}
 
 #[derive(Component, Debug, Clone)]
 pub struct EnemyProjectile {
@@ -258,254 +159,12 @@ impl HitStopState {
     }
 }
 
-fn projectile_config(is_overedge: bool) -> ProjectileConfig {
-    if is_overedge {
-        ProjectileConfig {
-            projectile_type: ProjectileType::Overedge,
-            damage: 9,
-            speed: 420.0,
-            lifetime: 0.9,
-            collision_size: Vec2::new(98.0, 52.0),
-            core_size: Vec2::new(96.0, 22.0),
-            core_color: Color::srgba(0.92, 0.20, 0.25, 0.96),
-            aura_size: Vec2::new(128.0, 38.0),
-            aura_color: Color::srgba(1.0, 0.30, 0.25, 0.32),
-            accent_size: Vec2::new(102.0, 5.0),
-            accent_color: Color::srgba(1.0, 0.9, 0.85, 0.75),
-            aura_offset: Vec3::new(8.0, 0.0, -0.05),
-            accent_offset: Vec3::new(0.0, 4.0, 0.05),
-            initial_rotation: 0.04,
-            accent_rotation: 0.03,
-            cooldown: 0.55,
-            pulse_speed: 12.0,
-            pulse_amount: 0.05,
-            spin_speed: 0.4,
-        }
-    } else {
-        ProjectileConfig {
-            projectile_type: ProjectileType::MagicWave,
-            damage: 2,
-            speed: 330.0,
-            lifetime: 2.8,
-            collision_size: Vec2::new(30.0, 24.0),
-            core_size: Vec2::new(18.0, 18.0),
-            core_color: Color::srgba(0.70, 0.92, 1.0, 0.98),
-            aura_size: Vec2::new(34.0, 24.0),
-            aura_color: Color::srgba(0.22, 0.56, 1.0, 0.34),
-            accent_size: Vec2::new(20.0, 3.0),
-            accent_color: Color::srgba(0.84, 0.95, 1.0, 0.8),
-            aura_offset: Vec3::new(-2.0, 0.0, -0.05),
-            accent_offset: Vec3::new(-12.0, 0.0, 0.05),
-            initial_rotation: std::f32::consts::FRAC_PI_4,
-            accent_rotation: 0.0,
-            cooldown: 0.25,
-            pulse_speed: 18.0,
-            pulse_amount: 0.08,
-            spin_speed: 3.0,
-        }
-    }
-}
-
-fn projectile_config_for_attack_style(style: AttackAnimationStyle) -> ProjectileConfig {
-    let mut config = projectile_config(false);
-
-    match style {
-        AttackAnimationStyle::NinjutsuRefRow(1) => {
-            config.projectile_type = ProjectileType::Fireball;
-            config.damage = 7;
-            config.speed = 380.0;
-            config.lifetime = 1.35;
-            config.collision_size = Vec2::new(58.0, 42.0);
-            config.core_size = Vec2::new(46.0, 28.0);
-            config.core_color = Color::srgba(1.0, 0.32, 0.08, 0.96);
-            config.aura_size = Vec2::new(74.0, 44.0);
-            config.aura_color = Color::srgba(1.0, 0.10, 0.04, 0.36);
-            config.accent_size = Vec2::new(54.0, 5.0);
-            config.accent_color = Color::srgba(1.0, 0.84, 0.38, 0.82);
-            config.pulse_amount = 0.10;
-            config.spin_speed = 2.6;
-        }
-        AttackAnimationStyle::NinjutsuRefRow(2) => {
-            config.damage = 5;
-            config.speed = 500.0;
-            config.lifetime = 1.05;
-            config.collision_size = Vec2::new(76.0, 48.0);
-            config.core_size = Vec2::new(72.0, 26.0);
-            config.core_color = Color::srgba(0.62, 0.88, 1.0, 0.92);
-            config.aura_size = Vec2::new(116.0, 54.0);
-            config.aura_color = Color::srgba(0.24, 0.58, 1.0, 0.30);
-            config.accent_size = Vec2::new(70.0, 4.0);
-            config.accent_color = Color::srgba(0.92, 0.98, 1.0, 0.86);
-            config.pulse_speed = 20.0;
-        }
-        AttackAnimationStyle::NinjutsuRefRow(3) => {
-            config.damage = 8;
-            config.speed = 260.0;
-            config.lifetime = 0.8;
-            config.collision_size = Vec2::new(42.0, 108.0);
-            config.core_size = Vec2::new(18.0, 96.0);
-            config.core_color = Color::srgba(0.78, 0.42, 1.0, 0.92);
-            config.aura_size = Vec2::new(44.0, 128.0);
-            config.aura_color = Color::srgba(0.56, 0.16, 1.0, 0.28);
-            config.accent_size = Vec2::new(7.0, 96.0);
-            config.accent_color = Color::srgba(0.96, 0.88, 1.0, 0.82);
-            config.initial_rotation = 0.0;
-            config.accent_rotation = 0.0;
-            config.pulse_amount = 0.14;
-        }
-        AttackAnimationStyle::NinjutsuRefRow(4) => {
-            config.projectile_type = ProjectileType::Overedge;
-            config.damage = 9;
-            config.speed = 440.0;
-            config.lifetime = 1.0;
-            config.collision_size = Vec2::new(96.0, 52.0);
-            config.core_size = Vec2::new(90.0, 22.0);
-            config.core_color = Color::srgba(0.98, 0.16, 0.18, 0.96);
-            config.aura_size = Vec2::new(128.0, 44.0);
-            config.aura_color = Color::srgba(0.72, 0.0, 0.0, 0.34);
-            config.accent_size = Vec2::new(86.0, 5.0);
-            config.accent_color = Color::srgba(1.0, 0.88, 0.82, 0.86);
-            config.pulse_amount = 0.12;
-        }
-        _ => {}
-    }
-
-    config
-}
-
-fn reset_reference_visual_steps(runtime: &mut KnifeComboRuntime) {
-    runtime.ground_light_visual_step = 0;
-    runtime.heavy_visual_step = 0;
-    runtime.air_combo_visual_step = 0;
-    runtime.mobility_visual_step = 0;
-    runtime.ninjutsu_visual_step = 0;
-    runtime.ultimate_visual_step = 0;
-    runtime.weapon_proj_visual_step = 0;
-}
-
-fn next_reference_visual_row(current: &mut u8, sequence: &[u8]) -> u8 {
-    let Some((&first, rest)) = sequence.split_first() else {
-        *current = 1;
-        return *current;
-    };
-
-    let next_index = sequence
-        .iter()
-        .position(|row| *row == *current)
-        .map(|index| (index + 1) % sequence.len())
-        .unwrap_or(0);
-    *current = if rest.is_empty() {
-        first
-    } else {
-        sequence[next_index]
-    };
-    *current
-}
-
-fn direct_mobility_row(input_row: u8) -> u8 {
-    input_row
-        .max(1)
-        .min(asset_paths::REFERENCE_BOARD_MOBILITY_ROWS as u8)
-}
-
-fn resolve_reference_visual_style(
-    runtime: &mut KnifeComboRuntime,
-    style: AttackAnimationStyle,
-) -> AttackAnimationStyle {
-    match style {
-        AttackAnimationStyle::GroundLight => {
-            AttackAnimationStyle::GroundLightRow(next_reference_visual_row(
-                &mut runtime.ground_light_visual_step,
-                GROUND_LIGHT_RUNTIME_ROWS,
-            ))
-        }
-        AttackAnimationStyle::AirCombo => AttackAnimationStyle::AirComboRow(
-            next_reference_visual_row(&mut runtime.air_combo_visual_step, AIR_COMBO_RUNTIME_ROWS),
-        ),
-        AttackAnimationStyle::HeavyRef => AttackAnimationStyle::HeavyRefRow(
-            next_reference_visual_row(&mut runtime.heavy_visual_step, HEAVY_RUNTIME_ROWS),
-        ),
-        AttackAnimationStyle::UltimateRef => AttackAnimationStyle::UltimateRefRow(
-            next_reference_visual_row(&mut runtime.ultimate_visual_step, ULTIMATE_RUNTIME_ROWS),
-        ),
-        AttackAnimationStyle::MobilityRef => AttackAnimationStyle::MobilityRefRow(
-            next_reference_visual_row(&mut runtime.mobility_visual_step, MOBILITY_RUNTIME_ROWS),
-        ),
-        AttackAnimationStyle::NinjutsuRef => AttackAnimationStyle::NinjutsuRefRow(
-            next_reference_visual_row(&mut runtime.ninjutsu_visual_step, NINJUTSU_RUNTIME_ROWS),
-        ),
-        AttackAnimationStyle::WeaponProjRef => {
-            AttackAnimationStyle::WeaponProjRefRow(next_reference_visual_row(
-                &mut runtime.weapon_proj_visual_step,
-                WEAPON_PROJ_RUNTIME_ROWS,
-            ))
-        }
-        _ => style,
-    }
-}
-
-fn resolve_overedge_reference_visual_style(
-    runtime: &mut KnifeComboRuntime,
-    style: AttackAnimationStyle,
-) -> AttackAnimationStyle {
-    match style {
-        AttackAnimationStyle::GroundLight => {
-            AttackAnimationStyle::GroundLightRow(next_reference_visual_row(
-                &mut runtime.ground_light_visual_step,
-                OVEREDGE_GROUND_LIGHT_ROWS,
-            ))
-        }
-        AttackAnimationStyle::AirCombo => AttackAnimationStyle::AirComboRow(
-            next_reference_visual_row(&mut runtime.air_combo_visual_step, OVEREDGE_AIR_COMBO_ROWS),
-        ),
-        AttackAnimationStyle::HeavyRef => AttackAnimationStyle::HeavyRefRow(
-            next_reference_visual_row(&mut runtime.heavy_visual_step, OVEREDGE_HEAVY_ROWS),
-        ),
-        AttackAnimationStyle::UltimateRef => AttackAnimationStyle::UltimateRefRow(
-            next_reference_visual_row(&mut runtime.ultimate_visual_step, OVEREDGE_ULTIMATE_ROWS),
-        ),
-        AttackAnimationStyle::MobilityRef => AttackAnimationStyle::MobilityRefRow(
-            next_reference_visual_row(&mut runtime.mobility_visual_step, OVEREDGE_MOBILITY_ROWS),
-        ),
-        AttackAnimationStyle::NinjutsuRef => AttackAnimationStyle::NinjutsuRefRow(
-            next_reference_visual_row(&mut runtime.ninjutsu_visual_step, OVEREDGE_NINJUTSU_ROWS),
-        ),
-        AttackAnimationStyle::WeaponProjRef => {
-            AttackAnimationStyle::WeaponProjRefRow(next_reference_visual_row(
-                &mut runtime.weapon_proj_visual_step,
-                OVEREDGE_WEAPON_PROJ_ROWS,
-            ))
-        }
-        _ => style,
-    }
-}
-
-fn normalize_attack_style_for_overedge(
-    style: AttackAnimationStyle,
-    overedge_enabled: bool,
-) -> AttackAnimationStyle {
-    if !overedge_enabled {
-        return style;
-    }
-
-    match style {
-        AttackAnimationStyle::OveredgeRelease => style,
-        AttackAnimationStyle::OveredgeLight1 => AttackAnimationStyle::GroundLightRow(1),
-        AttackAnimationStyle::OveredgeLight2 => AttackAnimationStyle::GroundLightRow(3),
-        AttackAnimationStyle::OveredgeLight3 => AttackAnimationStyle::GroundLightRow(5),
-        AttackAnimationStyle::OveredgeHeavy => AttackAnimationStyle::HeavyRefRow(5),
-        AttackAnimationStyle::Normal => AttackAnimationStyle::GroundLight,
-        _ => style,
-    }
-}
-
 fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
     let base = match step {
         1 => KnifeAttackPreset {
             damage: 6.0,
             cooldown: 0.28,
             windup_secs: 0.11,
-            animation_duration_secs: 0.30,
             lifetime: 0.09,
             hitbox_size: Vec2::new(72.0, 34.0),
             x_offset: 58.0,
@@ -520,7 +179,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             damage: 8.0,
             cooldown: 0.26,
             windup_secs: 0.10,
-            animation_duration_secs: 0.29,
             lifetime: 0.10,
             hitbox_size: Vec2::new(82.0, 38.0),
             x_offset: 66.0,
@@ -535,7 +193,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             damage: 12.0,
             cooldown: 0.30,
             windup_secs: 0.08,
-            animation_duration_secs: 0.28,
             lifetime: 0.12,
             hitbox_size: Vec2::new(96.0, 44.0),
             x_offset: 74.0,
@@ -553,7 +210,6 @@ fn knife_attack_preset(step: u8, overedge: bool) -> KnifeAttackPreset {
             damage: base.damage * 1.25,
             cooldown: (base.cooldown - 0.03).max(0.14),
             windup_secs: (base.windup_secs - 0.01).max(0.04),
-            animation_duration_secs: (base.animation_duration_secs - 0.02).max(0.18),
             lifetime: base.lifetime,
             hitbox_size: base.hitbox_size * Vec2::new(1.12, 1.06),
             x_offset: base.x_offset + 6.0,
@@ -581,7 +237,6 @@ fn knife_attack_preset_for_style(
             KnifeAttackPreset {
                 cooldown: base.cooldown.max(0.24),
                 windup_secs: 0.07,
-                animation_duration_secs: base.animation_duration_secs.max(0.48),
                 lifetime: 0.11,
                 hitbox_size: base.hitbox_size * Vec2::new(1.08, 1.18),
                 y_offset: 28.0,
@@ -596,7 +251,6 @@ fn knife_attack_preset_for_style(
                 damage: base.damage * 1.45,
                 cooldown: base.cooldown.max(0.42),
                 windup_secs: 0.16,
-                animation_duration_secs: base.animation_duration_secs.max(0.58),
                 lifetime: 0.14,
                 hitbox_size: base.hitbox_size * Vec2::new(1.35, 1.25),
                 x_offset: base.x_offset + 18.0,
@@ -612,7 +266,6 @@ fn knife_attack_preset_for_style(
                 damage: base.damage * 2.6,
                 cooldown: base.cooldown.max(1.05),
                 windup_secs: 0.22,
-                animation_duration_secs: base.animation_duration_secs.max(0.72),
                 lifetime: 0.18,
                 hitbox_size: Vec2::new(190.0, 116.0),
                 x_offset: 96.0,
@@ -629,7 +282,6 @@ fn knife_attack_preset_for_style(
                 damage: base.damage * 0.95,
                 cooldown: base.cooldown.min(0.24),
                 windup_secs: 0.045,
-                animation_duration_secs: base.animation_duration_secs.max(0.36),
                 lifetime: 0.10,
                 hitbox_size: base.hitbox_size * Vec2::new(1.18, 0.95),
                 x_offset: base.x_offset + 24.0,
@@ -646,7 +298,6 @@ fn knife_attack_preset_for_style(
                 damage: base.damage,
                 cooldown: base.cooldown.max(0.54),
                 windup_secs: 0.18,
-                animation_duration_secs: base.animation_duration_secs.max(0.56),
                 lifetime: 0.0,
                 hitbox_size: Vec2::ZERO,
                 slash_color: Color::srgba(0.0, 0.0, 0.0, 0.0),
@@ -659,7 +310,6 @@ fn knife_attack_preset_for_style(
                 damage: base.damage * 1.25,
                 cooldown: base.cooldown.max(0.46),
                 windup_secs: 0.13,
-                animation_duration_secs: base.animation_duration_secs.max(0.42),
                 lifetime: 0.13,
                 hitbox_size: base.hitbox_size * Vec2::new(1.25, 1.08),
                 x_offset: base.x_offset + 12.0,
@@ -685,7 +335,6 @@ fn tune_reference_row_attack_preset(
             damage: preset.damage * 0.92,
             cooldown: preset.cooldown.min(0.22),
             windup_secs: 0.055,
-            animation_duration_secs: preset.animation_duration_secs.min(0.26),
             lifetime: 0.075,
             hitbox_size: Vec2::new(66.0, 32.0),
             x_offset: 54.0,
@@ -737,7 +386,7 @@ fn tune_reference_row_attack_preset(
             x_offset: 68.0,
             y_offset: 38.0,
             knockback_x: preset.knockback_x * 1.20,
-            knockback_y: 94.0,
+            knockback_y: 580.0,
             hit_stop_secs: preset.hit_stop_secs + 0.02,
             ..preset
         },
@@ -937,77 +586,6 @@ fn tune_reference_row_attack_preset(
     }
 }
 
-fn overedge_animation_duration(style: AttackAnimationStyle) -> Option<f32> {
-    let frame_count = match style {
-        AttackAnimationStyle::OveredgeRelease => {
-            asset_paths::HF_SHIROU_OVEREDGE_RELEASE_FRAME_COUNT
-        }
-        AttackAnimationStyle::OveredgeLight1
-        | AttackAnimationStyle::OveredgeLight2
-        | AttackAnimationStyle::OveredgeLight3 => {
-            asset_paths::HF_SHIROU_OVEREDGE_LIGHT_ATTACK_SEGMENT_FRAME_COUNT
-        }
-        AttackAnimationStyle::OveredgeHeavy => {
-            asset_paths::HF_SHIROU_OVEREDGE_HEAVY_ATTACK_FRAME_COUNT
-        }
-        // Reference Board 模组帧数
-        AttackAnimationStyle::GroundLight => {
-            (asset_paths::REFERENCE_BOARD_GROUND_LIGHT_COLS
-                * asset_paths::REFERENCE_BOARD_GROUND_LIGHT_ROWS) as usize
-        }
-        AttackAnimationStyle::GroundLightRow(_) => {
-            asset_paths::REFERENCE_BOARD_GROUND_LIGHT_COLS as usize
-        }
-        AttackAnimationStyle::AirComboRow(_) => {
-            asset_paths::REFERENCE_BOARD_AIR_COMBO_COLS as usize
-        }
-        AttackAnimationStyle::AirCombo => {
-            (asset_paths::REFERENCE_BOARD_AIR_COMBO_COLS
-                * asset_paths::REFERENCE_BOARD_AIR_COMBO_ROWS) as usize
-        }
-        AttackAnimationStyle::HeavyRef => {
-            (asset_paths::REFERENCE_BOARD_HEAVY_COLS * asset_paths::REFERENCE_BOARD_HEAVY_ROWS)
-                as usize
-        }
-        AttackAnimationStyle::HeavyRefRow(_) => asset_paths::REFERENCE_BOARD_HEAVY_COLS as usize,
-        AttackAnimationStyle::UltimateRefRow(_) => {
-            asset_paths::REFERENCE_BOARD_ULTIMATE_COLS as usize
-        }
-        AttackAnimationStyle::UltimateRef => {
-            (asset_paths::REFERENCE_BOARD_ULTIMATE_COLS
-                * asset_paths::REFERENCE_BOARD_ULTIMATE_ROWS) as usize
-        }
-        AttackAnimationStyle::MobilityRefRow(_) => {
-            asset_paths::REFERENCE_BOARD_MOBILITY_COLS as usize
-        }
-        AttackAnimationStyle::MobilityRef => {
-            (asset_paths::REFERENCE_BOARD_MOBILITY_COLS
-                * asset_paths::REFERENCE_BOARD_MOBILITY_ROWS) as usize
-        }
-        AttackAnimationStyle::NinjutsuRefRow(_) => {
-            asset_paths::REFERENCE_BOARD_NINJUTSU_COLS as usize
-        }
-        AttackAnimationStyle::NinjutsuRef => {
-            (asset_paths::REFERENCE_BOARD_NINJUTSU_COLS
-                * asset_paths::REFERENCE_BOARD_NINJUTSU_ROWS) as usize
-        }
-        AttackAnimationStyle::WeaponProjRefRow(_) => {
-            asset_paths::REFERENCE_BOARD_WEAPON_PROJ_COLS as usize
-        }
-        AttackAnimationStyle::WeaponProjRef => {
-            (asset_paths::REFERENCE_BOARD_WEAPON_PROJ_COLS
-                * asset_paths::REFERENCE_BOARD_WEAPON_PROJ_ROWS) as usize
-        }
-        AttackAnimationStyle::AdvanceRef => {
-            (asset_paths::REFERENCE_BOARD_ADVANCED_OVERVIEW_COLS
-                * asset_paths::REFERENCE_BOARD_ADVANCED_OVERVIEW_ROWS) as usize
-        }
-        AttackAnimationStyle::Normal => return None,
-    };
-
-    Some((frame_count as f32 + 1.0) * REFERENCE_ATTACK_FRAME_SECS)
-}
-
 fn reference_action_lock_floor(style: AttackAnimationStyle) -> Option<f32> {
     match style {
         AttackAnimationStyle::GroundLightRow(1) => Some(0.18),
@@ -1046,144 +624,6 @@ fn reference_action_lock_floor(style: AttackAnimationStyle) -> Option<f32> {
         AttackAnimationStyle::WeaponProjRefRow(_) => Some(0.34),
         _ => None,
     }
-}
-
-fn attack_cooldown_floor(style: AttackAnimationStyle) -> f32 {
-    if let Some(lock_floor) = reference_action_lock_floor(style) {
-        return lock_floor;
-    }
-
-    match style {
-        AttackAnimationStyle::OveredgeRelease
-        | AttackAnimationStyle::OveredgeLight1
-        | AttackAnimationStyle::OveredgeLight2
-        | AttackAnimationStyle::OveredgeLight3
-        | AttackAnimationStyle::OveredgeHeavy => overedge_animation_duration(style).unwrap_or(0.0),
-        _ => 0.0,
-    }
-}
-
-fn attack_combo_family(style: AttackAnimationStyle) -> AttackComboFamily {
-    match style {
-        AttackAnimationStyle::GroundLight | AttackAnimationStyle::GroundLightRow(_) => {
-            AttackComboFamily::GroundLight
-        }
-        AttackAnimationStyle::AirCombo | AttackAnimationStyle::AirComboRow(_) => {
-            AttackComboFamily::AirCombo
-        }
-        AttackAnimationStyle::HeavyRef | AttackAnimationStyle::HeavyRefRow(_) => {
-            AttackComboFamily::Heavy
-        }
-        AttackAnimationStyle::UltimateRef | AttackAnimationStyle::UltimateRefRow(_) => {
-            AttackComboFamily::Ultimate
-        }
-        AttackAnimationStyle::MobilityRef | AttackAnimationStyle::MobilityRefRow(_) => {
-            AttackComboFamily::Mobility
-        }
-        AttackAnimationStyle::NinjutsuRef | AttackAnimationStyle::NinjutsuRefRow(_) => {
-            AttackComboFamily::Ninjutsu
-        }
-        AttackAnimationStyle::WeaponProjRef | AttackAnimationStyle::WeaponProjRefRow(_) => {
-            AttackComboFamily::WeaponProjection
-        }
-        AttackAnimationStyle::OveredgeLight1
-        | AttackAnimationStyle::OveredgeLight2
-        | AttackAnimationStyle::OveredgeLight3
-        | AttackAnimationStyle::OveredgeRelease => AttackComboFamily::OveredgeLight,
-        AttackAnimationStyle::OveredgeHeavy => AttackComboFamily::OveredgeHeavy,
-        AttackAnimationStyle::AdvanceRef | AttackAnimationStyle::Normal => AttackComboFamily::Other,
-    }
-}
-
-fn reference_attack_row_key(keyboard: &ButtonInput<KeyCode>) -> Option<u8> {
-    [
-        KeyCode::KeyY,
-        KeyCode::KeyU,
-        KeyCode::KeyI,
-        KeyCode::KeyO,
-        KeyCode::KeyP,
-    ]
-    .into_iter()
-    .position(|key| keyboard.just_pressed(key))
-    .map(|index| index as u8 + 1)
-}
-
-fn shift_pressed(keyboard: &ButtonInput<KeyCode>) -> bool {
-    keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight)
-}
-
-fn spawn_projectile_with_style(
-    commands: &mut Commands,
-    spawn_position: Vec3,
-    config: ProjectileConfig,
-    facing_sign: f32,
-) {
-    let direction = if facing_sign < 0.0 { -1.0 } else { 1.0 };
-    let projectile_rotation = if direction < 0.0 {
-        std::f32::consts::PI - config.initial_rotation
-    } else {
-        config.initial_rotation
-    };
-    let aura_offset = Vec3::new(
-        config.aura_offset.x * direction,
-        config.aura_offset.y,
-        config.aura_offset.z,
-    );
-    let accent_offset = Vec3::new(
-        config.accent_offset.x * direction,
-        config.accent_offset.y,
-        config.accent_offset.z,
-    );
-    let accent_rotation = if direction < 0.0 {
-        -config.accent_rotation
-    } else {
-        config.accent_rotation
-    };
-
-    commands
-        .spawn((
-            Sprite {
-                color: config.core_color,
-                custom_size: Some(config.core_size),
-                ..default()
-            },
-            Transform::from_xyz(spawn_position.x, spawn_position.y, 2.0)
-                .with_rotation(Quat::from_rotation_z(projectile_rotation)),
-            Projectile,
-            config.projectile_type,
-            ProjectileData::new(config.damage, config.speed, config.lifetime),
-            Velocity {
-                x: config.speed * direction,
-                y: 0.0,
-            },
-            crate::systems::collision::CollisionBox::new(config.collision_size),
-            ProjectileVisualMotion {
-                base_scale: Vec3::ONE,
-                pulse_speed: config.pulse_speed,
-                pulse_amount: config.pulse_amount,
-                spin_speed: config.spin_speed,
-            },
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Sprite {
-                    color: config.aura_color,
-                    custom_size: Some(config.aura_size),
-                    ..default()
-                },
-                Transform::from_translation(aura_offset),
-            ));
-
-            parent.spawn((
-                Sprite {
-                    color: config.accent_color,
-                    custom_size: Some(config.accent_size),
-                    ..default()
-                },
-                Transform::from_translation(accent_offset)
-                    .with_rotation(Quat::from_rotation_z(accent_rotation)),
-            ));
-        });
 }
 
 fn slash_feedback_for_style(
@@ -1323,7 +763,13 @@ fn spawn_knife_slash(
             preset.hitbox_size,
         );
     }
-    let color = if overedge_enabled {
+    let color = if sheets.is_none() {
+        if overedge_enabled {
+            Color::srgb_u8(251, 137, 243)
+        } else {
+            spells::VIOLET
+        }
+    } else if overedge_enabled {
         Color::srgb_u8(255, 60, 35)
     } else {
         match attack_style {
@@ -1335,6 +781,8 @@ fn spawn_knife_slash(
     };
     commands.spawn((
         trails::Trail {
+            owner: pending.owner,
+            serial: pending.serial,
             style: attack_style,
             facing,
             color,
@@ -1596,7 +1044,6 @@ fn apply_attack_movement(
             if velocity.x.signum() != direction || velocity.x.abs() < target.abs() {
                 velocity.x = target;
             }
-            velocity.y = velocity.y.max(24.0);
         }
         AttackAnimationStyle::GroundLightRow(3) => {
             velocity.x = velocity.x * 0.28 + direction * 172.0;
@@ -1608,7 +1055,6 @@ fn apply_attack_movement(
         }
         AttackAnimationStyle::GroundLightRow(5) => {
             velocity.x = velocity.x * 0.42 + direction * 110.0;
-            velocity.y = velocity.y.max(82.0);
         }
         AttackAnimationStyle::GroundLightRow(_) | AttackAnimationStyle::GroundLight => {
             let target = direction * (96.0 + combo_step as f32 * 18.0);
@@ -1726,7 +1172,7 @@ fn attack_momentum_for_style(style: AttackAnimationStyle, facing: f32) -> Option
             Some(AttackMomentum::new(direction, 135.0, 0.08, 2.8, 0.0, 0.0))
         }
         AttackAnimationStyle::GroundLightRow(5) => {
-            Some(AttackMomentum::new(direction, 90.0, 0.10, 2.6, 62.0, 0.07))
+            Some(AttackMomentum::new(direction, 90.0, 0.10, 2.6, 0.0, 0.0))
         }
         AttackAnimationStyle::HeavyRefRow(3) => {
             Some(AttackMomentum::new(direction, 104.0, 0.10, 2.4, 0.0, 0.0))
@@ -1777,139 +1223,10 @@ fn attack_momentum_for_style(style: AttackAnimationStyle, facing: f32) -> Option
     }
 }
 
-fn perform_knife_attack(
-    commands: &mut Commands,
-    runtime: &mut KnifeComboRuntime,
-    attack_animation: &mut AttackAnimationState,
-    reference_vfx_query: &Query<(Entity, &AttackReferenceActionVfx)>,
-    request: KnifeAttackRequest,
-) {
-    let max_combo_steps = request.knife_tuning.max_combo_steps.max(1);
-    let base_style =
-        normalize_attack_style_for_overedge(request.requested_style, request.overedge_enabled);
-    let combo_family = attack_combo_family(base_style);
-    let same_combo_family = runtime.combo_family == Some(combo_family);
-    let combo_step = if base_style == AttackAnimationStyle::OveredgeHeavy {
-        max_combo_steps
-    } else if runtime.combo_reset_timer <= 0.0
-        || runtime.combo_step >= max_combo_steps
-        || !same_combo_family
-    {
-        1
-    } else {
-        runtime.combo_step + 1
-    };
-    let attack_style = if request.overedge_enabled && base_style.is_overedge_light() {
-        match combo_step {
-            1 => AttackAnimationStyle::OveredgeLight1,
-            2 => AttackAnimationStyle::OveredgeLight2,
-            _ => AttackAnimationStyle::OveredgeLight3,
-        }
-    } else {
-        base_style
-    };
-    let attack_style = if request.overedge_enabled {
-        resolve_overedge_reference_visual_style(runtime, attack_style)
-    } else {
-        resolve_reference_visual_style(runtime, attack_style)
-    };
-    runtime.combo_step = combo_step;
-    runtime.combo_family = Some(combo_family);
-    runtime.queued_attack = None;
-
-    let preset = knife_attack_preset_for_style(combo_step, request.overedge_enabled, attack_style);
-    runtime.cooldown = preset.cooldown.max(attack_cooldown_floor(attack_style));
-    let bow = request.sprite_sheets.is_some() && super::bow::is_shot(attack_style);
-    if bow {
-        runtime.cooldown = super::bow::DURATION;
-    }
-    // Long actions (especially ultimates) must not discard their own buffer.
-    runtime.combo_reset_timer = request
-        .knife_tuning
-        .combo_reset_window_secs
-        .max(runtime.cooldown + 0.30);
-    let player_visual_style = stable_player_visual_style(attack_style);
-    let animation_duration = if bow {
-        super::bow::DURATION
-    } else if request.sprite_sheets.is_some() && player_visual_style.uses_reference_sheet() {
-        // Shirou's reference attacks must show their strike and recovery before
-        // a buffered combo can start. The old fixed 9 * 70ms duration meant a
-        // 220ms jab was cancelled while still displaying its anticipation.
-        runtime.cooldown
-    } else {
-        overedge_animation_duration(player_visual_style).unwrap_or(preset.animation_duration_secs)
-    };
-    attack_animation.trigger_with_style(animation_duration, player_visual_style);
-
-    let facing = if request.facing_sign < 0.0 {
-        -1.0
-    } else if request.facing_sign > 0.0 {
-        1.0
-    } else if request.player_velocity.x < -5.0 {
-        -1.0
-    } else {
-        1.0
-    };
-
-    apply_attack_movement(
-        request.player_velocity,
-        request.player_state,
-        combo_step,
-        facing,
-        attack_style,
-    );
-    if let Some(momentum) = attack_momentum_for_style(attack_style, facing) {
-        commands.entity(request.player_entity).insert(momentum);
-    }
-    despawn_reference_action_vfx_for_owner(commands, request.player_entity, reference_vfx_query);
-    spawn_attack_reference_action_vfx(
-        commands,
-        request.player_entity,
-        request.player_transform,
-        request.player_sprite,
-        request.sprite_sheets,
-        facing,
-        attack_style,
-    );
-
-    let windup = if bow {
-        super::bow::RELEASE
-    } else if request.sprite_sheets.is_some()
-        && attack_style == AttackAnimationStyle::WeaponProjRefRow(4)
-    {
-        animation_duration * 4. / 6.
-    } else {
-        preset.windup_secs
-    };
-    if request.sprite_sheets.is_some() {
-        // The pose and pending hit also tick on the first Update. Keep buffered
-        // attacks adjacent even when the previous action ends between frames.
-        runtime.cooldown = (runtime.cooldown - request.frame_delta).max(0.);
-        commands
-            .entity(request.player_entity)
-            .insert(action::Action {
-                style: attack_style,
-                facing,
-                serial: attack_animation.trigger_serial,
-                windup,
-            });
-    }
-    commands.spawn((PendingKnifeAttack {
-        owner: request.player_entity,
-        timer: Timer::from_seconds(windup, TimerMode::Once),
-        combo_step,
-        facing,
-        is_crouching: request.player_state.is_crouching,
-        overedge_enabled: request.overedge_enabled,
-        attack_style,
-    },));
-}
-
 /// 玩家发射投射物。
 pub fn player_shoot_projectile(
     mut commands: Commands,
-    keyboard: Res<ButtonInput<KeyCode>>,
-    game_input: Option<Res<crate::systems::input::GameInput>>,
+    game_input: Res<GameInput>,
     player_query: Query<PlayerProjectileItem, With<Player>>,
     mut cooldown: Local<f32>,
     time: Res<Time>,
@@ -1917,11 +1234,7 @@ pub fn player_shoot_projectile(
 ) {
     *cooldown -= time.delta_secs();
 
-    let projectile_pressed = game_input
-        .as_deref()
-        .map(|input| input.action2_pressed_this_frame)
-        .unwrap_or(false)
-        || keyboard.just_pressed(KeyCode::KeyX);
+    let projectile_pressed = game_input.action2_pressed_this_frame;
     let overedge_active = shroud_query
         .iter()
         .next()
@@ -1942,235 +1255,208 @@ pub fn player_shoot_projectile(
 
         let facing_sign = facing.copied().unwrap_or_default().sign();
 
-        let config = projectile_config(false);
-        *cooldown = config.cooldown;
-
-        let spawn_position = Vec3::new(
-            player_transform.translation.x + PROJECTILE_MUZZLE_X_OFFSET * facing_sign,
-            player_transform.translation.y + PROJECTILE_MUZZLE_Y_OFFSET,
-            2.0,
-        );
-
-        spawn_projectile_with_style(&mut commands, spawn_position, config, facing_sign);
+        *cooldown = 0.25;
+        spells::cast(&mut commands, player_transform.translation, facing_sign, 1);
     }
 }
 
-/// 玩家近战刀攻击：
-/// 支持轻量三段连击与输入缓冲。
-/// 也支持 Reference Board 攻击模组（Shift+V 未激活时）。
+/// A single fixed-step decision for both characters. The state clock is also
+/// the recovery lock. Only an accepted follow-up can occupy the buffer.
 pub fn player_knife_attack(
     mut commands: Commands,
     mut player_query: Query<PlayerKnifeAttackItem, With<Player>>,
     reference_vfx_query: Query<(Entity, &AttackReferenceActionVfx)>,
-    resources: KnifeAttackResources,
+    mut input: ResMut<GameInput>,
+    tuning: Option<Res<GameplayTuning>>,
+    time: Res<Time>,
 ) {
-    let KnifeAttackResources {
-        keyboard,
-        game_input,
-        tuning,
-        mut runtime,
-        time,
-    } = resources;
-    let default_tuning = GameplayTuning::default();
-    let knife_tuning = &tuning.as_deref().unwrap_or(&default_tuning).knife;
-
-    runtime.cooldown = (runtime.cooldown - time.delta_secs()).max(0.0);
-    runtime.combo_reset_timer = (runtime.combo_reset_timer - time.delta_secs()).max(0.0);
-
-    if runtime.combo_reset_timer <= 0.0 {
-        runtime.combo_step = 0;
-        runtime.combo_family = None;
-        runtime.queued_attack = None;
-        reset_reference_visual_steps(&mut runtime);
+    use AttackAnimationStyle::*;
+    if let Some((_, seconds)) = &mut input.combat.notice {
+        *seconds -= time.delta_secs();
+        if *seconds <= 0. {
+            input.combat.notice = None;
+        }
     }
-
-    let Some((
-        player_entity,
-        player_transform,
-        player_sprite,
-        sprite_sheets,
-        mut player_velocity,
-        player_state,
+    let press = input
+        .combat
+        .pressed
+        .take()
+        .filter(|p| p.intent != Intent::Release);
+    let Ok((
+        owner,
+        transform,
+        sprite,
+        sheets,
+        mut velocity,
+        state,
         facing,
-        shroud,
-        mut attack_animation,
-    )) = player_query.iter_mut().next()
+        mut shroud,
+        mut animation,
+        mut action,
+        traversal,
+    )) = player_query.single_mut()
     else {
+        input.combat.queued = None;
         return;
     };
-
-    if attack_animation.is_added() {
-        *runtime = KnifeComboRuntime::default();
+    if animation.is_added() {
+        input.combat.queued = None;
     }
-    if attack_animation.style == AttackAnimationStyle::OveredgeRelease
-        && attack_animation.is_active()
-    {
-        runtime.cooldown = runtime.cooldown.max(attack_animation.remaining);
-        runtime.combo_reset_timer = runtime.combo_reset_timer.max(runtime.cooldown + 0.30);
+    if traversal.is_some_and(LedgeTraversal::is_active) || input.pause {
+        input.combat.queued = None;
+        return;
     }
-    let overedge_enabled = shroud.is_released;
-    let is_airborne = !player_state.is_grounded;
-    let is_crouching = player_state.is_crouching;
-
-    let shift_is_pressed = shift_pressed(&keyboard);
-    let reference_row_attack = reference_attack_row_key(&keyboard).map(|row| {
-        if shift_is_pressed {
-            AttackAnimationStyle::HeavyRefRow(row)
-        } else if is_airborne {
-            AttackAnimationStyle::AirComboRow(row)
-        } else if is_crouching {
-            AttackAnimationStyle::MobilityRefRow(direct_mobility_row(row))
-        } else {
-            AttackAnimationStyle::GroundLightRow(row)
-        }
-    });
-    let light_attack_pressed = game_input
+    if let Some(a) = action.as_deref_mut() {
+        a.combo_remaining = (a.combo_remaining - time.delta_secs()).max(0.);
+    }
+    let previous = action
         .as_deref()
-        .map(|input| input.action1_pressed_this_frame)
-        .unwrap_or(false)
-        || keyboard.just_pressed(KeyCode::KeyL);
-    let heavy_attack_pressed = keyboard.just_pressed(KeyCode::KeyK);
-    // A tap still opens the melee combo. Holding J requests exactly one
-    // follow-up shot, using the same cooldown and input buffer as X.
-    let held_before = runtime.light_hold;
-    runtime.light_hold = if keyboard.pressed(KeyCode::KeyJ) {
-        held_before + time.delta_secs()
-    } else {
-        0.
+        .filter(|a| a.serial == animation.trigger_serial);
+    let Some(press) = input.combat.queued.take().or(press) else {
+        return;
     };
-    let held_shot = sprite_sheets.is_some()
-        && !is_crouching
-        && held_before < 0.30
-        && runtime.light_hold >= 0.30;
-    let projectile_pressed = held_shot
-        || game_input
-            .as_deref()
-            .map(|input| input.action2_pressed_this_frame)
-            .unwrap_or(false)
-        || keyboard.just_pressed(KeyCode::KeyX);
-
-    // 解析请求的攻击样式
-    let requested_attack: Option<AttackAnimationStyle> =
-        if let Some(attack_style) = reference_row_attack {
-            Some(attack_style)
-        } else if heavy_attack_pressed {
-            if is_crouching {
-                Some(AttackAnimationStyle::UltimateRef)
-            } else {
-                Some(AttackAnimationStyle::HeavyRef)
-            }
-        } else if projectile_pressed {
-            if shift_is_pressed {
-                Some(AttackAnimationStyle::NinjutsuRefRow(4))
-            } else if is_crouching {
-                Some(AttackAnimationStyle::WeaponProjRef)
-            } else {
-                Some(AttackAnimationStyle::NinjutsuRef)
-            }
-        } else if light_attack_pressed {
-            if is_airborne {
-                Some(AttackAnimationStyle::AirCombo)
-            } else if is_crouching {
-                Some(AttackAnimationStyle::MobilityRef)
-            } else {
-                Some(AttackAnimationStyle::GroundLight)
-            }
-        } else {
-            None
-        };
-
-    if let Some(attack_style) = requested_attack {
-        let attack_style = normalize_attack_style_for_overedge(attack_style, overedge_enabled);
-        if runtime.cooldown <= 0.0 {
-            let facing_sign = facing.copied().unwrap_or_default().sign();
-            perform_knife_attack(
-                &mut commands,
-                &mut runtime,
-                &mut attack_animation,
-                &reference_vfx_query,
-                KnifeAttackRequest {
-                    frame_delta: time.delta_secs(),
-                    player_entity,
-                    player_transform,
-                    player_sprite,
-                    sprite_sheets,
-                    player_velocity: &mut player_velocity,
-                    player_state,
-                    facing_sign,
-                    knife_tuning,
-                    overedge_enabled,
-                    requested_style: attack_style,
-                },
-            );
+    if press.intent == Intent::Ultimate {
+        if !shroud.is_released {
+            input.combat.notify("Ultimate requires Overedge");
             return;
         }
-
-        let combo_buffer_window = if attack_style.uses_reference_sheet() {
-            knife_tuning
-                .combo_buffer_window_secs
-                .max(REFERENCE_ATTACK_FRAME_SECS * 8.0)
-        } else {
-            knife_tuning.combo_buffer_window_secs
-        };
-        if runtime.cooldown <= combo_buffer_window {
-            runtime.queued_attack = Some(attack_style);
+        if shroud.ultimate_used {
+            input.combat.notify("Ultimate already used");
+            return;
         }
     }
-
-    if let Some(attack_style) = runtime.queued_attack
-        && runtime.cooldown <= 0.0
-    {
-        let facing_sign = facing.copied().unwrap_or_default().sign();
-        perform_knife_attack(
-            &mut commands,
-            &mut runtime,
-            &mut attack_animation,
-            &reference_vfx_query,
-            KnifeAttackRequest {
-                frame_delta: time.delta_secs(),
-                player_entity,
-                player_transform,
-                player_sprite,
-                sprite_sheets,
-                player_velocity: &mut player_velocity,
-                player_state,
-                facing_sign,
-                knife_tuning,
-                overedge_enabled,
-                requested_style: attack_style,
-            },
-        );
+    let defaults = GameplayTuning::default();
+    let knife = &tuning.as_deref().unwrap_or(&defaults).knife;
+    let active = animation.is_active();
+    let next = routes::resolve(press, state, previous, shroud.is_released, active);
+    let style = next.style;
+    let step = next.step.min(knife.max_combo_steps.max(1));
+    if active {
+        let elapsed = animation.duration - animation.remaining;
+        let cancel_at = previous.and_then(|a| match (a.style, style) {
+            (GroundLightRow(1 | 2), GroundLightRow(2 | 3) | HeavyRefRow(2 | 5))
+            | (AirComboRow(1 | 2 | 4), AirComboRow(2..=5))
+                if a.connected =>
+            {
+                Some(a.windup + 0.05)
+            }
+            (MobilityRefRow(1..=3), NinjutsuRefRow(4) | MobilityRefRow(4)) => Some(0.10),
+            _ => None,
+        });
+        if cancel_at.is_none_or(|start| elapsed + 1e-6 < start) {
+            let frames = match animation.style {
+                HeavyRefRow(_) | UltimateRefRow(_) | WeaponProjRefRow(_) | NinjutsuRefRow(_) => 8.,
+                _ => 6.,
+            };
+            if cancel_at.is_some()
+                || animation.remaining <= knife.combo_buffer_window_secs.min(frames / 60.) + 1e-6
+            {
+                input.combat.queued = Some(press);
+            }
+            return;
+        }
     }
+    if press.intent == Intent::Ultimate {
+        shroud.ultimate_used = true;
+        input.combat.notice = None;
+    }
+    let overedge_enabled = shroud.is_released;
+    let preset = knife_attack_preset_for_style(step, overedge_enabled, style);
+    let bow = sheets.is_some() && super::bow::is_shot(style);
+    let duration = if bow {
+        super::bow::DURATION
+    } else {
+        preset
+            .cooldown
+            .max(reference_action_lock_floor(style).unwrap_or_default())
+    };
+    let windup = if bow {
+        super::bow::RELEASE
+    } else if sheets.is_some() && style == WeaponProjRefRow(4) {
+        duration * 4. / 6.
+    } else {
+        preset.windup_secs
+    };
+    let facing = if press.horizontal != 0 {
+        press.horizontal as f32
+    } else {
+        facing.copied().unwrap_or_default().sign()
+    };
+    animation.trigger_with_style(duration, stable_player_visual_style(style));
+    let serial = animation.trigger_serial;
+    apply_attack_movement(&mut velocity, state, step, facing, style);
+    if !press.classic
+        && state.is_grounded
+        && press.horizontal == 0
+        && matches!(style, HeavyRefRow(_))
+    {
+        velocity.x = 0.;
+    }
+    let mut actor = commands.entity(owner);
+    if let Some(momentum) = attack_momentum_for_style(style, facing)
+        && (press.classic || press.horizontal != 0 || style != HeavyRefRow(5))
+    {
+        actor.insert(momentum);
+    } else {
+        actor.remove::<AttackMomentum>();
+    }
+    actor.insert(action::Action {
+        style,
+        facing,
+        serial,
+        windup,
+        connected: false,
+        combo_remaining: knife.combo_reset_window_secs.max(duration + 0.30),
+    });
+    despawn_reference_action_vfx_for_owner(&mut commands, owner, &reference_vfx_query);
+    spawn_attack_reference_action_vfx(
+        &mut commands,
+        owner,
+        transform,
+        sprite,
+        sheets,
+        facing,
+        style,
+    );
+    commands.spawn(PendingKnifeAttack {
+        owner,
+        serial,
+        combo_step: step,
+        facing,
+        is_crouching: style != GroundLightRow(5)
+            && state.is_grounded
+            && (press.down || (press.classic && state.is_crouching)),
+        overedge_enabled,
+        attack_style: style,
+    });
 }
 
 type AttackOwner<'a> = (
     &'a Transform,
     Option<&'a SpriteAnimationSheets>,
-    Option<&'a AttackAnimationState>,
+    &'a AttackAnimationState,
+    &'a action::Action,
 );
 
 pub fn resolve_pending_knife_attacks(
     mut commands: Commands,
-    time: Res<Time>,
-    mut pending_query: Query<(Entity, &mut PendingKnifeAttack)>,
+    pending_query: Query<(Entity, &PendingKnifeAttack)>,
     player_query: Query<AttackOwner, With<Player>>,
 ) {
-    for (pending_entity, mut pending) in pending_query.iter_mut() {
-        pending.timer.tick(time.delta());
-        if !pending.timer.just_finished() && !pending.timer.is_finished() {
-            continue;
-        }
-
-        let Ok((player_transform, sheets, animation)) = player_query.get(pending.owner) else {
+    for (pending_entity, pending) in &pending_query {
+        let Ok((player_transform, sheets, animation, action)) = player_query.get(pending.owner)
+        else {
             commands.entity(pending_entity).despawn();
             continue;
         };
-
-        // A shroud release can interrupt the windup before the hit exists.
-        if animation
-            .is_some_and(|a| a.style == AttackAnimationStyle::OveredgeRelease && a.is_active())
+        if pending.serial != animation.trigger_serial
+            || action.serial != pending.serial
+            || !animation.is_active()
         {
             commands.entity(pending_entity).despawn();
+            continue;
+        }
+        if animation.duration - animation.remaining + 1e-6 < action.windup {
             continue;
         }
         commands.spawn(AudioTrigger::new(SoundType::Swing));
@@ -2182,24 +1468,19 @@ pub fn resolve_pending_knife_attacks(
                         | AttackAnimationStyle::NinjutsuRefRow(4)
                 ))
         {
-            super::bow::release(&mut commands, player_transform.translation, &pending);
+            super::bow::release(&mut commands, player_transform.translation, pending);
         } else if matches!(
             pending.attack_style,
             AttackAnimationStyle::NinjutsuRef | AttackAnimationStyle::NinjutsuRefRow(_)
         ) {
-            let spawn_position = Vec3::new(
-                player_transform.translation.x + PROJECTILE_MUZZLE_X_OFFSET * pending.facing,
-                player_transform.translation.y + PROJECTILE_MUZZLE_Y_OFFSET,
-                2.0,
-            );
-            spawn_projectile_with_style(
+            spells::cast(
                 &mut commands,
-                spawn_position,
-                projectile_config_for_attack_style(pending.attack_style),
+                player_transform.translation,
                 pending.facing,
+                pending.attack_style.reference_row().unwrap_or(1),
             );
         } else {
-            spawn_knife_slash(&mut commands, player_transform, &pending, sheets);
+            spawn_knife_slash(&mut commands, player_transform, pending, sheets);
         }
         commands.entity(pending_entity).despawn();
     }
@@ -2213,17 +1494,16 @@ pub fn update_projectiles(
             &Velocity,
             &mut ProjectileData,
             Option<&super::bow::ProjectedArrow>,
+            Option<&spells::Spell>,
         ),
         With<Projectile>,
     >,
     time: Res<Time>,
 ) {
-    for (mut transform, velocity, mut data, arrow) in projectile_query.iter_mut() {
-        if let Some(arrow) = arrow {
-            let distance = data.elapsed * data.speed;
-            transform.translation.y +=
-                arrow.lift(distance + data.speed * time.delta_secs()) - arrow.lift(distance);
-        }
+    for (mut transform, velocity, mut data, arrow, spell) in projectile_query.iter_mut() {
+        let distance = data.elapsed * data.speed;
+        let lift = |d| arrow.map_or_else(|| spell.map_or(0., |s| s.lift(d)), |a| a.lift(d));
+        transform.translation.y += lift(distance + data.speed * time.delta_secs()) - lift(distance);
         transform.translation.x += velocity.x * time.delta_secs();
         transform.translation.y += velocity.y * time.delta_secs();
         data.elapsed += time.delta_secs();
@@ -2239,21 +1519,6 @@ pub fn update_enemy_projectiles(
         transform.translation.x += velocity.x * time.delta_secs();
         transform.translation.y += velocity.y * time.delta_secs();
         data.elapsed += time.delta_secs();
-    }
-}
-
-/// 投射物视觉动画：轻微脉冲 + 旋转，让法术弹更有魔术感。
-pub fn animate_projectile_visuals(
-    time: Res<Time>,
-    mut query: Query<(&ProjectileVisualMotion, &mut Transform), With<Projectile>>,
-) {
-    let elapsed = time.elapsed_secs();
-    let delta = time.delta_secs();
-
-    for (motion, mut transform) in query.iter_mut() {
-        let pulse = 1.0 + motion.pulse_amount * (elapsed * motion.pulse_speed).sin();
-        transform.scale = motion.base_scale * pulse;
-        transform.rotate_z(motion.spin_speed * delta);
     }
 }
 
@@ -2413,6 +1678,7 @@ pub fn knife_enemy_collision(
     mut damage_writer: MessageWriter<DamageEvent>,
     mut camera_impulse_writer: MessageWriter<CameraImpulseEvent>,
     mut slashes: Slashes,
+    mut actions: Query<&mut action::Action>,
     mut enemies: StrikeTargets,
     mut hit_stop: Option<ResMut<HitStopState>>,
 ) {
@@ -2463,6 +1729,11 @@ pub fn knife_enemy_collision(
                     continue;
                 }
                 trace.connected = true;
+                if let Ok(mut action) = actions.get_mut(trace.owner)
+                    && action.serial == trace.serial
+                {
+                    action.connected = true;
+                }
             }
             commands.spawn(AudioTrigger::new(if weight >= 5. {
                 SoundType::Smash
@@ -2540,14 +1811,18 @@ pub fn projectile_enemy_collision(
                     }
                 }
             }
-            if let Ok(arrow) = arrows.get(id) {
+            {
                 let (color, radius, sound) = if blocked {
                     (Color::srgb_u8(99, 191, 255), 26., SoundType::Guard)
                 } else {
                     if let Some(stop) = stop.as_deref_mut() {
                         stop.trigger(0.032, 0.18);
                     }
-                    (arrow.color, 62., SoundType::Hit)
+                    (
+                        arrows.get(id).map_or(spells::VIOLET, |a| a.color),
+                        62.,
+                        SoundType::Hit,
+                    )
                 };
                 super::bow::flash(&mut commands, contact.center().extend(3.), radius, color);
                 commands.spawn(AudioTrigger::new(sound));

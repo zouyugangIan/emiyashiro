@@ -2,38 +2,15 @@
 
 [游戏设计与操作](../README.md) · [开发与关卡维护](development.md)
 
-先按角色选素材。士郎使用图集，部分帧由独立矩形替换。樱使用逐张 PNG。两人共享攻击状态，切帧方式各自独立。
+两人共享 7 组 30 行招式。完整键位见[战斗操作与连段](combat-controls.md)。[选招](../src/systems/combat/routes.rs)确定动作行，[战斗系统](../src/systems/combat.rs)记录起手方向、动作序号与前摇。固定步推进攻击剩余时间，渲染只读取时间线。攻击被解放或抓边打断时，旧序号的待发判定作废。
 
-## 动作从输入到画面
+## 士郎的攻击帧
 
-1. [combat.rs](../src/systems/combat.rs) 根据按键、空中或蹲下状态确定招式，处理连段、前摇、位移、命中框与特效。逐招名称和用途见 [攻击行表](../assets/images/characters/reference/hf_shirou_attack_rows.json)。
-2. [presentation.rs](../src/plugins/presentation.rs) 先同步朝向，再更新攻击计时。士郎随后选择动作、推进图集帧。樱在攻击计时更新后按独立序列切图。
-3. 检查动作衔接时，先确认输入选中的 `AttackAnimationStyle`，再核对播放器最终选用的素材。输入行、特效行和角色身体帧可能不同。
+[参考行表](../assets/images/characters/reference/hf_shirou_attack_rows.json)收录 224 个参考格。地面、空中、重击各 5 行，每行 8 格。忍术 4 行、奥义 3 行，每行 8 格。机动和武器投影各 4 行，每行 6 格。表中的 70 毫秒用于预览，实际节拍见 [Action](../src/systems/combat/action.rs)。
 
-### 士郎的招式表
-
-下表为普通状态。规格按列 × 行表示，行号从 1 开始。每个标准参考格为 256 × 256 px。
-
-共 7 组、30 行、224 个参考格。表中效果按行号排列。直接选招时，`Y/U/I/O/P` 依次对应第 1 至 5 行。
-
-| 动作 | 规格 | 循环与选招 | 逐行效果 |
-| --- | --- | --- | --- |
-| 地面轻击 | 8 × 5 | 地面 `J/Z/L`，可直接选行 | 快刺、上挑、长突刺、低位环扫、月牙挑飞 |
-| 重击 | 8 × 5 | `K`，按住 `Shift` 选行 | 下劈、纵斩、长枪突进、低旋斩、爆发 |
-| 空中连击 | 8 × 5 | 空中 `J/Z/L`，可直接选行 | 滞空斩、前刺、俯冲、回旋、重坠 |
-| 机动 | 6 × 4 | 蹲下轻击轮换 1、2 行，蹲下选行时 `P` 同 `O` | 冲刺、滑步、后撤残影、腾空踢 |
-| 忍术与弓 | 8 × 4 | `X` 轮换 1–3 行，`Shift+X` 选第 4 行 | 火矢、风刃、雷柱、影斩 |
-| 奥义 | 8 × 3 | 蹲下 `K` | 剑雨、交叉斩、金色投影场 |
-| 武器投影 | 6 × 4 | 蹲下 `X` | 短剑、双刃、长剑、弓形速射 |
-
-### 1P 动作复核与实装
-
-- **出招节拍。** [Action](../src/systems/combat/action.rs) 用攻击序号、起手方向和前摇定位接触帧。输入缓存可在收招时接续，长奥义结束前仍保留连段。地面、跳跃和蹲姿各自恢复到基础图集。行表中的 70 ms 供素材预览使用。
-- **身体与特效。** 突刺、低扫使用修复帧。滑步和冲刺避开断肢格，腾空踢只取离墙姿势。遇到纯特效格，身体保持有效姿势，爆发图另在命中位置播放。[轨迹](../src/systems/combat/trails.rs) 根据判定范围和起手朝向绘制，打中多人时每个目标扣血一次，震屏和顿帧只触发一次。
-- **投射。** 站立或空中按住 `J` 达 0.30 秒会追加一次投射请求。前三段共用修复弓姿，在第 6 帧（0.40 秒）放箭。影斩使用第 4 行身体和残影。武器投影末段在第 5 帧射出金箭。[五种投射物](../src/systems/bow.rs) 各有速度和碰撞范围，碰到护盾即消散。
-- **反馈。** 挥空、普通命中、重击和格挡分别播放声音。受击可中断普通怪物的蓄力，打在首领护盾上只显示蓝色火花。保护解除后，命中反馈随招式强度变化。
-
-Overedge 的开启条件与计时见 [shirou.rs](../src/systems/shirou.rs)，特殊选行顺序见 `combat.rs` 中的 `OVEREDGE_*_ROWS`。调整时分别验证普通状态、开启瞬间和效果结束后的第一击。
+- 地面第 5 行原图混入俯冲姿势和上行残影，实战用第 2 行上挑身体配合挑飞轨迹。滑步、冲刺、腾空踢和影斩避开残缺格、墙体和纯特效格。
+- 前三种弓击使用修复弓姿，640 毫秒内第 400 毫秒离弦。武器投影末段第 5 格发射金箭。仅在判定时生成[箭矢](../src/systems/bow.rs)，长按轻击不触发投射。
+- [轨迹](../src/systems/combat/trails.rs)按起手方向绘制，同一刀对每个目标最多造成一次伤害。只由首个有效命中触发顿帧和震屏。
 
 ## 士郎的图集
 
@@ -42,15 +19,15 @@ Overedge 的开启条件与计时见 [shirou.rs](../src/systems/shirou.rs)，特
 - **修复帧。** [shirou_repaired](../assets/images/characters/shirou_repaired) 下的 `locomotion.png` 有 16 帧，`bow.png` 有 8 帧拉弓和收弓姿势。`ground_attacks.png` 有 8 帧突刺和 8 帧低扫，替换轻击第 3、4 行。第 1、2、5 行来自 `reference/v2_generated/rows/`。冲刺第 5 帧和滑步第 3 帧用相邻完整姿势替代。
 - **边界与原点。** 修复图不能按标准格等分。[authored_sprite.rs](../src/systems/authored_sprite.rs) 读取同名 JSON 中的矩形、身体原点和缩放值。换图时同步更新 JSON，左右转身后脚底要贴合碰撞体底边。新增图集还需更新 [asset_paths.rs](../src/asset_paths.rs) 和 [core.rs](../src/plugins/core.rs)。
 
-## 樱的图片序列
+## 樱的学院装图集
 
-[构建脚本](../scripts/build_sakura_jk_attack_frames.py) 从 `assets/images/characters/sakura_jk/` 读取 `base_movement_v3.png` 和 `modules/` 下的七组源图。源图统一朝右，按行从左向右排列，单元边缘留透明间距。
+[八张透明图集](../assets/images/characters/sakura/)共 136 个独立姿势。基础动作包括四帧待机、八帧跑步、起跳、滞空、下落和蹲姿。其余七组覆盖[全部 30 行](../assets/images/characters/sakura_attack_rows.json)，每行四个独立姿势。旧的逐张 PNG 和重复整行的生成脚本已退役。
 
-8 张基础动作输出到 `sakura_jk/base_frames/`，224 张攻击帧和 [清单](../assets/images/characters/sakura_attack/frames/manifest.json) 输出到 `sakura_attack/frames/`。每张 256 × 256 px。[播放器](../src/systems/image_sequence_animation.rs) 切换独立图片，进入状态立即显示首帧，卡顿时补进度。不要给樱挂 `TextureAtlas`。
+[播放器](../src/systems/image_sequence_animation.rs)按实际招式读取对应行。普通轻击用第二格接触，远程前三段用第三格释放，影斩用第二格。[法术](../src/systems/combat/spells.rs)独立于身体绘制。武器投影末段为近战枪刺。
 
-## 重建与检查
+每张 PNG 对应同名 JSON。`rect` 是左上角到右下角的像素范围，不含右、下边界。`origin` 标记横向身体中心及脚底基线。相邻动作在不同高度越过列边界时，`extension` 单独补画同一姿势的延伸部分，翻转时共用原点。换图时同步维护这些坐标、[路径](../src/asset_paths.rs)和接触帧。[生成提示词](sakura-art-prompts.md)随项目保存。
 
-在仓库根目录使用安装了 Pillow 的 Python 3。士郎的参考图检查和修复图检查覆盖不同文件，换图后都要运行。
+## 检查
 
 ```bash
 python3 scripts/split_hf_shirou_attack_atlases.py --dry-run --fail-on-edge-contact
@@ -59,16 +36,7 @@ python3 scripts/audit_shirou_repaired.py
 cargo test --lib reference_attack_assets_tests
 ```
 
-需要拆出参考帧时执行 `python3 scripts/split_hf_shirou_attack_atlases.py --out tmp/hf_shirou_attack_frames`。检查 `tmp/hf_shirou_attack_audit/report.json` 与 `tmp/shirou_repaired_review/` 的预览。透明孔洞可能来自特效，也可能来自角色缺损，应对照实际播放帧判断。
-
-仅在樱的源图变更后运行以下第一行，它会覆盖输出帧和清单。只验证现有文件时执行第二行。
-
-```bash
-python3 scripts/build_sakura_jk_attack_frames.py
-cargo test --lib sakura_attack_plan_has_all_standalone_runtime_images
-```
-
-试玩时检查转身是否横移、短跳落地是否滑帧、连段能否衔接、分身是否多出角色本体，以及两人切换动作时脚底是否漂移。
+透明孔洞警告可能来自特效，也可能来自角色缺损。对照实际使用的帧，检查左右转身时的脚底、投射物离手位置、追击衔接和打断后是否残留判定。
 
 <details>
 <summary>士郎修复图的原始生成记录（尺寸以 PNG 和同名 JSON 为准）</summary>
