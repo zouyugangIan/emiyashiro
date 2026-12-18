@@ -443,6 +443,7 @@ pub fn activate_map_enemies(
         commands.entity(enemy).insert((
             SkyLevelOwned,
             SkyEncounterEnemy {
+                stage,
                 arena: spawn.arena,
                 anchor_y: position.y,
             },
@@ -520,16 +521,24 @@ pub fn update_combat_gates(
         let pending = spawns
             .iter()
             .filter(|(spawn, _)| spawn.arena == arena)
-            .map(|(_, cell)| cell.map(|c| grid_translation(*c, 0.).x));
+            .map(|(_, cell)| cell.map(|c| grid_translation(*c, 0.)));
         let alive = enemies
             .iter()
             .filter(|(member, state, _)| member.arena == arena && state.is_alive)
-            .map(|(_, _, pose)| pose.map(|p| p.translation.x));
+            .map(|(_, _, pose)| pose.map(|p| p.translation));
         for target in pending.chain(alive) {
-            match target {
-                Some(tx) if tx < x - 24. => remaining.left += 1,
-                Some(tx) if tx > x + 24. => remaining.right += 1,
-                _ => remaining.nearby += 1,
+            let offset = target.unwrap_or(player.translation) - player.translation;
+            if offset.x < -24. {
+                remaining.left += 1;
+            } else if offset.x > 24. {
+                remaining.right += 1;
+            } else {
+                remaining.nearby += 1;
+            }
+            if offset.y > 72. {
+                remaining.above += 1;
+            } else if offset.y < -72. {
+                remaining.below += 1;
             }
         }
         if remaining.total() == 0 {

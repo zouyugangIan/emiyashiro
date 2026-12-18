@@ -226,7 +226,8 @@ fn sky_city_gameplay_entities_obey_encounter_contract() {
         *gates_per_arena
             .entry(field_value(gate, "arena").as_i64().expect("arena integer"))
             .or_default() += 1;
-        assert_eq!(gate["height"], 288);
+        let arena = field_value(gate, "arena").as_i64().unwrap();
+        assert_eq!(gate["height"], if arena == 3 { 288 } else { 19 * 32 });
     }
     assert_eq!(gates_per_arena, (1..=7).map(|arena| (arena, 2)).collect());
 
@@ -499,7 +500,11 @@ fn authored_enemy_keeps_floating_island_anchor_and_fights_bidirectionally() {
             .with_spawn_origin(400.0)
             .with_movement(60.0, 12.0, 0.0),
         Velocity { x: 0.0, y: 0.0 },
-        SkyEncounterEnemy { arena: 1, anchor_y },
+        SkyEncounterEnemy {
+            arena: 1,
+            anchor_y,
+            ..default()
+        },
     ));
     app.update();
 
@@ -701,6 +706,121 @@ mod traversal {
                     );
                     app.world_mut().despawn(id);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_spiral_can_be_climbed_and_exited_with_basic_movement() {
+        for stage in Stage::ALL {
+            let (mut app, surfaces) = level_for(stage);
+            let map = project_for(stage);
+            let entities = map["levels"][0]["layerInstances"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|l| l["__identifier"] == "Gameplay")
+                .unwrap()["entityInstances"]
+                .as_array()
+                .unwrap();
+            for arena in [1, 2, 4, 5, 6, 7] {
+                let mut gates: Vec<_> = entities
+                    .iter()
+                    .filter(|e| {
+                        e["__identifier"] == "CombatGate" && field_value(e, "arena") == arena
+                    })
+                    .map(|e| e["__grid"][0].as_f64().unwrap() as f32 * 32. + 16.)
+                    .collect();
+                gates.sort_by(f32::total_cmp);
+                let (left, right) = (gates[0], gates[1]);
+                let floor = surfaces
+                    .iter()
+                    .find(|s| s.left < left && s.left + s.width > right)
+                    .unwrap()
+                    .top;
+                let mut steps: Vec<_> = surfaces
+                    .iter()
+                    .filter(|s| s.left > left && s.left + s.width < right)
+                    .collect();
+                steps.sort_by(|a, b| a.top.total_cmp(&b.top));
+                assert!((4..=5).contains(&steps.len()));
+                let center = |s: &sky_level::SkySurface| s.left + s.width * 0.5;
+                let first = center(steps[0]);
+                let turn = center(steps[steps.len() - 2]);
+                assert!((turn - first).abs() > 10. * 32.);
+                let id = place(&mut app, first, floor);
+                // Jump at each overlap, crossing the middle gallery in reverse.
+                for (index, step) in [
+                    steps[0],
+                    steps[1],
+                    steps[steps.len() - 2],
+                    steps[steps.len() - 1],
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let target = if index < 2 { first } else { turn };
+                    // Walk across a continuous gallery, or jump its central break.
+                    if index == 2 {
+                        let gap = steps.len() == 5;
+                        let midpoint = (left + right) * 0.5;
+                        let sign = (turn - first).signum();
+                        let mut jumped = false;
+                        for _ in 0..240 {
+                            let x = feet(&app, id).x;
+                            let moving = (turn - x) * sign > 10.;
+                            let jump = gap && !jumped && (midpoint - x) * sign < 3.5 * 32.;
+                            jumped |= jump;
+                            *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                                move_right: moving && sign > 0.,
+                                move_left: moving && sign < 0.,
+                                jump: jumped,
+                                jump_pressed_this_frame: jump,
+                                ..default()
+                            };
+                            app.update();
+                            if !moving && app.world().get::<PlayerState>(id).unwrap().is_grounded {
+                                break;
+                            }
+                        }
+                        // A full running jump can also land on the next bend.
+                        if gap && feet(&app, id).y == step.top {
+                            continue;
+                        }
+                        assert_eq!(feet(&app, id).y, steps[1].top, "{stage:?} room {arena}");
+                    }
+                    assert!((feet(&app, id).x - target).abs() < 24.);
+                    *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                        jump: true,
+                        jump_pressed_this_frame: true,
+                        ..default()
+                    };
+                    for _ in 0..90 {
+                        app.update();
+                    }
+                    assert_eq!(
+                        feet(&app, id).y,
+                        step.top,
+                        "{stage:?} room {arena} step {index}"
+                    );
+                }
+                assert!(feet(&app, id).y - floor >= 12. * 32.);
+                for _ in 0..4 {
+                    if feet(&app, id).y == floor {
+                        break;
+                    }
+                    *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                        crouch: true,
+                        jump: true,
+                        jump_pressed_this_frame: true,
+                        ..default()
+                    };
+                    for _ in 0..60 {
+                        app.update();
+                    }
+                }
+                assert_eq!(feet(&app, id).y, floor);
+                app.world_mut().despawn(id);
             }
         }
     }

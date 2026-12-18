@@ -265,7 +265,7 @@ pub fn enemy_patrol_ai(
                 let y = home + (time.elapsed_secs() * 2.7 + state.hover_phase).sin() * 30.;
                 velocity.y = ((y - at.y) * 4.2).clamp(-140., 140.);
             }
-        } else if let Some(dash) = kind.dash(tuning, authored) {
+        } else if let Some(dash) = kind.dash(tuning, member) {
             if was_charging && state.dash_charge_timer <= 0. {
                 state.dash_active_timer = dash.duration;
                 state.attack_cooldown = dash.cooldown;
@@ -370,6 +370,11 @@ pub fn enemy_ranged_attack(
         }
 
         let to_player = player_transform.translation - enemy_transform.translation;
+        // A moth on the next switchback must be visible before it locks a shot.
+        if authored.is_some() && to_player.y.abs() > 224. {
+            enemy_state.cancel_attack();
+            continue;
+        }
         let distance = to_player.length();
         let direction_to_player = to_player.truncate().normalize_or_zero();
 

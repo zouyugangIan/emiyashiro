@@ -63,6 +63,9 @@ pub struct ArenaTargets {
     pub left: usize,
     pub right: usize,
     pub nearby: usize,
+    // Vertical counts overlap the horizontal breakdown.
+    pub above: usize,
+    pub below: usize,
 }
 
 impl ArenaTargets {
@@ -244,6 +247,7 @@ pub struct SkyEnemySpawnBundle {
 
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct SkyEncounterEnemy {
+    pub stage: Stage,
     pub arena: i32,
     pub anchor_y: f32,
 }

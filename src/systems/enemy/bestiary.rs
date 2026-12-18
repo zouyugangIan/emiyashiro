@@ -3,12 +3,17 @@
 use super::*;
 use bevy::sprite::Anchor;
 
-pub(super) const VOLLEY: [f32; 3] = [0., -0.27, 0.27];
 pub(super) fn angles(member: Option<&SkyEncounterEnemy>) -> &'static [f32] {
-    if member.is_some_and(|m| m.arena >= 4) {
-        &VOLLEY
-    } else {
-        &VOLLEY[..1]
+    let Some(member) = member.filter(|m| m.arena >= 4) else {
+        return &[0.];
+    };
+    match member.stage {
+        Stage::DuskCoast => &[0.],
+        Stage::TidalStation => &[-0.23, 0.23],
+        Stage::RedCanyon => &[0., -0.38, 0.38],
+        Stage::SkyCityOfWinds => &[0., -0.27, 0.27],
+        Stage::MoonCity => &[0., -0.15, 0.15],
+        Stage::InvertedHarbor => &[-0.42, -0.14, 0.14, 0.42],
     }
 }
 
@@ -39,12 +44,21 @@ impl From<SkyEnemyKind> for EnemyType {
 }
 
 impl EnemyType {
-    pub(super) fn dash(self, tuning: &EnemyDirectorTuning, authored: bool) -> Option<Dash> {
+    pub(super) fn dash(
+        self,
+        tuning: &EnemyDirectorTuning,
+        member: Option<&SkyEncounterEnemy>,
+    ) -> Option<Dash> {
         let shield = &tuning.heroic_spirit_behavior;
+        let stage = member.map(|m| m.stage);
         match self {
             Self::Slime => Some(Dash {
                 warning: 0.30,
-                duration: 0.32,
+                duration: if stage == Some(Stage::TidalStation) {
+                    0.44
+                } else {
+                    0.32
+                },
                 multiplier: tuning.slime_behavior.burst_speed_multiplier.max(1.) * 1.8,
                 cooldown: tuning.slime_behavior.burst_cooldown_secs.max(0.75),
                 recovery: 0.25,
@@ -52,9 +66,14 @@ impl EnemyType {
             Self::EnemyHeroicSpirit => Some(Dash {
                 warning: shield
                     .dash_charge_secs
-                    .max(if authored { 0.38 } else { 0.05 }),
+                    .max(if member.is_some() { 0.38 } else { 0.05 }),
                 duration: shield.dash_active_secs.max(0.08),
-                multiplier: shield.dash_speed_multiplier.max(1.2),
+                multiplier: shield.dash_speed_multiplier.max(1.2)
+                    * if stage == Some(Stage::MoonCity) {
+                        1.25
+                    } else {
+                        1.
+                    },
                 cooldown: shield.dash_cooldown_secs.max(0.6),
                 recovery: 0.36,
             }),
@@ -175,7 +194,7 @@ pub fn update_enemy_telegraph_visuals(
                             lines.line_2d(p, p + axis * 17., accent);
                         }
                     }
-                } else if let Some(dash) = kind.dash(tuning, member.is_some()) {
+                } else if let Some(dash) = kind.dash(tuning, member) {
                     direction = state.dash_direction;
                     let (l, r) = state.patrol_world_bounds();
                     let x = at.x + direction * state.base_speed * dash.multiplier * dash.duration;

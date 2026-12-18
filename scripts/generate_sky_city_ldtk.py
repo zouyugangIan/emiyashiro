@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 GRID = 32
@@ -308,6 +308,7 @@ class LevelPlan:
     checkpoints: list[int]
     enemies: list[tuple[int, str, int, float]]  # x, kind, arena, health
     arenas: list[tuple[int, int, int]]  # id, left, right
+    enemy_floors: dict[int, int] = field(default_factory=dict)  # stacked rooms, by column
 
 
 def windheart_plan() -> LevelPlan:
@@ -324,8 +325,6 @@ def windheart_plan() -> LevelPlan:
             (84, 92, 18),
             (102, 110, 13),
             (114, 123, 16),
-            (136, 144, 16),
-            (147, 155, 19),
             (166, 172, 15),
             (175, 181, 18),
             (184, 189, 21),
@@ -333,8 +332,6 @@ def windheart_plan() -> LevelPlan:
             (211, 220, 20),
             (230, 238, 14),
             (242, 251, 17),
-            (262, 270, 16),
-            (274, 283, 19),
             (294, 302, 15),
             (306, 315, 18),
             (326, 334, 17),
@@ -350,10 +347,8 @@ def windheart_plan() -> LevelPlan:
             (52, 14), (53, 14),
             (86, 18),
             (117, 16), (118, 16),
-            (149, 19),
             (215, 20), (216, 20),
             (247, 17),
-            (277, 19), (278, 19),
             (311, 18),
             (343, 20),
         ],
@@ -363,14 +358,10 @@ def windheart_plan() -> LevelPlan:
             (49, "Slime", 0, 1.0), (60, "Familiar", 0, 1.0),
             (74, "Slime", 0, 1.1), (88, "HeroicSpirit", 0, 0.8),
             (104, "Slime", 0, 1.1), (120, "Familiar", 0, 1.1),
-            (135, "Slime", 1, 1.2), (141, "Familiar", 1, 1.2),
-            (147, "Slime", 1, 1.3), (153, "HeroicSpirit", 1, 1.35),
             (169, "Slime", 0, 1.25), (179, "Familiar", 0, 1.2),
             (188, "HeroicSpirit", 0, 1.05), (201, "Familiar", 0, 1.25),
             (216, "Slime", 0, 1.35), (234, "Familiar", 0, 1.3),
             (248, "HeroicSpirit", 0, 1.15),
-            (263, "Slime", 2, 1.4), (269, "Familiar", 2, 1.35),
-            (275, "Slime", 2, 1.5), (281, "HeroicSpirit", 2, 1.55),
             (297, "Familiar", 0, 1.4), (312, "HeroicSpirit", 0, 1.25),
             (328, "Slime", 0, 1.5), (340, "Slime", 0, 1.45),
             (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 8.0),
@@ -389,6 +380,71 @@ RELIEF = {
     "Moon_City":         [(0,2,0,-2,0), (2,4,6,4,2), (0,-2,-4,-2,0), (2,4,2,1,0)],
     "Inverted_Harbor":   [(0,1,2,0,-1), (0,2,4,2,0), (-2,0,2,4,2), (1,-1,1,2,0)],
 }
+
+
+# Each column is one encounter in travel order. B = beetle, M = moth,
+# G = guard. Slots: road, return gallery, crown, optional first landing.
+# A dash leaves the gallery safe while teaching the route.
+FORMATIONS = {
+    "Dusk_Coast":         ("B-G", "G-B", "BBG", "BMG", "GBG", "GMB"),
+    "Tidal_Station":      ("M-B", "GMB", "BMB", "MBB", "BGB", "BMG"),
+    "Red_Canyon":         ("G-M", "GMB", "MBG", "GMG", "BMG", "GMM"),
+    "Windheart_Sky_City": ("BMGB", "GBMB", "MBG", "BMG", "GMB", "MBM"),
+    "Moon_City":          ("GMB", "GMG", "GBG", "MGG", "GGM", "GMG"),
+    "Inverted_Harbor":    ("GMB", "MGG", "BMG", "GMB", "MBG", "GMG"),
+}
+
+
+def spiral_rooms(plan: LevelPlan) -> None:
+    """Wind up the outer wall, cross back, climb the other wall, then drop out."""
+    rooms = sorted((a, b, n) for n, a, b in plan.arenas if n != 3)
+    stage = plan.identifier
+    for i, ((left, right, arena), pack) in enumerate(zip(rooms, FORMATIONS[stage], strict=True)):
+        floor = next(y for a, b, y, _ in plan.islands if a <= left < right <= b)
+        span = right - left
+        mid = span // 2
+        mirror = i in (1, 4) or (stage == "Inverted_Harbor" and i == 3)
+
+        def column(dx):
+            return right - dx if mirror else left + dx
+
+        def deck(a, b, rise):
+            lo, hi = sorted((column(a), column(b)))
+            plan.balconies.append((lo, hi, floor + rise))
+
+        # A full jump clears one step but never two. Overlaps at the bends
+        # allow standing jumps, and the outer two columns remain open shafts.
+        step = 4 if stage in ("Red_Canyon", "Windheart_Sky_City") else 3
+        gallery = step + 3
+        crown = gallery + step + 3
+        turn = 8 + i % 3
+        deck(span - turn, span - 3, step)
+        if stage in ("Red_Canyon", "Moon_City") or i == 5:
+            deck(4, mid, gallery)
+            deck(mid + 3, span - 5, gallery)
+        else:
+            deck(4, span - 5, gallery)
+        deck(3, turn, gallery + step)
+        deck(5, span - 7 + i % 3, crown)
+
+        if stage in ("Windheart_Sky_City", "Inverted_Harbor"):
+            # Beside the landing, so the lift never overwrites a solid tile.
+            x = min(column(span - 2), column(span - 1))
+            plan.winds.append((x, floor, floor + gallery))
+        if stage == "Tidal_Station":
+            plan.hazards.append((column(mid - 4), floor + gallery))
+        elif stage in ("Moon_City", "Inverted_Harbor") and i >= 2:
+            plan.hazards.append((column(9), floor + crown))
+
+        slots = [(mid + 2, 0), (mid - 2, gallery), (span - 10, crown), (span - 6, step)]
+        for role, (dx, rise) in zip(pack, slots):
+            if role == "-":
+                continue
+            kind = {"B": "Slime", "M": "Familiar", "G": "HeroicSpirit"}[role]
+            x = column(dx)
+            hp = round((0.8 if stage == "Dusk_Coast" else 1.0) + i * 0.08, 2)
+            plan.enemies.append((x, kind, arena, hp))
+            plan.enemy_floors[x] = floor + rise
 
 
 def expand_route(base: LevelPlan) -> LevelPlan:
@@ -410,8 +466,6 @@ def expand_route(base: LevelPlan) -> LevelPlan:
     entry = next(i for i in base.islands if i[0] <= cut <= i[1])
     road.extend(i for i in base.islands if i[1] < cut)
     slime, flyer, knight = "Slime", "Familiar", "HeroicSpirit"
-    formations = [(knight, flyer, slime), (flyer, knight, flyer),
-                  (knight, slime, knight), (flyer, knight, knight)]
     # Vary the gap rhythm and the approach to each sealed bridge.
     spans = [(0, 28), (32, 62), (66, 112), (116, 147), (151, 188)]
     for district, heights in enumerate(RELIEF[stage]):
@@ -427,6 +481,8 @@ def expand_route(base: LevelPlan) -> LevelPlan:
             lo = entry[0] if (district, index) == (0, 0) else left
             hi = entry[1] + extra if (district, index) == (3, 4) else right
             road.append((lo, hi, y, entry[3]))
+            if index == 1:
+                continue  # Filled by spiral_rooms.
             variant = (index + district) % 4
             if stage in ("Windheart_Sky_City", "Inverted_Harbor") and variant != 2:
                 winds.append((left + 2, y, y + 7))
@@ -441,19 +497,18 @@ def expand_route(base: LevelPlan) -> LevelPlan:
                     hazards.append((left + 17, y + 6))
             else:
                 decks.append((left + 6 + variant, right - 6, y + 3))
-            if index == 1:
-                for dx, kind in zip((38, 47, 56), formations[district]):
-                    enemies.append((start + dx, kind, arena, 1.25 + district * 0.12))
-            else:
-                # Preserve a clear landing around every checkpoint.
-                for dx, kind in [(8, (knight, slime, flyer, knight)[variant]),
-                                 (right - left - 6, (flyer, knight, slime, flyer)[variant])]:
-                    x = left + dx
-                    if all(abs(x - lamp) > (17 if kind == flyer else 5) for lamp in lamps):
-                        enemies.append((x, kind, 0, 1.1 + district * 0.12))
+            # Preserve a clear landing around every checkpoint.
+            for dx, kind in [(8, (knight, slime, flyer, knight)[variant]),
+                             (right - left - 6, (flyer, knight, slime, flyer)[variant])]:
+                x = left + dx
+                if all(abs(x - lamp) > (17 if kind == flyer else 5) for lamp in lamps):
+                    enemies.append((x, kind, 0, 1.1 + district * 0.12))
     road.extend((a + extra, b + extra, y, material)
                 for a, b, y, material in base.islands if a > cut)
-    return LevelPlan(stage, road, decks, winds, hazards, lamps, sorted(enemies), sorted(arenas))
+    plan = LevelPlan(stage, road, decks, winds, hazards, lamps, enemies, sorted(arenas))
+    spiral_rooms(plan)
+    plan.enemies.sort()
+    return plan
 
 
 def build_collision(plan: LevelPlan) -> list[list[int]]:
@@ -576,11 +631,14 @@ def build_project(plan: LevelPlan) -> dict:
         # keeps both feet on the island while the player waits across the gap.
         if plan.identifier == "Dusk_Coast" and x == 100:
             patrol_range = 384.0
+        y = plan.enemy_floors.get(x, surface_y(collision, x))
+        # The hive and tether sit below the catwalk, the wind seal above it.
+        if not sky and arena == 3 and kind == "Slime":
+            y = islands[-1][2]
         add_gameplay(
             "EnemySpawn",
             x,
-            # The hive and tether sit below the catwalk, the wind seal above it.
-            islands[-1][2] if not sky and arena == 3 and kind == "Slime" else surface_y(collision, x),
+            y,
             [
                 field_instance("kind", enemy_kind_field_uid, "LocalEnum.EnemyKind", kind),
                 field_instance("arena", enemy_arena_field_uid, "Int", arena),
@@ -591,6 +649,10 @@ def build_project(plan: LevelPlan) -> dict:
         )
 
     for arena, left, right in plan.arenas:
+        # Keep the seal visible at the highest jump above the return path.
+        top = max((y for a, b, y in plan.balconies if left < a <= b < right),
+                  default=surface_y(collision, left))
+        height = 288 if arena == 3 else (top - surface_y(collision, left) + 5) * GRID
         for x in (left, right):
             add_gameplay(
                 "CombatGate",
@@ -598,7 +660,7 @@ def build_project(plan: LevelPlan) -> dict:
                 surface_y(collision, x),
                 [field_instance("arena", gate_arena_field_uid, "Int", arena)],
                 "#58E6FF",
-                height=288,
+                height=height,
             )
 
     add_gameplay("Goal", WIDTH - 5, surface_y(collision, WIDTH - 5), color="#8FFFFF")

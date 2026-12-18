@@ -31,6 +31,16 @@ impl RouteStrip {
     fn caption(&self, x: f32, lit: Option<i32>, encounters: &SkyEncounterState) -> String {
         if encounters.active_arena.is_some() {
             let targets = encounters.remaining;
+            if targets.above + targets.below > 0 {
+                return format!(
+                    "Defeat {}   /   Left {}   Right {}   Up {}   Down {}",
+                    targets.total(),
+                    targets.left,
+                    targets.right,
+                    targets.above,
+                    targets.below
+                );
+            }
             return format!(
                 "Defeat {}   /   Left {}    Near {}    Right {}",
                 targets.total(),
@@ -276,6 +286,20 @@ mod tests {
             caption(app.world_mut()),
             "Defeat 2   /   Left 1    Near 0    Right 1"
         );
+        app.world_mut()
+            .get_mut::<Transform>(enemy)
+            .unwrap()
+            .translation
+            .y = 192.;
+        app.update();
+        assert!(caption(app.world_mut()).ends_with("Up 1   Down 0"));
+        app.world_mut()
+            .get_mut::<Transform>(enemy)
+            .unwrap()
+            .translation
+            .y = -192.;
+        app.update();
+        assert!(caption(app.world_mut()).ends_with("Up 0   Down 1"));
         app.world_mut()
             .get_mut::<EnemyState>(enemy)
             .unwrap()

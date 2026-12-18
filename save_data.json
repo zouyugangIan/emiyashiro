@@ -2,18 +2,22 @@
   "version": "2.1",
   "metadata": {
     "name": "autosave",
-    "score": 52996,
-    "distance": 5259.6357,
-    "play_time": 30.031183,
-    "save_timestamp": "2026-12-17T12:37:52.113323806Z",
+    "score": 173649,
+    "distance": 17144.906,
+    "play_time": 104.44162,
+    "save_timestamp": "2026-12-18T16:25:12.452228369Z",
     "file_path": "save_data.json",
-    "selected_character": "Shirou"
+    "selected_character": "Sakura"
   },
   "game_state": {
     "campaign": {
-      "stage": "sky_city_of_winds",
-      "checkpoint_id": 0,
-      "completed_arenas": []
+      "stage": "dusk_coast",
+      "checkpoint_id": 2,
+      "completed_arenas": [
+        1,
+        2,
+        4
+      ]
     },
     "player_position": {
       "x": 0.0,
@@ -37,17 +41,17 @@
       "y": 0.0,
       "z": 0.0
     },
-    "score": 52996,
-    "distance_traveled": 5259.6357,
-    "jump_count": 8,
-    "play_time": 30.031183,
-    "selected_character": "Shirou",
+    "score": 173649,
+    "distance_traveled": 17144.906,
+    "jump_count": 44,
+    "play_time": 104.44162,
+    "selected_character": "Sakura",
     "player_count": "Single",
     "music_position": 0.0,
     "music_playing": false,
     "audio_volume": 0.5,
     "entities_snapshot": [],
-    "save_timestamp": "2026-12-17T12:37:52.113323806Z"
+    "save_timestamp": "2026-12-18T16:25:12.452228369Z"
   },
-  "checksum": "97a6be65613ccdc8448eb2ed1b5cf6e0dd78b70a3946149e16c2a5de1b13d204"
+  "checksum": "563444c2cd978e3de5dfc2b36c4893e9a55dafa69946ec54766bf2a16dec51b8"
 }
