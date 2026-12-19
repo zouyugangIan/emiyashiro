@@ -143,7 +143,7 @@ fn enabled(level: &SkyLevelRuntime) -> bool {
 }
 /// The same conditions control the signs, HUD prompt and actual pickup.
 fn choice_open(level: &SkyLevelRuntime, arenas: &SkyEncounterState) -> bool {
-    !level.boss_practice
+    level.boss_practice.is_none()
         && level.visiting.is_none()
         && level.voyage.boon.is_none()
         && arenas.completed_arenas.contains(&2)

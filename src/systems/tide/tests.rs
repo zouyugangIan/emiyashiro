@@ -243,7 +243,7 @@ fn practice_allows_coast_chase_without_faking_cleared_arenas() {
     let (mut app, hero) = game(Stage::DuskCoast, Tool::Dart);
     app.world_mut()
         .resource_mut::<SkyLevelRuntime>()
-        .boss_practice = true;
+        .boss_practice = Some(crate::components::PracticeStart::Full);
     let target = foe(&mut app, 340., 318., 30);
     advance(&mut app, 24, Some(0));
     advance(&mut app, 22, Some(1));
@@ -270,7 +270,7 @@ fn practice_rematches_keep_gear_but_discard_pending_echoes_and_marks() {
     kit.equip(Tool::Dart, false);
     kit.wear(Relic::Glass);
     let mut level = app.world_mut().resource_mut::<SkyLevelRuntime>();
-    level.boss_practice = true;
+    level.boss_practice = Some(crate::components::PracticeStart::Full);
     level.voyage = kit.clone();
     let id = foe(&mut app, 311., 318., 100);
     for retry in 0..2 {

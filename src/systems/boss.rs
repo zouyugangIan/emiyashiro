@@ -97,19 +97,30 @@ pub struct Duel {
 
 impl Duel {
     pub fn new(stage: Stage, arena: Arena, origin: Vec2, player: Vec2) -> Self {
+        Self::at_start(stage, arena, origin, player, PracticeStart::Full)
+    }
+
+    pub fn at_start(
+        stage: Stage,
+        arena: Arena,
+        origin: Vec2,
+        player: Vec2,
+        start: PracticeStart,
+    ) -> Self {
+        let second = start == PracticeStart::PhaseTwo;
         let mut duel = Self {
             stage,
             arena,
             phase: Phase::Recover,
             tick: 0,
             round: 0,
-            linked: stage.spec().support.is_some(),
+            linked: !second && stage.spec().support.is_some(),
             enraged: false,
             facing_left: true,
             coast_origin: origin.x,
             hit: false,
         };
-        duel.begin_round(origin, player, false);
+        duel.begin_round(origin, player, second);
         duel
     }
 
@@ -448,7 +459,7 @@ pub fn reset_duel(
     }
     for (entity, spawn, cell) in &placements {
         if super::sky_level::grid_translation(*cell, 0.).x >= restart {
-            if level.boss_practice && spawn.arena == BOSS_ARENA {
+            if level.boss_practice.is_some() && spawn.arena == BOSS_ARENA {
                 encounters.completed_arenas.remove(&spawn.arena);
             } else if encounters.completed_arenas.contains(&spawn.arena) {
                 continue;

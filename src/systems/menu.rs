@@ -707,7 +707,7 @@ pub fn handle_start_button(
     }
     let Some(practice) = choice else { return };
     if let Some(level) = run.level.as_deref_mut() {
-        level.boss_practice = practice;
+        level.boss_practice = practice.then_some(crate::components::PracticeStart::Full);
     } else if practice {
         return;
     }

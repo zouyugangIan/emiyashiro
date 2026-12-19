@@ -155,7 +155,7 @@ pub fn player_movement(
 
         // 边界检查（防止玩家移动到屏幕外太远）
         if let Some(level) = sky_level.as_deref().filter(|level| level.active) {
-            let left = if level.boss_practice {
+            let left = if level.boss_practice.is_some() {
                 level.checkpoint_position.x - 48.
             } else {
                 level.bounds.min.x + 20.

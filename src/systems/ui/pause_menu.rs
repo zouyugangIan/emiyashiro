@@ -1,6 +1,6 @@
 use super::{LoadedGameState, SaveLoadUiState};
 use crate::{
-    components::SkyLevelRuntime,
+    components::{PracticeStart, SkyLevelRuntime},
     resources::{AudioSettings, GameAssets, PauseManager},
     states::GameState,
     systems::{settings_ui, text_constants::PauseMenuText},
@@ -14,6 +14,7 @@ pub struct PauseMenuRoot;
 pub enum PauseAction {
     Resume,
     Restart,
+    SwitchPracticePhase,
     Save,
     Load,
     Settings,
@@ -31,7 +32,7 @@ pub fn setup_pause_menu(
     online: Option<Res<crate::systems::network::OnlineRun>>,
     mut ui: Option<ResMut<SaveLoadUiState>>,
 ) {
-    let practice = level.as_ref().is_some_and(|l| l.boss_practice);
+    let practice = level.as_ref().is_some_and(|l| l.boss_practice.is_some());
     let font = |size| TextFont {
         font: assets
             .as_ref()
@@ -111,8 +112,19 @@ pub fn setup_pause_menu(
                 };
                 button(PauseAction::Resume, "Esc   /   Resume");
                 if practice {
-                    if level.as_ref().is_some_and(|l| l.player_initialized) {
+                    if let Some(start) = level
+                        .as_ref()
+                        .filter(|l| l.ready())
+                        .and_then(|l| l.boss_practice)
+                    {
                         button(PauseAction::Restart, "R   /   Restart fight");
+                        button(
+                            PauseAction::SwitchPracticePhase,
+                            match start {
+                                PracticeStart::Full => "P   /   Start at Phase II",
+                                PracticeStart::PhaseTwo => "P   /   Start full fight",
+                            },
+                        );
                     }
                 } else if online.is_none() {
                     if level.as_ref().is_none_or(|l| l.can_save()) {
@@ -151,13 +163,17 @@ pub fn handle_pause_menu_interactions(
     mut buttons: Query<(&Interaction, &PauseAction, &mut BackgroundColor), Changed<Interaction>>,
     mut next: ResMut<NextState<GameState>>,
     mut pause: ResMut<PauseManager>,
-    mut loaded: ResMut<LoadedGameState>,
-    mut ui: ResMut<SaveLoadUiState>,
+    (mut loaded, mut ui): (ResMut<LoadedGameState>, ResMut<SaveLoadUiState>),
     overlay: SettingsOverlayResourceParams,
+    (keys, mut level): (
+        Option<Res<ButtonInput<KeyCode>>>,
+        Option<ResMut<SkyLevelRuntime>>,
+    ),
 ) {
-    if !overlay.existing_settings.is_empty() {
+    if !overlay.existing_settings.is_empty() || !matches!(*next, NextState::Unchanged) {
         return;
     }
+    let mut switch = keys.is_some_and(|keys| keys.just_pressed(KeyCode::KeyP));
     for (interaction, action, mut color) in &mut buttons {
         color.0 = if *interaction == Interaction::None {
             PANEL
@@ -169,6 +185,7 @@ pub fn handle_pause_menu_interactions(
         }
         match action {
             PauseAction::Resume => NextState::set_if_neq(&mut next, GameState::Playing),
+            PauseAction::SwitchPracticePhase => switch = true,
             PauseAction::Restart => {
                 pause.clear_pause_state();
                 NextState::set_if_neq(&mut next, GameState::Reviving);
@@ -193,5 +210,19 @@ pub fn handle_pause_menu_interactions(
                 NextState::set_if_neq(&mut next, GameState::Menu);
             }
         }
+    }
+    if switch
+        && matches!(*next, NextState::Unchanged)
+        && let Some(start) = level
+            .as_deref_mut()
+            .filter(|l| l.ready())
+            .and_then(|l| l.boss_practice.as_mut())
+    {
+        *start = match start {
+            PracticeStart::Full => PracticeStart::PhaseTwo,
+            PracticeStart::PhaseTwo => PracticeStart::Full,
+        };
+        pause.clear_pause_state();
+        NextState::set_if_neq(&mut next, GameState::Reviving);
     }
 }

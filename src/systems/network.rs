@@ -887,7 +887,7 @@ mod tests {
         for practice in [false, true] {
             app.world_mut()
                 .resource_mut::<SkyLevelRuntime>()
-                .boss_practice = practice;
+                .boss_practice = practice.then_some(crate::components::PracticeStart::Full);
             for _ in 0..240 {
                 app.update();
             }

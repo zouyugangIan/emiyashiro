@@ -302,8 +302,15 @@ pub fn update_game_hud(
             "Could not load this area.    R   Retry        M   Main menu"
         } else if let Some((duel, _)) = fight {
             duel.hint()
-        } else if sky.as_ref().is_some_and(|l| l.boss_practice) {
-            "Boss practice   /   Move right to begin   ·   No saves"
+        } else if let Some(start) = sky.as_ref().and_then(|l| l.boss_practice) {
+            match start {
+                PracticeStart::Full => {
+                    "Full fight   /   Move right to begin   ·   Esc then P for Phase II"
+                }
+                PracticeStart::PhaseTwo => {
+                    "Phase II   /   Half HP   ·   Move right to begin   ·   Esc then P for full fight"
+                }
+            }
         } else if cleared {
             "Gate open   /   Reach the last lantern"
         } else if sky.as_ref().is_some_and(|level| {
@@ -337,7 +344,7 @@ pub fn update_game_hud(
     // 更新分数显示
     if let Ok(mut score_text) = score_text_query.single_mut() {
         let score = (game_stats.distance_traveled * 10.0) as u32 + game_stats.jump_count * 50;
-        let caption = if sky.as_ref().is_some_and(|l| l.boss_practice) {
+        let caption = if sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
             format!("Practice   {:.1}s", game_stats.play_time)
         } else if online.is_some()
             && let Some(net) = net
@@ -374,7 +381,7 @@ pub fn update_game_hud(
                     "Load failed / R retry / M menu".into()
                 }
                 None if !level.ready() => "Loading...".into(),
-                None if level.boss_practice => "Final gate".into(),
+                None if level.boss_practice.is_some() => "Final gate".into(),
                 None if cleared => "Exit open".to_string(),
                 None if level.checkpoint_position == level.start_position => "Start".into(),
                 None => format!("Lantern {}", level.checkpoint_id + 1),

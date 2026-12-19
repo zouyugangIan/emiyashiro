@@ -517,7 +517,7 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
             .run_system_once(sky_level::initialize_player_from_ldtk)
             .unwrap();
         let level = world.resource::<SkyLevelRuntime>();
-        assert!(level.boss_practice && level.player_initialized);
+        assert!(level.boss_practice.is_some() && level.player_initialized);
         assert_eq!(level.checkpoint_position.x, expected_x);
         assert_eq!(level.checkpoint_id, 7);
         assert!(!world.run_system_once(save::autosave_due).unwrap());
@@ -583,7 +583,7 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
                 .is_empty()
         );
         world.run_system_once(sky_level::cleanup_sky_level).unwrap();
-        assert!(!world.resource::<SkyLevelRuntime>().boss_practice);
+        assert!(world.resource::<SkyLevelRuntime>().boss_practice.is_none());
         assert_eq!(
             world.resource::<SkyLevelRuntime>().voyage,
             Voyage::default()
@@ -785,5 +785,125 @@ fn pause_during_load_never_exposes_a_checkpoint_zero_snapshot() {
         assert!(!w.run_system_once(save::autosave_due).unwrap());
         w.run_system_once(save::save_game).unwrap();
         assert!(save::resume_snapshot(w.resource(), Some(w.resource())).is_none());
+    }
+}
+
+#[test]
+fn practice_switches_between_full_duels_and_unlinked_phase_two_on_all_maps() {
+    use crate::{PauseManager, systems::ui};
+    use PracticeStart::{Full, PhaseTwo};
+    use bevy::ecs::system::RunSystemOnce;
+    for stage in Stage::ALL {
+        let mut app = test_app();
+        let (player, inside) = load_arena(&mut app, stage);
+        let world = app.world_mut();
+        world.init_resource::<PauseManager>();
+        world.init_resource::<ui::SaveLoadUiState>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        let lantern = world.get::<Transform>(player).unwrap().translation;
+        let mut level = world.resource_mut::<SkyLevelRuntime>();
+        level.level_ready = true;
+        level.player_initialized = true;
+        level.checkpoint_position = lantern;
+        level.voyage = Voyage::practice(stage);
+        // Neither the key nor a stale button may start a drill from a campaign.
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyP);
+        world
+            .run_system_once(ui::handle_pause_menu_interactions)
+            .unwrap();
+        assert!(matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        ));
+        world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        world.resource_mut::<SkyLevelRuntime>().boss_practice = Some(Full);
+        for (mode, switch) in [(PhaseTwo, true), (PhaseTwo, false), (Full, true)] {
+            if switch {
+                world.resource_mut::<PauseManager>().pause_game(default());
+                world.run_system_once(ui::setup_pause_menu).unwrap();
+                let button = world
+                    .query::<(Entity, &ui::PauseAction)>()
+                    .iter(world)
+                    .find(|(_, action)| **action == ui::PauseAction::SwitchPracticePhase)
+                    .unwrap()
+                    .0;
+                if mode == Full {
+                    world.entity_mut(button).insert(Interaction::Pressed);
+                } else {
+                    world
+                        .resource_mut::<ButtonInput<KeyCode>>()
+                        .press(KeyCode::KeyP);
+                }
+                world
+                    .run_system_once(ui::handle_pause_menu_interactions)
+                    .unwrap();
+                assert!(matches!(
+                    world.resource::<NextState<GameState>>(),
+                    NextState::PendingIfNeq(GameState::Reviving)
+                ));
+                assert!(!world.resource::<PauseManager>().is_paused);
+                world.insert_resource(NextState::<GameState>::Unchanged);
+                world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+                world.run_system_once(ui::cleanup_pause_menu).unwrap();
+            }
+            world.run_system_once(boss::reset_duel).unwrap();
+            let level = world.resource::<SkyLevelRuntime>();
+            assert_eq!(level.boss_practice, Some(mode));
+            assert!(!level.can_save());
+            world.get_mut::<Transform>(player).unwrap().translation.x = inside;
+            world
+                .run_system_once(sky_level::update_combat_gates)
+                .unwrap();
+            world
+                .run_system_once(sky_level::activate_map_enemies)
+                .unwrap();
+            world
+                .run_system_once(sky_level::update_combat_gates)
+                .unwrap();
+            let (duel, hp) = world.query::<(&Duel, &EnemyState)>().single(world).unwrap();
+            assert_eq!(duel.second_phase(), mode == PhaseTwo);
+            assert_eq!(
+                hp.health,
+                if mode == Full {
+                    hp.max_health
+                } else {
+                    hp.max_health / 2
+                }
+            );
+            let count = 1 + usize::from(stage.spec().support.is_some() && mode == Full);
+            assert_eq!(world.query::<&BossPart>().iter(world).count(), count);
+            assert_eq!(
+                world.resource::<SkyEncounterState>().remaining.total(),
+                count
+            );
+            if mode == PhaseTwo {
+                for _ in 0..340 {
+                    world.run_system_once(boss::tick_duel).unwrap();
+                    if world.query::<&Duel>().single(world).unwrap().vulnerable() {
+                        break;
+                    }
+                }
+                assert!(
+                    world.query::<&Duel>().single(world).unwrap().vulnerable(),
+                    "{stage:?}"
+                );
+                let core = world
+                    .query_filtered::<Entity, With<Duel>>()
+                    .single(world)
+                    .unwrap();
+                world.get_mut::<EnemyState>(core).unwrap().take_damage(1000);
+                world
+                    .run_system_once(sky_level::update_combat_gates)
+                    .unwrap();
+                assert!(
+                    world
+                        .resource::<SkyEncounterState>()
+                        .completed_arenas
+                        .contains(&BOSS_ARENA)
+                );
+            }
+        }
     }
 }

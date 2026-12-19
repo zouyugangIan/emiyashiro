@@ -76,7 +76,8 @@ pub fn landmarks(
             });
     }
     for (&kind, &cell) in &anchors {
-        if level.boss_practice && !matches!(kind, TidePoint::Rail(_) | TidePoint::Socket) {
+        if level.boss_practice.is_some() && !matches!(kind, TidePoint::Rail(_) | TidePoint::Socket)
+        {
             continue;
         }
         let at = point(cell);
@@ -432,7 +433,7 @@ pub fn hud(
         let spare = v
             .spare
             .map_or(String::new(), |w| format!("    Down + {key}  {}", w.name()));
-        let menu = if level.boss_practice {
+        let menu = if level.boss_practice.is_some() {
             "Esc  Practice gear".into()
         } else {
             format!("{} of 6    Esc  Journal", v.found.len())

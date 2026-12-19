@@ -11,6 +11,14 @@ pub const SKY_LEVEL_HEIGHT: f32 = 1_536.0;
 pub const SKY_LEVEL_START: Vec3 = Vec3::new(144.0, 320.0, 1.0);
 pub const SKY_LEVEL_KILL_Y: f32 = -160.0;
 
+/// Only practice runs select an opening. Campaign saves always use the full duel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PracticeStart {
+    #[default]
+    Full,
+    PhaseTwo,
+}
+
 /// Runtime facts shared by physics, camera, death and checkpoint systems.
 #[derive(Resource, Debug, Clone)]
 pub struct SkyLevelRuntime {
@@ -18,7 +26,7 @@ pub struct SkyLevelRuntime {
     pub voyage: super::Voyage,
     pub visiting: Option<CampaignProgress>,
     /// Exists only for this world. Never serialized as campaign progress.
-    pub boss_practice: bool,
+    pub boss_practice: Option<PracticeStart>,
     pub active: bool,
     pub resume_checkpoint: Option<i32>,
     pub elapsed_ticks: u32,
@@ -40,7 +48,7 @@ impl Default for SkyLevelRuntime {
             voyage: default(),
             visiting: None,
             active: true,
-            boss_practice: false,
+            boss_practice: None,
             resume_checkpoint: None,
             elapsed_ticks: 0,
             lantern_lit_at: None,
@@ -101,7 +109,7 @@ impl SkyLevelRuntime {
             || (self.level_ready && self.player_initialized && self.loading == LoadPhase::Ready)
     }
     pub fn can_save(&self) -> bool {
-        self.ready() && !self.boss_practice
+        self.ready() && self.boss_practice.is_none()
     }
 
     pub fn progress(&self, encounters: &SkyEncounterState) -> CampaignProgress {

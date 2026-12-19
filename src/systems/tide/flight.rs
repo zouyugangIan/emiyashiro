@@ -125,7 +125,7 @@ impl Tide {
     ) -> bool {
         !self.spent_chase
             && p.distance(target) <= 352.
-            && (level.boss_practice
+            && (level.boss_practice.is_some()
                 || level.voyage.furthest >= 2
                 || arenas.completed_arenas.contains(&1))
     }
@@ -141,7 +141,7 @@ impl Tide {
         self.ember = Some((at, 42));
     }
     fn seal(&mut self, level: &mut SkyLevelRuntime, r: Relic) {
-        if level.boss_practice {
+        if level.boss_practice.is_some() {
             return;
         }
         let v = &mut level.voyage;
@@ -760,7 +760,7 @@ fn advance_clock(s: &mut Tide, level: &mut SkyLevelRuntime, released: bool) {
         );
         s.say("Mirror run complete   /   Esc then R to return");
     }
-    if !level.boss_practice {
+    if level.boss_practice.is_none() {
         level.voyage.lamps[index] = Some(
             level
                 .checkpoint_id
@@ -841,7 +841,7 @@ fn visit_points(
     let stage = level.stage;
     let index = stage.number() - 1;
     let mut rail = None;
-    if !level.boss_practice && s.clock == 24 {
+    if level.boss_practice.is_none() && s.clock == 24 {
         s.say(match stage {
             Stage::DuskCoast => "Throw at the gold ring. Move, then recall.",
             Stage::TidalStation => "Wheel pierces two foes   /   Hold Down for the reserve",
@@ -874,7 +874,7 @@ fn visit_points(
         let at = point(*c);
         let delta = p - at;
         match kind {
-            TidePoint::Relic if !level.boss_practice && delta.length() < 54. => {
+            TidePoint::Relic if level.boss_practice.is_none() && delta.length() < 54. => {
                 let r = Relic::ALL[index];
                 if level.voyage.found.insert(r) {
                     if level.voyage.worn.len() < level.voyage.slots() {

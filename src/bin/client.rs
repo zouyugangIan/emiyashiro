@@ -94,10 +94,18 @@ fn browser_title(
     level: Res<emiyashiro::SkyLevelRuntime>,
     mut last: Local<String>,
 ) {
-    use emiyashiro::{GameState, LoadPhase};
+    use emiyashiro::{GameState, LoadPhase, PracticeStart};
     let caption = match state.get() {
         GameState::Playing if level.loading == LoadPhase::Failed => "Load failed".to_owned(),
         GameState::Playing if !level.ready() => "Loading".to_owned(),
+        GameState::Playing if let Some(start) = level.boss_practice => format!(
+            "{} / {}",
+            level.stage.spec().title,
+            match start {
+                PracticeStart::Full => "Boss practice",
+                PracticeStart::PhaseTwo => "Phase II practice",
+            }
+        ),
         GameState::Playing => format!(
             "{} / Lantern {}",
             level.stage.spec().title,

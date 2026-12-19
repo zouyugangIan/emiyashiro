@@ -42,7 +42,7 @@ pub struct StageSelection(pub Stage);
 
 pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelRuntime>) {
     runtime.stage = choice.0;
-    runtime.voyage = if runtime.boss_practice {
+    runtime.voyage = if runtime.boss_practice.is_some() {
         Voyage::practice(choice.0)
     } else {
         Voyage {
@@ -376,7 +376,7 @@ pub fn initialize_player_from_ldtk(
     let start = standing_position(*coords);
     // Resolve the final lantern from the authored route, including maps
     // where its column and the boss entrance differ from the first stage.
-    let lantern = if runtime.boss_practice {
+    let lantern = if runtime.boss_practice.is_some() {
         let Some(last) = checkpoints.iter().max_by_key(|(_, cell)| cell.x) else {
             return;
         };
@@ -454,7 +454,7 @@ pub fn activate_map_enemies(
             continue;
         }
         let boss = spawn.arena == BOSS_ARENA;
-        if (boss && arena.is_none()) || (!boss && context.runtime.boss_practice) {
+        if (boss && arena.is_none()) || (!boss && context.runtime.boss_practice.is_some()) {
             continue;
         }
         let mut position = grid_translation(*coords, 1.3);
@@ -486,6 +486,13 @@ pub fn activate_map_enemies(
         } else {
             BossPart::Core
         };
+        let start = context.runtime.boss_practice.unwrap_or_default();
+        if boss && start == PracticeStart::PhaseTwo && part == BossPart::Ward {
+            // A real second phase has already lost the ward. Retire its placement
+            // too, so the encounter never waits for a phantom second target.
+            commands.entity(entity).insert(Deployed);
+            continue;
+        }
         let stage = context.runtime.stage;
         let outfit = arena
             .filter(|_| boss)
@@ -515,12 +522,21 @@ pub fn activate_map_enemies(
             if let Some(bounds) = arena
                 && part == BossPart::Core
             {
-                commands.entity(enemy).insert(Duel::new(
+                commands.entity(enemy).insert(Duel::at_start(
                     stage,
                     bounds,
                     position.truncate(),
                     player.translation.truncate(),
+                    start,
                 ));
+                if start == PracticeStart::PhaseTwo {
+                    commands
+                        .entity(enemy)
+                        .entry::<EnemyState>()
+                        .and_modify(|mut state| {
+                            state.health = (state.max_health / 2).max(1);
+                        });
+                }
             }
         }
     }
@@ -768,7 +784,7 @@ pub fn detect_sky_goal(
     if runtime.visiting.is_some() {
         return;
     }
-    if runtime.boss_practice {
+    if runtime.boss_practice.is_some() {
         NextState::set_if_neq(&mut next_state, GameState::Victory);
         return;
     }
@@ -793,18 +809,22 @@ pub fn setup_victory_ui(
 ) {
     let stage = runtime.stage;
     let (heading, prompt) = match (runtime.boss_practice, stage.next()) {
-        (true, _) => (
-            "PRACTICE CLEAR",
+        (Some(start), _) => (
+            if start == PracticeStart::PhaseTwo {
+                "PHASE II CLEAR"
+            } else {
+                "PRACTICE CLEAR"
+            },
             "Enter or R   /   Rematch        M   /   Menu".to_string(),
         ),
-        (false, Some(next)) => (
+        (None, Some(next)) => (
             "STAGE CLEAR",
             format!(
                 "Enter   /   Next   ·   {}        M   /   Menu",
                 next.spec().title
             ),
         ),
-        (false, None) => (
+        (None, None) => (
             "CAMPAIGN COMPLETE",
             "Enter or M   /   Return to menu".to_string(),
         ),
@@ -868,7 +888,8 @@ pub fn handle_victory_input(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if runtime.boss_practice && keyboard.any_just_pressed([KeyCode::Enter, KeyCode::KeyR]) {
+    if runtime.boss_practice.is_some() && keyboard.any_just_pressed([KeyCode::Enter, KeyCode::KeyR])
+    {
         NextState::set_if_neq(&mut next_state, GameState::Reviving);
     } else if keyboard.just_pressed(KeyCode::Enter) && runtime.stage.next().is_some() {
         NextState::set_if_neq(&mut next_state, GameState::Playing);
@@ -930,7 +951,7 @@ pub fn cleanup_sky_level(
     }
     *runtime = SkyLevelRuntime {
         stage: runtime.stage,
-        voyage: if runtime.boss_practice {
+        voyage: if runtime.boss_practice.is_some() {
             Voyage::default()
         } else {
             std::mem::take(&mut runtime.voyage)

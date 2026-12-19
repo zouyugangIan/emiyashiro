@@ -360,7 +360,8 @@ mod tests {
             world.resource_mut::<SkyLevelRuntime>().checkpoint_id = id;
             world.run_system_once(save_game).unwrap();
         }
-        world.resource_mut::<SkyLevelRuntime>().boss_practice = true;
+        world.resource_mut::<SkyLevelRuntime>().boss_practice =
+            Some(crate::components::PracticeStart::Full);
         world.resource_mut::<SkyLevelRuntime>().checkpoint_id = 0;
         world.run_system_once(save_game).unwrap();
         world.write_message(AppExit::Success);

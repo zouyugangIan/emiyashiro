@@ -154,7 +154,7 @@ fn panel(
                 ..default()
             })
             .with_children(|header| {
-                let (title, summary) = if level.boss_practice {
+                let (title, summary) = if level.boss_practice.is_some() {
                     (
                         "Practice gear",
                         format!("Stage {}   /   Kept on retry", level.stage.number()),
@@ -269,7 +269,7 @@ fn panel(
             ));
             p.spawn(label(
                 &kit.body,
-                if level.boss_practice {
+                if level.boss_practice.is_some() {
                     "Practice only   /   Relics and seals in your campaign stay unchanged"
                 } else if v.seals.contains(&picked) {
                     MEMORIES[index]
@@ -289,7 +289,7 @@ fn panel(
                 14.,
                 MIST,
             ));
-            let travel = if level.boss_practice {
+            let travel = if level.boss_practice.is_some() {
                 if near {
                     let next = match v.boon {
                         None => blessing_hint(Blessing::High, level.stage),
@@ -318,7 +318,7 @@ fn panel(
             };
             p.spawn((
                 Button,
-                if level.boss_practice {
+                if level.boss_practice.is_some() {
                     Item::CycleTide
                 } else {
                     Item::Travel
@@ -422,7 +422,7 @@ pub fn journal(
         level.voyage.wear(Relic::ALL[i]);
         refresh = true;
     }
-    if near && cycle && level.boss_practice {
+    if near && cycle && level.boss_practice.is_some() {
         level.voyage.boon = match level.voyage.boon {
             None => Some(Blessing::High),
             Some(Blessing::High) => Some(Blessing::Low),
@@ -440,7 +440,7 @@ pub fn journal(
             .with_children(|root| panel(root, &Kit::new(Some(&server)), &art, &level, i, near));
     }
     if travel
-        && !level.boss_practice
+        && level.boss_practice.is_none()
         && (level.visiting.is_some() || (near && level.voyage.lamps[i].is_some()))
     {
         let mut state = snapshot.clone();

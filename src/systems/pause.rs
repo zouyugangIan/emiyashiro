@@ -161,7 +161,7 @@ pub fn handle_pause_input(
                 && snapshot
                     .level
                     .as_ref()
-                    .is_some_and(|level| level.boss_practice && level.player_initialized) =>
+                    .is_some_and(|level| level.boss_practice.is_some() && level.ready()) =>
         {
             pause_manager.clear_pause_state();
             NextState::set_if_neq(&mut next_state, GameState::Reviving);

@@ -50,7 +50,7 @@ impl Plugin for NetcodePlugin {
                     .run_if(
                         |state: Res<State<GameState>>,
                          level: Option<Res<crate::SkyLevelRuntime>>| {
-                            !level.is_some_and(|l| l.boss_practice)
+                            !level.is_some_and(|l| l.boss_practice.is_some())
                                 && matches!(
                                     state.get(),
                                     GameState::Playing
