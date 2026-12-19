@@ -102,10 +102,22 @@ pub struct Press {
     pub classic: bool,
 }
 
+/// A single follow-up slot shared by melee, spells and new Tide throws.
+/// The first accepted edge owns it until execution or cancellation.
+#[derive(Debug, Clone, Copy)]
+pub enum BufferedAction {
+    Attack(Press),
+    Throw {
+        direction: i8,
+        reserve: bool,
+        ticks: u8,
+    },
+}
+
 #[derive(Default)]
 pub struct CombatInput {
     pub pressed: Option<Press>,
-    pub queued: Option<Press>,
+    pub queued: Option<BufferedAction>,
     pub notice: Option<(&'static str, f32)>,
 }
 

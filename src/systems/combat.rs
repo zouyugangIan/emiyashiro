@@ -1,6 +1,9 @@
 //! 战斗系统 - 攻击、投射物、命中与伤害结算
 
-use super::input::{GameInput, controls::Intent};
+use super::input::{
+    GameInput,
+    controls::{BufferedAction, Intent},
+};
 use crate::{
     asset_paths,
     components::*,
@@ -1312,8 +1315,13 @@ pub fn player_knife_attack(
     let previous = action
         .as_deref()
         .filter(|a| a.serial == animation.trigger_serial);
-    let Some(press) = input.combat.queued.take().or(press) else {
-        return;
+    let press = match (input.combat.queued, press) {
+        (Some(BufferedAction::Throw { .. }), _) | (None, None) => return,
+        (Some(BufferedAction::Attack(first)), _) => {
+            input.combat.queued = None;
+            first
+        }
+        (None, Some(now)) => now,
     };
     if press.intent == Intent::Ultimate {
         if !shroud.is_released {
@@ -1351,7 +1359,7 @@ pub fn player_knife_attack(
             if cancel_at.is_some()
                 || animation.remaining <= knife.combo_buffer_window_secs.min(frames / 60.) + 1e-6
             {
-                input.combat.queued = Some(press);
+                input.combat.queued = Some(BufferedAction::Attack(press));
             }
             return;
         }

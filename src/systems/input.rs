@@ -233,6 +233,9 @@ impl GameInput {
     }
 }
 
-pub fn clear_input(mut input: ResMut<GameInput>) {
+pub fn clear_input(mut input: ResMut<GameInput>, tide: Option<ResMut<super::tide::Tide>>) {
     input.reset();
+    if let Some(mut tide) = tide {
+        tide.clear_followups();
+    }
 }

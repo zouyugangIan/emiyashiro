@@ -342,3 +342,138 @@ fn chase_beats_passive_contact_at_the_finish_but_can_be_intercepted() {
         assert_eq!(enemy.phase() == EnemyPhase::Stagger, lands);
     }
 }
+
+fn with_melee(app: &mut App) {
+    use crate::systems::sprite_animation::tick_attack_animation_states;
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f32(1. / 60.),
+    ))
+    .add_systems(
+        Update,
+        (
+            tick_attack_animation_states.before(step),
+            combat::player_knife_attack.after(step).before(move_body),
+        ),
+    );
+    app.update();
+}
+
+#[test]
+fn buffered_throw_keeps_first_direction_and_slot_for_six_simulation_ticks() {
+    for lock in [7, 8] {
+        let (mut app, hero) = game(Stage::TidalStation, Tool::Wheel);
+        with_melee(&mut app);
+        app.world_mut().resource_mut::<Tide>().lock = lock;
+        app.world_mut().resource_mut::<GameInput>().tide = Some((-1, true));
+        app.update();
+        if lock == 7 {
+            advance(&mut app, 1, Some(1));
+            *app.world_mut().get_mut::<FacingDirection>(hero).unwrap() = FacingDirection::Right;
+            advance(&mut app, 4, None);
+            assert!(app.world().resource::<Tide>().shot.is_none());
+            app.update();
+            let shot = app.world().resource::<Tide>().shot.as_ref().unwrap();
+            assert_eq!((shot.tool, shot.dir, shot.age), (Tool::Dart, -1., 1));
+        } else {
+            advance(&mut app, 10, None);
+            assert!(app.world().resource::<Tide>().shot.is_none());
+        }
+    }
+}
+
+#[test]
+fn confirmed_light_buffers_into_throw_but_a_miss_cannot_skip_recovery() {
+    use crate::systems::combat::action::Action;
+    for connected in [false, true] {
+        let (mut app, hero) = game(Stage::DuskCoast, Tool::Dart);
+        with_melee(&mut app);
+        let style = AttackAnimationStyle::GroundLightRow(1);
+        let mut anim = app
+            .world_mut()
+            .get_mut::<AttackAnimationState>(hero)
+            .unwrap();
+        anim.trigger_with_style(0.22, style);
+        let serial = anim.trigger_serial;
+        anim.remaining = 0.22 - 3. / 60.;
+        app.world_mut().entity_mut(hero).insert(Action {
+            style,
+            serial,
+            facing: 1.,
+            windup: 0.055,
+            connected,
+            combo_remaining: 0.8,
+        });
+        advance(&mut app, 4, Some(0));
+        assert!(app.world().resource::<Tide>().shot.is_none());
+        app.update();
+        assert_eq!(app.world().resource::<Tide>().shot.is_some(), connected);
+        if !connected {
+            advance(&mut app, 8, None);
+            assert!(app.world().resource::<Tide>().shot.is_none());
+        }
+    }
+}
+
+#[test]
+fn melee_and_throw_share_one_followup_slot() {
+    use crate::systems::input::controls::{Intent, Press};
+    for throw_first in [false, true] {
+        let (mut app, hero) = game(Stage::DuskCoast, Tool::Dart);
+        with_melee(&mut app);
+        app.world_mut()
+            .get_mut::<AttackAnimationState>(hero)
+            .unwrap()
+            .trigger(6. / 60.);
+        for throw in [throw_first, !throw_first] {
+            let mut input = app.world_mut().resource_mut::<GameInput>();
+            if throw {
+                input.tide = Some((1, false));
+            } else {
+                input.combat.pressed = Some(Press {
+                    intent: Intent::Light,
+                    horizontal: 0,
+                    down: false,
+                    shift: false,
+                    classic: false,
+                });
+            }
+            app.update();
+        }
+        advance(&mut app, 8, None);
+        assert_eq!(app.world().resource::<Tide>().shot.is_some(), throw_first);
+        if !throw_first {
+            assert_eq!(
+                app.world().get::<AttackAnimationState>(hero).unwrap().style,
+                AttackAnimationStyle::GroundLightRow(1)
+            );
+        }
+    }
+}
+
+#[test]
+fn interruption_drops_pending_throws_and_pause_clears_only_unspent_followups() {
+    use crate::systems::input::clear_input;
+    use bevy::ecs::system::RunSystemOnce;
+    for pause in [false, true] {
+        let (mut app, _) = game(Stage::DuskCoast, Tool::Dart);
+        app.world_mut().resource_mut::<Tide>().lock = 5;
+        advance(&mut app, 1, Some(1));
+        if pause {
+            app.world_mut().run_system_once(clear_input).unwrap();
+        } else {
+            app.world_mut().resource_mut::<Tide>().struck = true;
+        }
+        advance(&mut app, 10, None);
+        assert!(app.world().resource::<Tide>().shot.is_none());
+    }
+    let (mut app, _) = game(Stage::TidalStation, Tool::Dart);
+    foe(&mut app, 340., 318., 30);
+    advance(&mut app, 13, Some(0));
+    advance(&mut app, 1, Some(1));
+    app.world_mut().run_system_once(clear_input).unwrap();
+    advance(&mut app, 20, None);
+    assert_eq!(
+        app.world().resource::<Tide>().shot.as_ref().unwrap().phase,
+        flight::Phase::Eye
+    );
+}

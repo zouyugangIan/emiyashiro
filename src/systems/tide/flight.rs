@@ -6,11 +6,15 @@ use crate::{
         boss::{BossPart, Duel},
         collision::CollisionBox,
         combat::{EnemyProjectile, HitStopState, action::Action},
-        input::{GameInput, controls::Intent},
+        input::{
+            GameInput,
+            controls::{BufferedAction, CombatInput, Intent},
+        },
     },
 };
 use bevy::ecs::system::SystemParam;
 
+const THROW_BUFFER: u8 = 6;
 const CHASE_STEP: f32 = 24.;
 const CHASE_SPACING: f32 = 36.;
 const CHASE_RADIUS: f32 = 50.;
@@ -100,6 +104,12 @@ impl Tide {
         Self {
             cursor: stage.number() - 1,
             ..default()
+        }
+    }
+    pub(crate) fn clear_followups(&mut self) {
+        if let Some(shot) = &mut self.shot {
+            shot.buffer = None;
+            shot.finish = None;
         }
     }
     pub(super) fn say(&mut self, s: &'static str) {
@@ -299,6 +309,61 @@ fn animate(
     });
 }
 
+/// An accepted throw can wait through recovery or the four ticks after a
+/// light hit. Re-evaluate the actual hit each tick so a whiff never cancels.
+fn next_throw(
+    combat: &mut CombatInput,
+    press: Option<(i8, bool)>,
+    facing: f32,
+    lock: u8,
+    anim: &AttackAnimationState,
+    action: Option<&Action>,
+) -> Option<(f32, bool)> {
+    let (direction, reserve, ticks) = match combat.queued {
+        Some(BufferedAction::Attack(_)) => return None,
+        Some(BufferedAction::Throw {
+            direction,
+            reserve,
+            ticks,
+        }) => (direction, reserve, ticks),
+        None => {
+            let (horizontal, reserve) = press?;
+            (
+                if horizontal == 0 {
+                    facing as i8
+                } else {
+                    horizontal
+                },
+                reserve,
+                THROW_BUFFER,
+            )
+        }
+    };
+    let light = action.filter(|a| {
+        a.connected
+            && a.serial == anim.trigger_serial
+            && matches!(a.style, AttackAnimationStyle::GroundLightRow(1 | 2))
+    });
+    let elapsed = anim.duration - anim.remaining;
+    let wait = light.map_or(anim.remaining, |a| {
+        anim.remaining.min(a.windup + 4. / 60. - elapsed)
+    });
+    combat.queued = None;
+    if lock == 0 && wait <= 1e-6 {
+        combat.pressed = None;
+        return Some((direction as f32, reserve));
+    }
+    let window = ticks as f32 / 60. + 1e-6;
+    if ticks > 0 && lock <= ticks && wait <= window {
+        combat.queued = Some(BufferedAction::Throw {
+            direction,
+            reserve,
+            ticks: ticks - 1,
+        });
+    }
+    None
+}
+
 pub fn step(
     mut room: Room,
     mut player: Hero,
@@ -330,6 +395,9 @@ pub fn step(
     let dir = input.get_horizontal_input();
     let s = &mut *tide;
     let stage = level.stage;
+    if s.struck && matches!(input.combat.queued, Some(BufferedAction::Throw { .. })) {
+        input.combat.queued = None;
+    }
     advance_clock(s, &mut level, shroud.is_released);
     delayed_hits(&mut room, s, &mut level, p);
     if state.is_grounded && !s.chase() && s.wall.is_none() {
@@ -472,69 +540,59 @@ pub fn step(
         v.y = v.y.max(-64.);
         s.glide -= 1;
     }
-    if ledge.is_active() {
+    if ledge.is_active() || s.glide > 0 {
         press = None;
-    }
-    if s.shot.is_none()
-        && s.lock == 0
-        && s.glide == 0
-        && let Some((horizontal, down)) = press.take()
-    {
-        let cancel = action.is_some_and(|a| {
-            a.connected
-                && matches!(a.style, AttackAnimationStyle::GroundLightRow(1 | 2))
-                && anim.duration - anim.remaining >= a.windup + 4. / 60.
-        });
-        if !anim.is_active() || cancel {
-            let tool = if down {
-                level.voyage.spare.unwrap_or(level.voyage.main)
-            } else {
-                level.voyage.main
-            };
-            let side = s.wall.map_or_else(
-                || {
-                    if horizontal != 0 {
-                        horizontal as f32
-                    } else {
-                        facing.sign()
-                    }
-                },
-                |w| w.2,
-            );
-            let mut delay = [6, 9, 8, 11][tool as usize];
-            if level.voyage.boon == Some(Blessing::High) && s.high > 0 {
-                delay -= 3;
-                s.high = 0;
-            }
-            s.shot = Some(Shot {
-                tool,
-                windup: delay,
-                dir: side,
-                at: p,
-                ..default()
-            });
-            animate(
-                &mut room.commands,
-                id,
-                &mut anim,
-                if sakura {
-                    AttackAnimationStyle::NinjutsuRefRow(1)
-                } else {
-                    AttackAnimationStyle::WeaponProjRefRow(1)
-                },
-                delay + 5,
-                delay,
-                side,
-            );
+        if matches!(input.combat.queued, Some(BufferedAction::Throw { .. })) {
             input.combat.queued = None;
         }
+    } else if s.shot.is_none()
+        && let Some((direction, down)) = next_throw(
+            &mut input.combat,
+            press.take(),
+            facing.sign(),
+            s.lock,
+            &anim,
+            action,
+        )
+    {
+        let tool = if down {
+            level.voyage.spare.unwrap_or(level.voyage.main)
+        } else {
+            level.voyage.main
+        };
+        let side = s.wall.map_or(direction, |w| w.2);
+        let mut delay = [6, 9, 8, 11][tool as usize];
+        if level.voyage.boon == Some(Blessing::High) && s.high > 0 {
+            delay -= 3;
+            s.high = 0;
+        }
+        s.shot = Some(Shot {
+            tool,
+            windup: delay,
+            dir: side,
+            at: p,
+            ..default()
+        });
+        animate(
+            &mut room.commands,
+            id,
+            &mut anim,
+            if sakura {
+                AttackAnimationStyle::NinjutsuRefRow(1)
+            } else {
+                AttackAnimationStyle::WeaponProjRefRow(1)
+            },
+            delay + 5,
+            delay,
+            side,
+        );
     }
     let Some(mut b) = s.shot.take() else { return };
     b.age += 1;
     if let Some((d, down)) = press
         && b.buffer.is_none()
     {
-        b.buffer = Some((6, d, down));
+        b.buffer = Some((THROW_BUFFER, d, down));
     } else if let Some((n, d, down)) = b.buffer {
         b.buffer = (n > 1).then_some((n.saturating_sub(1), d, down));
     }
