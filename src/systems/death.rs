@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     components::{
         DamageInvulnerability, FacingDirection, Health, LedgeTraversal, Player, PlayerState,
-        ShroudState, Velocity,
+        Protection, ShroudState, Velocity,
     },
     events::{DamageEvent, DamageSource},
     resources::{GameAssets, GameConfig, GameStats},
@@ -171,7 +171,11 @@ pub fn revive_player(
         health.current = health.max;
         shroud.disable_release();
         if let Some(invulnerability) = invulnerability.as_deref_mut() {
-            invulnerability.remaining = if is_sky_level { 1.25 } else { 0. };
+            *invulnerability = if is_sky_level {
+                DamageInvulnerability::new(Protection::Revival)
+            } else {
+                default()
+            };
         }
         if let Some(traversal) = traversal.as_deref_mut() {
             traversal.reset();

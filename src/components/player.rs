@@ -177,31 +177,52 @@ impl PlayerState {
     }
 }
 
-/// 玩家受击无敌帧
-///
-/// 用于降低连续接触伤害的挫败感。
-#[derive(Component, Debug, Clone)]
-pub struct DamageInvulnerability {
-    pub remaining: f32,
+/// The fixed-step damage gate and its visible arc share one countdown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Protection {
+    #[default]
+    Hit,
+    Revival,
 }
 
-impl Default for DamageInvulnerability {
-    fn default() -> Self {
-        Self { remaining: 0.0 }
+impl Protection {
+    fn ticks(self) -> u8 {
+        match self {
+            Self::Hit => 27,     // 0.45 s at 60 Hz
+            Self::Revival => 75, // 1.25 s
+        }
     }
+}
+
+#[derive(Component, Debug, Clone, Default)]
+pub struct DamageInvulnerability {
+    remaining: u8,
+    kind: Protection,
 }
 
 impl DamageInvulnerability {
-    pub fn trigger(&mut self, duration: f32) {
-        self.remaining = self.remaining.max(duration);
+    pub fn new(kind: Protection) -> Self {
+        Self {
+            remaining: kind.ticks(),
+            kind,
+        }
     }
 
-    pub fn tick(&mut self, delta_secs: f32) {
-        self.remaining = (self.remaining - delta_secs).max(0.0);
+    pub fn tick(&mut self) {
+        self.remaining = self.remaining.saturating_sub(1);
     }
 
     pub fn is_active(&self) -> bool {
-        self.remaining > 0.0
+        self.remaining > 0
+    }
+
+    pub fn visible_window(&self) -> Option<(Protection, f32)> {
+        self.is_active().then(|| {
+            (
+                self.kind,
+                f32::from(self.remaining) / f32::from(self.kind.ticks()),
+            )
+        })
     }
 }
 

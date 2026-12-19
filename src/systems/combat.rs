@@ -1974,7 +1974,7 @@ pub fn apply_damage_events(
                 if guard.is_active() {
                     continue;
                 }
-                guard.trigger(0.45);
+                *guard = DamageInvulnerability::new(Protection::Hit);
             }
 
             health.take_damage(event.amount);

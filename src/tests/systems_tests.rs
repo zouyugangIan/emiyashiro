@@ -4551,6 +4551,66 @@ mod tests {
     }
 
     #[test]
+    fn damage_arcs_expire_on_the_first_vulnerable_step_without_refreshing_on_block() {
+        use crate::{CameraImpulseEvent, DamageEvent, DamageSource};
+        for (kind, length) in [(Protection::Hit, 27), (Protection::Revival, 75)] {
+            let mut app = App::new();
+            app.init_resource::<NextState<GameState>>()
+                .add_message::<DamageEvent>()
+                .add_message::<CameraImpulseEvent>()
+                .add_systems(
+                    Update,
+                    (
+                        crate::systems::player::update_player_damage_invulnerability,
+                        combat::apply_damage_events,
+                    )
+                        .chain(),
+                );
+            let id = app
+                .world_mut()
+                .spawn((Player, Health::default(), DamageInvulnerability::new(kind)))
+                .id();
+            let window = |app: &App| {
+                app.world()
+                    .get::<DamageInvulnerability>(id)
+                    .unwrap()
+                    .visible_window()
+            };
+            let hit = DamageEvent {
+                target: id,
+                amount: 10.,
+                source: DamageSource::EnemyProjectile,
+            };
+            assert_eq!(window(&app), Some((kind, 1.)));
+            for step in 1..length {
+                app.world_mut().write_message(hit.clone());
+                app.update();
+                assert_eq!(
+                    window(&app),
+                    Some((kind, (length - step) as f32 / length as f32))
+                );
+                assert_eq!(app.world().get::<Health>(id).unwrap().current, 100.);
+            }
+            app.world_mut().write_message(hit);
+            app.update();
+            assert_eq!(app.world().get::<Health>(id).unwrap().current, 90.);
+            assert_eq!(window(&app), Some((Protection::Hit, 1.)));
+            for _ in 0..27 {
+                app.update();
+            }
+            assert!(window(&app).is_none());
+            app.world_mut().write_message(DamageEvent {
+                target: id,
+                amount: 5.,
+                source: DamageSource::ShroudDrain,
+            });
+            app.update();
+            assert_eq!(app.world().get::<Health>(id).unwrap().current, 85.);
+            assert!(window(&app).is_none());
+        }
+    }
+
+    #[test]
     fn test_player_invulnerability_blocks_repeated_hostile_damage_same_frame() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)

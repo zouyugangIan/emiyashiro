@@ -38,6 +38,7 @@ impl Plugin for PresentationPlugin {
                 systems::combat::spells::draw,
                 systems::bow::draw_arrows,
                 systems::combat::trails::draw,
+                systems::visual_effects::draw_protection,
                 systems::combat::animate_attack_reference_action_vfx,
                 systems::attack_modules::update_reference_attack_module_previews,
                 systems::audio::handle_music_transitions,

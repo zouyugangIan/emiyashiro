@@ -5,6 +5,65 @@
 use crate::components::*;
 use bevy::prelude::*;
 
+/// Open brackets keep the feet, head and blade visible. They contract with
+/// the real damage window, including hit stop, without blinking the sprite.
+pub fn draw_protection(
+    players: Query<
+        (
+            &Transform,
+            &super::collision::CollisionBox,
+            &DamageInvulnerability,
+        ),
+        With<Player>,
+    >,
+    mut lines: Gizmos,
+) {
+    use std::f32::consts::TAU;
+    let ink = Color::srgba(0.03, 0.04, 0.12, 0.94);
+    for (pose, body, guard) in &players {
+        let Some((kind, remaining)) = guard.visible_window() else {
+            continue;
+        };
+        let bounds = body.world_bounds(pose.translation);
+        let center = bounds.center() + Vec2::Y * 10.;
+        let radius = Vec2::new(42., bounds.height() * 0.5 + 10.);
+        let accent = match kind {
+            Protection::Hit => Color::srgb_u8(255, 93, 71),
+            Protection::Revival => Color::srgb_u8(255, 213, 116),
+        };
+        if kind == Protection::Hit && remaining > 0.6 {
+            let t = (1. - remaining) / 0.4;
+            for i in 0..10 {
+                let axis = Vec2::from_angle(TAU * (i as f32 + 0.3) / 10.);
+                let start = center + axis * (18. + 46. * t);
+                let tip = start + axis * (1. - t) * if i % 2 == 0 { 34. } else { 19. };
+                for width in -3..=3 {
+                    let offset = axis.perp() * width as f32 * (1. - t);
+                    lines.line_2d(
+                        start + offset,
+                        tip,
+                        if width == 0 { Color::WHITE } else { accent },
+                    );
+                }
+            }
+        }
+        for side in [-1., 1.] {
+            let point = |i: i32, width: f32| {
+                let angle = i as f32 / 18. * remaining * 1.08;
+                center + Vec2::new(side * angle.cos(), angle.sin()) * (radius + Vec2::splat(width))
+            };
+            for width in [-3, 3, -2, 2, -1, 1, 0] {
+                let color = match width {
+                    -3 | 3 => ink,
+                    0 => Color::WHITE,
+                    _ => accent,
+                };
+                lines.linestrip_2d((-18..=18).map(|i| point(i, width as f32)), color);
+            }
+        }
+    }
+}
+
 const BASE_PLAYER_SCALE: f32 = 1.0;
 
 type VelocityChangedPlayerQuery<'w, 's> = Query<

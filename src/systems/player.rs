@@ -741,9 +741,10 @@ pub fn update_game_stats(
 /// 更新玩家无敌帧计时。
 pub fn update_player_damage_invulnerability(
     mut player_query: Query<&mut DamageInvulnerability, With<Player>>,
-    time: Res<Time<Fixed>>,
 ) {
     for mut invulnerability in player_query.iter_mut() {
-        invulnerability.tick(time.delta_secs());
+        if invulnerability.is_active() {
+            invulnerability.tick();
+        }
     }
 }
