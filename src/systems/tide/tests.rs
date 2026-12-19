@@ -294,3 +294,51 @@ fn practice_rematches_keep_gear_but_discard_pending_echoes_and_marks() {
     }
     assert_eq!(app.world().get::<EnemyState>(id).unwrap().health, 87);
 }
+
+#[test]
+fn chase_beats_passive_contact_at_the_finish_but_can_be_intercepted() {
+    for (enemy_x, striking, lands) in [
+        (340., false, true),
+        (303., false, true),
+        (303., true, false),
+        (235., false, false),
+    ] {
+        let (mut app, hero) = game(Stage::TidalStation, Tool::Dart);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f32(1. / 60.),
+        ))
+        .add_systems(
+            Update,
+            combat::player_enemy_collision
+                .after(move_body)
+                .before(combat::apply_damage_events),
+        );
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(CollisionBox::new(crate::GameConfig::PLAYER_SIZE));
+        // Let the ordinary contact cooldown expire before entering the fight.
+        advance(&mut app, 65, None);
+        let target = foe(&mut app, 340., 318., 30);
+        app.world_mut()
+            .entity_mut(target)
+            .insert(CollisionBox::new(Vec2::new(48., 32.)));
+        advance(&mut app, 24, Some(0));
+        app.world_mut()
+            .get_mut::<Transform>(target)
+            .unwrap()
+            .translation
+            .x = enemy_x;
+        if striking {
+            app.world_mut()
+                .get_mut::<EnemyState>(target)
+                .unwrap()
+                .dash_active_timer = 0.5;
+        }
+        advance(&mut app, 20, Some(1));
+        let hp = app.world().get::<Health>(hero).unwrap();
+        assert_eq!(hp.current == hp.max, lands, "x={enemy_x} strike={striking}");
+        let enemy = app.world().get::<EnemyState>(target).unwrap();
+        assert_eq!(enemy.health, if lands { 21 } else { 27 });
+        assert_eq!(enemy.phase() == EnemyPhase::Stagger, lands);
+    }
+}

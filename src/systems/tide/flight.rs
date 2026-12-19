@@ -11,6 +11,10 @@ use crate::{
 };
 use bevy::ecs::system::SystemParam;
 
+const CHASE_STEP: f32 = 24.;
+const CHASE_SPACING: f32 = 36.;
+const CHASE_RADIUS: f32 = 50.;
+
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Phase {
     #[default]
@@ -134,6 +138,20 @@ impl Tide {
             self.say("Trial complete   /   Gold seal");
         }
     }
+    /// A mark can sit behind a moving target. During the last two steps only
+    /// defer passive contact inside the actual finishing circle. Other bodies
+    /// along the path, attacks and projectiles still interrupt the approach.
+    pub(crate) fn closing_on(&self, player: Vec2, enemy: Vec2) -> bool {
+        let Some(shot) = &self.shot else { return false };
+        if shot.phase != Phase::Chase || shot.age <= 3 {
+            return false;
+        }
+        let delta = shot.at - player;
+        let remaining = (delta.length() - CHASE_SPACING).max(0.);
+        remaining <= 2. * CHASE_STEP + 0.01
+            && (player + delta.normalize_or_zero() * remaining).distance(enemy) <= CHASE_RADIUS
+    }
+
     fn chase(&self) -> bool {
         self.shot.as_ref().is_some_and(|b| b.phase == Phase::Chase)
     }
@@ -909,16 +927,22 @@ fn pursuit(
         return true;
     }
     if b.age > 3 {
-        let target = p + diff.normalize_or_zero() * (diff.length() - 36.).clamp(0., 24.);
+        let target =
+            p + diff.normalize_or_zero() * (diff.length() - CHASE_SPACING).clamp(0., CHASE_STEP);
         s.recoil = Some(target);
         *v = default();
-        if diff.length() <= 60. || b.age >= 18 {
+        if diff.length() <= CHASE_SPACING + CHASE_STEP || b.age >= 18 {
             let mut hit = false;
-            for (enemy, t, _, e, duel, _) in room.enemies.iter() {
+            for (enemy, t, _, mut e, duel, part) in &mut room.enemies {
                 if e.is_alive
-                    && t.translation.truncate().distance(target) <= 50.
+                    && t.translation.truncate().distance(target) <= CHASE_RADIUS
                     && duel.is_none_or(Duel::vulnerable)
                 {
+                    // Resolve the stagger before this step's contact pass, as
+                    // for a melee hit. Never cancel an active strike or a boss.
+                    if part.is_none() && e.phase() == EnemyPhase::Patrol {
+                        e.apply_hit_stun(0.13);
+                    }
                     room.damage.write(DamageEvent {
                         target: enemy,
                         amount: 6.,

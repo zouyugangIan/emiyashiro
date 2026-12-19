@@ -1882,6 +1882,7 @@ pub fn player_enemy_collision(
         ),
         super::boss::OrdinaryEnemy,
     >,
+    tide: Option<Res<super::tide::Tide>>,
     mut last_damage_time: Local<f32>,
     time: Res<Time>,
     mut damage_writer: MessageWriter<DamageEvent>,
@@ -1891,7 +1892,8 @@ pub fn player_enemy_collision(
     if let Some((player_entity, player_transform, player_box)) = player_query.iter().next() {
         let hurtbox = player_box.world_bounds(player_transform.translation);
         for (enemy_transform, enemy_state, enemy_box) in enemy_query.iter() {
-            if !matches!(enemy_state.phase(), EnemyPhase::Patrol | EnemyPhase::Strike) {
+            let phase = enemy_state.phase();
+            if !matches!(phase, EnemyPhase::Patrol | EnemyPhase::Strike) {
                 continue;
             }
 
@@ -1899,6 +1901,16 @@ pub fn player_enemy_collision(
             if !area.intersect(hurtbox).is_empty()
                 && *last_damage_time >= PLAYER_CONTACT_DAMAGE_COOLDOWN
             {
+                if phase == EnemyPhase::Patrol
+                    && tide.as_ref().is_some_and(|t| {
+                        t.closing_on(
+                            player_transform.translation.truncate(),
+                            enemy_transform.translation.truncate(),
+                        )
+                    })
+                {
+                    continue;
+                }
                 damage_writer.write(DamageEvent {
                     target: player_entity,
                     amount: enemy_state.contact_damage,
