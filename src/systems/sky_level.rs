@@ -89,6 +89,12 @@ pub fn spawn_sky_level_world(
         }
     }
     let spec = runtime.stage.spec();
+    // Start the actual landing surfaces alongside the map, before large combat
+    // atlases and music. Keep them alive until LDtk has emitted its wall cells.
+    commands.insert_resource(PlatformArt {
+        arch: asset_server.load("images/levels/viaduct.png"),
+        shelf: asset_server.load("images/levels/balcony.png"),
+    });
     commands.spawn((
         Sprite::from_image(asset_server.load(spec.vista)),
         Transform::from_xyz(0., 0., -50.),
@@ -109,24 +115,22 @@ pub fn spawn_sky_level_world(
 pub struct SkyVista;
 
 pub fn follow_sky_vista(
-    cameras: Query<(&Camera, &Transform), Without<SkyVista>>,
+    cameras: Query<(&Projection, &Transform), Without<SkyVista>>,
     mut vistas: Query<(&mut Sprite, &mut Transform), With<SkyVista>>,
     runtime: Res<SkyLevelRuntime>,
     images: Res<Assets<Image>>,
 ) {
-    let (Ok((camera, pose)), Ok((mut art, mut transform))) =
+    let (Ok((Projection::Orthographic(camera), pose)), Ok((mut art, mut transform))) =
         (cameras.single(), vistas.single_mut())
     else {
         return;
     };
-    let Some(view) = camera.logical_viewport_size() else {
-        return;
-    };
+    let view = camera.area.size();
     let Some(image) = images.get(&art.image) else {
         return;
     };
     let source = image.size_f32();
-    let size = source * (view / source).max_element() * 1.12;
+    let size = source * (view / source).max_element() * 1.035;
     let center = pose.translation.truncate();
     let progress =
         ((center - runtime.bounds.min) / runtime.bounds.size()).clamp(Vec2::ZERO, Vec2::ONE);
@@ -168,8 +172,15 @@ pub(crate) fn sky_surfaces(cells: &HashSet<GridCoords>) -> Vec<SkySurface> {
     surfaces
 }
 
+#[derive(Resource)]
+pub struct PlatformArt {
+    arch: Handle<Image>,
+    shelf: Handle<Image>,
+}
+
 pub fn build_merged_sky_colliders(
     mut commands: Commands,
+    art: Res<PlatformArt>,
     assets: Res<AssetServer>,
     walls: Query<&GridCoords, (With<SkyWallCell>, Without<SkyHazardCell>)>,
     hazards: Query<&GridCoords, With<SkyHazardCell>>,
@@ -180,13 +191,11 @@ pub fn build_merged_sky_colliders(
         return;
     }
     let accent = runtime.stage.spec().accent;
-    let arch = assets.load("images/levels/viaduct.png");
-    let shelf = assets.load("images/levels/balcony.png");
     for surface in sky_surfaces(&walls.iter().copied().collect()) {
         let (image, unit, height) = if surface.viaduct {
-            (&arch, 128., 126.)
+            (&art.arch, 128., 126.)
         } else {
-            (&shelf, 96., 28.)
+            (&art.shelf, 96., 28.)
         };
         let count = (surface.width / unit).round().max(1.) as usize;
         let span = surface.width / count as f32;

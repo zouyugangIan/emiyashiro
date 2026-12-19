@@ -3,14 +3,32 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <style>
-            html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101014; }
-            canvas { display: block; }
-        </style>
         <title>EmiyaShiro</title>
-        <link data-trunk rel="rust" data-bin="client" data-wasm-opt="z"
+        <style>
+            html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0a0e1f; }
+            canvas { display: block; position: relative; }
+            #boot {
+                position: absolute; inset: 0; display: grid; place-content: center;
+                text-align: center; color: #fff7e5; pointer-events: none;
+                background: radial-gradient(ellipse at 50% 100%, #442838, transparent 65%);
+            }
+            #boot em { font: italic clamp(36px, 5vw, 86px) Georgia, serif; }
+            #status { margin-top: 1.5rem; font: 14px system-ui; color: #fad391; letter-spacing: .12em; }
+        </style>
+        <link data-trunk rel="rust" data-bin="client" data-wasm-opt="z" data-initializer="boot.js"
               data-compression-algorithm="gzip" data-compression-level="best" />
         <link data-trunk rel="copy-dir" href="assets" />
+        <!-- Bevy fetches these as bytes. Start the first panorama and menu type during WASM compilation. -->
+        <link rel="preload" as="fetch" crossorigin href="assets/images/levels/dusk_coast.png" />
+        <link rel="preload" as="fetch" crossorigin href="assets/fonts/Lato-Semibold.ttf" />
+        <link rel="preload" as="fetch" crossorigin href="assets/fonts/LiberationSerif-Regular.ttf" />
+        <link rel="preload" as="fetch" crossorigin href="assets/fonts/LiberationSerif-Italic.ttf" />
     </head>
-    <body><noscript>Enable JavaScript to run EmiyaShiro.</noscript></body>
+    <body>
+        <div id="boot">
+            <em>Heaven’s Feel</em>
+            <div id="status" role="status">Loading…</div>
+            <noscript>Enable JavaScript to run EmiyaShiro.</noscript>
+        </div>
+    </body>
 </html>

@@ -12,6 +12,12 @@ cargo run --bin client
 
 客户端默认启用 `client`。资源不在默认位置时，可用 `EMIYASHIRO_ASSET_DIR` 指向 assets 目录。VS Code 的 [调试配置](../.vscode/launch.json) 与命令行共用 Cargo 的 dev 配置和 `target/debug/`。架构统计可用 `cargo run --bin architecture_metrics`。
 
+## Web 发布包
+
+在 Linux x86_64 下运行 `bash scripts/build-cloudflare.sh` 生成 `dist/`。脚本会将素材目录按内容命名，同步更新 HTML 预加载路径，并生成 Cloudflare 的 `_headers` 缓存规则。发布时使用完整的 `dist/`，修改素材后重新构建。直接运行 `trunk serve` 仍然使用原来的 `assets/` 路径。
+
+在浏览器的网络面板清空缓存后刷新。进入菜单时应只加载当前角色的移动图集，开始游戏或读档后再加载对应角色的战斗图集。项目未使用 `.meta` 文件，Web 端已关闭其探测。检查 1280×720 和 3840×2160 下的相同出生点，角色、桥面与检查灯应保持相同的画面占比。
+
 ## 单关预览
 
 [六关布点与检查脚本](../scripts/campaign.py) 复用[浮城生成器](../scripts/generate_sky_city_ldtk.py)的实体定义和碰撞层。六张图都用 1,152 × 48 格，每格 32 px。脚本从左下角计数，导出时转换为 LDtk 的左上角原点。下表的列号从 0 开始，范围包含两端。第 4 关的布点保存在浮城生成器中，其余五关使用 `PLANS`。`expand_route` 在原第 350 列前插入四段各 192 格的路线。战斗场顺序为 1、2、4、5、6、7、3，关底保留编号 3 以兼容存档。

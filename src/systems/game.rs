@@ -69,7 +69,7 @@ pub fn setup_game(mut commands: Commands, mut params: SetupGameParams) {
                 && let Some((_, player_transform)) = params.player_query.iter().next()
             {
                 commands.spawn((
-                    Camera2d,
+                    super::camera::campaign_camera(),
                     Transform::from_translation(initial_gameplay_camera_position(
                         player_transform.translation,
                     )),
@@ -97,7 +97,10 @@ pub fn setup_game(mut commands: Commands, mut params: SetupGameParams) {
         .unwrap_or_else(|| initial_gameplay_camera_position(player_start));
 
     if params.camera_query.is_empty() {
-        commands.spawn((Camera2d, Transform::from_translation(camera_position)));
+        commands.spawn((
+            super::camera::campaign_camera(),
+            Transform::from_translation(camera_position),
+        ));
         crate::debug_log!("Created gameplay camera at the starting position");
     } else {
         for mut camera_transform in params.camera_query.iter_mut() {

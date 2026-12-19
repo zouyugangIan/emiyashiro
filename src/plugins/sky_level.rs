@@ -108,7 +108,7 @@ impl Plugin for SkyLevelPlugin {
                 Update,
                 follow_sky_vista
                     .after(systems::interfaces::GameSystemSet::Camera)
-                    .run_if(in_state(GameState::Playing)),
+                    .run_if(any_with_component::<SkyVista>),
             )
             .add_systems(OnEnter(GameState::Victory), setup_victory_ui)
             .add_systems(

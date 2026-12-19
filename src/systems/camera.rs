@@ -4,7 +4,23 @@
 //! 提供平滑的摄像机跟随、预测性移动和边界限制。
 
 use crate::{components::*, events::CameraImpulseEvent, resources::*};
-use bevy::prelude::*;
+use bevy::{camera::ScalingMode, prelude::*};
+
+/// Keep the whole boss arena in view on narrow windows. On widescreens only
+/// the horizontal field of view grows. The render target stays at native DPI.
+fn world_projection() -> OrthographicProjection {
+    OrthographicProjection {
+        scaling_mode: ScalingMode::AutoMin {
+            min_width: 1152.,
+            min_height: 720.,
+        },
+        ..OrthographicProjection::default_2d()
+    }
+}
+
+pub fn campaign_camera() -> impl Bundle {
+    (Camera2d, Projection::Orthographic(world_projection()))
+}
 
 type PlayerMotionQuery<'w, 's> =
     Query<'w, 's, (&'static Transform, &'static Velocity), (With<Player>, Without<Camera>)>;
@@ -61,26 +77,25 @@ impl CameraShakeState {
 /// 实现更平滑的摄像机移动和边界限制，满足需求 3.3 和 3.4。
 /// 包含动态跟随速度、预测性移动和完整的边界限制。
 pub fn camera_follow(
-    mut camera_query: Query<&mut Transform, (With<Camera>, Without<Player>)>,
+    mut camera_query: Query<(&mut Transform, &Projection), (With<Camera>, Without<Player>)>,
     player_query: PlayerMotionQuery,
     time: Res<Time>,
     sky_level: Option<Res<SkyLevelRuntime>>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     duels: Query<(&super::boss::Duel, &EnemyState)>,
 ) {
     let delta_time = time.delta_secs();
 
-    for mut camera_transform in camera_query.iter_mut() {
+    for (mut camera_transform, projection) in &mut camera_query {
         if let Ok((player_transform, player_velocity)) = player_query.single() {
             if let Some(level) = sky_level.as_deref().filter(|level| level.active) {
-                let view = windows
-                    .single()
-                    .map(Window::size)
-                    .unwrap_or(Vec2::new(1024., 768.));
+                let Projection::Orthographic(ortho) = projection else {
+                    continue;
+                };
+                let view = ortho.area.size();
                 let half = view.min(level.bounds.size()) * 0.5;
                 let min = level.bounds.min + half;
                 let max = level.bounds.max - half;
-                let look = Vec2::new((player_velocity.x * 0.45).clamp(-130., 130.), 86.);
+                let look = Vec2::new((player_velocity.x * 0.45).clamp(-130., 130.), 112.);
                 let target = duels
                     .iter()
                     .find(|(_, enemy)| enemy.is_alive)
@@ -235,4 +250,30 @@ pub fn apply_camera_shake(
     }
 
     *last_offset = next_offset;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::camera::CameraProjection;
+
+    #[test]
+    fn campaign_framing_preserves_scale_and_arena_visibility() {
+        let mut projection = world_projection();
+        for (width, height) in [
+            (1280., 720.),
+            (1920., 1080.),
+            (3840., 2160.),
+            (3440., 1440.),
+            (1024., 768.),
+        ] {
+            projection.update(width, height);
+            let view = projection.area.size();
+            assert!((view.x / view.y - width / height).abs() < 0.001);
+            assert!(view.x >= 1152.);
+            if width / height >= 1.6 {
+                assert_eq!(view.y, 720.);
+            }
+        }
+    }
 }

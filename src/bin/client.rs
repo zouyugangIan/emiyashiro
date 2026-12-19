@@ -33,7 +33,7 @@ fn resolve_asset_dir() -> PathBuf {
 
 fn main() {
     #[cfg(target_arch = "wasm32")]
-    let asset_dir = PathBuf::from("assets");
+    let asset_dir = PathBuf::from(option_env!("EMIYASHIRO_WEB_ASSETS").unwrap_or("assets"));
     #[cfg(not(target_arch = "wasm32"))]
     let asset_dir = resolve_asset_dir()
         .canonicalize()
@@ -53,6 +53,9 @@ fn main() {
     app.add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
+                // No .meta sidecars are shipped. Avoid an extra 404 before every fetch.
+                #[cfg(target_arch = "wasm32")]
+                meta_check: bevy::asset::AssetMetaCheck::Never,
                 file_path: asset_dir.to_string_lossy().into_owned(),
                 ..default()
             })

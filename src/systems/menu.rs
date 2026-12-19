@@ -235,7 +235,7 @@ pub fn setup_menu(
     saves:Option<Res<SaveManager>>,queue:Option<Res<Autosaves>>,server:Option<Res<AssetServer>>,
     selection:Option<Res<StageSelection>>,
 ) {
-    if camera.is_empty(){commands.spawn(Camera2d);}
+    if camera.is_empty(){commands.spawn(super::camera::campaign_camera());}
     let kit=Kit::new(server.as_deref());
     let stage=selection.map(|s|s.0).unwrap_or_default();
     let pending=server.as_ref().map(|s|s.load(stage.spec().vista)).unwrap_or_default();

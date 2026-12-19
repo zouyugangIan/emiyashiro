@@ -311,7 +311,7 @@ impl Default for CameraFeedbackTuning {
 ///
 /// 角色动画的纹理、图集布局和帧数必须成套使用，因此 HF 士郎只保存一个
 /// `SpriteAnimationSheets`，不再在这里拆成几十个可以彼此失配的字段。
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct GameAssets {
     pub cover_textures: Vec<Handle<Image>>,
     pub current_cover_index: usize,

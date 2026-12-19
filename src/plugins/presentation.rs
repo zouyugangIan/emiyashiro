@@ -48,6 +48,7 @@ impl Plugin for PresentationPlugin {
         .add_systems(
             Update,
             systems::image_sequence_animation::update_image_sequence_animation_state
+                .run_if(resource_exists::<systems::image_sequence_animation::SakuraSheets>)
                 .after(systems::player::sync_player_sprite_facing)
                 .in_set(GameSystemSet::Animation)
                 .run_if(in_state(GameState::Playing)),

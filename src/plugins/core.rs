@@ -9,8 +9,7 @@ use crate::{
         AudioSettings, AudioStateManager, GameAssets, GameStats, PauseManager, SaveFileManager,
         SaveManager,
     },
-    states::CharacterSelection,
-    states::GameState,
+    states::{CharacterSelection, CharacterType, GameState},
     systems,
 };
 
@@ -50,39 +49,118 @@ impl Plugin for CorePlugin {
                 Startup,
                 (
                     systems::setup::load_gameplay_tuning,
-                    setup_game_resources,
+                    setup_menu_resources,
                     setup_animation_data,
                 ),
+            )
+            .add_systems(Update, warm_up_character.run_if(in_state(GameState::Menu)))
+            .add_systems(
+                OnEnter(GameState::Playing),
+                (
+                    prepare_character,
+                    prepare_audio.run_if(not(resource_exists::<systems::audio::CombatSounds>)),
+                )
+                    .chain()
+                    .after(systems::sky_level::spawn_sky_level_world)
+                    .before(systems::game::setup_game)
+                    .before(systems::audio::play_game_music_and_stop_menu),
             );
     }
 }
 
-/// Load Game Resources.
-fn setup_game_resources(
+fn setup_menu_resources(mut commands: Commands, server: Res<AssetServer>) {
+    commands.insert_resource(GameAssets {
+        font: server.load(asset_paths::FONT_FIRA_SANS),
+        volume_icon: server.load(asset_paths::IMAGE_UI_VOLUME_ICON),
+        volume_muted_icon: server.load(asset_paths::IMAGE_UI_VOLUME_MUTED_ICON),
+        menu_music: server.load(asset_paths::SOUND_MENU_MUSIC),
+        ..default()
+    });
+}
+
+/// Give the selected player's first visible frame a head start over attack boards.
+fn warm_up_character(
+    selection: Res<CharacterSelection>,
+    server: Res<AssetServer>,
+    mut assets: ResMut<GameAssets>,
+) {
+    if !selection.is_changed() {
+        return;
+    }
+    match selection.selected_character {
+        CharacterType::Shirou => {
+            assets.shirou_initial_image = server.load(asset_paths::IMAGE_HF_SHIROU_CORE_SHEET);
+        }
+        CharacterType::Sakura => {
+            assets.sakura_initial_image = server.load(asset_paths::IMAGE_CHAR_SAKURA_IDLE01);
+        }
+    }
+}
+
+fn prepare_character(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     mut texture_atlases: ResMut<Assets<TextureAtlasLayout>>,
+    mut game_assets: ResMut<GameAssets>,
+    selection: Res<CharacterSelection>,
+    loaded: Res<systems::ui::LoadedGameState>,
+    sakura: Option<Res<systems::image_sequence_animation::SakuraSheets>>,
 ) {
-    let mut game_assets = GameAssets {
-        cover_textures: Vec::new(),
-        current_cover_index: 0,
-        shirou_initial_image: asset_server.load(asset_paths::IMAGE_HF_SHIROU_IDLE),
-        sakura_initial_image: asset_server.load(asset_paths::IMAGE_CHAR_SAKURA_IDLE01),
-        hf_shirou_animation: None,
-        font: asset_server.load(asset_paths::FONT_FIRA_SANS),
-        volume_icon: asset_server.load(asset_paths::IMAGE_UI_VOLUME_ICON),
-        volume_muted_icon: asset_server.load(asset_paths::IMAGE_UI_VOLUME_MUTED_ICON),
-        jump_sound: asset_server.load(asset_paths::SOUND_JUMP),
-        land_sound: asset_server.load(asset_paths::SOUND_LAND),
-        menu_music: asset_server.load(asset_paths::SOUND_MENU_MUSIC),
-        game_music: asset_server.load(asset_paths::SOUND_GAME_MUSIC),
-        game_whyifight_music: asset_server.load(asset_paths::SOUND_GAME_WHY_I_FIGHT_MUSIC),
-        footstep_sound: asset_server.load(asset_paths::SOUND_FOOTSTEP),
-    };
+    // setup_game restores the saved selection later in this same schedule.
+    let character = loaded
+        .state
+        .as_ref()
+        .filter(|_| loaded.should_restore)
+        .map(|save| &save.selected_character)
+        .unwrap_or(&selection.selected_character);
 
-    let repaired =
-        systems::authored_sprite::ShirouSpriteOverrides::load(&asset_server, &mut texture_atlases);
-    let core_texture_handle = repaired.locomotion.image.clone();
+    match character {
+        CharacterType::Shirou if game_assets.hf_shirou_animation.is_none() => {
+            let repaired = systems::authored_sprite::ShirouSpriteOverrides::load(
+                &asset_server,
+                &mut texture_atlases,
+            );
+            let core = &repaired.locomotion;
+            game_assets.shirou_initial_image = core.image.clone();
+            game_assets.hf_shirou_animation = Some(shirou_sheets(
+                &asset_server,
+                &mut texture_atlases,
+                core.image.clone(),
+                core.layout.clone(),
+            ));
+            commands.insert_resource(repaired);
+        }
+        CharacterType::Sakura if sakura.is_none() => {
+            game_assets.sakura_initial_image =
+                asset_server.load(asset_paths::IMAGE_CHAR_SAKURA_IDLE01);
+            commands.insert_resource(systems::image_sequence_animation::SakuraSheets::load(
+                &asset_server,
+                &mut texture_atlases,
+            ));
+        }
+        _ => {}
+    }
+}
+
+fn prepare_audio(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut game_assets: ResMut<GameAssets>,
+) {
+    game_assets.jump_sound = asset_server.load(asset_paths::SOUND_JUMP);
+    game_assets.land_sound = asset_server.load(asset_paths::SOUND_LAND);
+    game_assets.footstep_sound = asset_server.load(asset_paths::SOUND_FOOTSTEP);
+    commands.insert_resource(systems::audio::CombatSounds::load(&asset_server));
+    game_assets.game_whyifight_music = asset_server.load(asset_paths::SOUND_GAME_WHY_I_FIGHT_MUSIC);
+    game_assets.game_music = asset_server.load(asset_paths::SOUND_GAME_MUSIC);
+}
+
+fn shirou_sheets(
+    asset_server: &AssetServer,
+    texture_atlases: &mut Assets<TextureAtlasLayout>,
+    core_texture_handle: Handle<Image>,
+    core_layout: Handle<TextureAtlasLayout>,
+) -> SpriteAnimationSheets {
     let run_texture_handle = core_texture_handle.clone();
     let attack_texture_handle = asset_server.load(asset_paths::IMAGE_HF_SHIROU_ATTACK_SHEET);
     let overedge_light_attack_texture_handle =
@@ -90,7 +168,6 @@ fn setup_game_resources(
     let overedge_heavy_attack_texture_handle =
         asset_server.load(asset_paths::IMAGE_HF_SHIROU_OVEREDGE_HEAVY_ATTACK_SHEET);
 
-    let core_layout = repaired.locomotion.layout.clone();
     let run_layout = core_layout.clone();
     let attack_layout = TextureAtlasLayout::from_grid(
         UVec2::new(256, 256),
@@ -187,7 +264,7 @@ fn setup_game_resources(
         .map(|path| asset_server.load(*path))
         .collect();
 
-    game_assets.hf_shirou_animation = Some(SpriteAnimationSheets {
+    SpriteAnimationSheets {
         core_texture: core_texture_handle,
         core_layout,
         running_texture: run_texture_handle,
@@ -247,19 +324,67 @@ fn setup_game_resources(
         reference_advance_frame_count: (asset_paths::REFERENCE_BOARD_ADVANCED_OVERVIEW_COLS
             * asset_paths::REFERENCE_BOARD_ADVANCED_OVERVIEW_ROWS)
             as usize,
-    });
-
-    commands.insert_resource(systems::audio::CombatSounds::load(&asset_server));
-    commands.insert_resource(game_assets);
-    commands.insert_resource(repaired);
-    commands.insert_resource(systems::image_sequence_animation::SakuraSheets::load(
-        &asset_server,
-        &mut texture_atlases,
-    ));
+    }
 }
 
 /// Load Animation Data.
 fn setup_animation_data(mut commands: Commands) {
     let animation_data = systems::sprite_animation::load_animation_data();
     commands.insert_resource(animation_data);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CompleteGameState, systems::ui::LoadedGameState};
+    use bevy::asset::AssetPlugin;
+
+    #[test]
+    fn restore_prepares_only_the_saved_character_and_resume_reuses_layouts() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<TextureAtlasLayout>()
+            .init_resource::<GameAssets>()
+            .init_resource::<CharacterSelection>()
+            .insert_resource(LoadedGameState {
+                should_restore: true,
+                state: Some(CompleteGameState {
+                    selected_character: CharacterType::Sakura,
+                    ..default()
+                }),
+                ..default()
+            })
+            .add_systems(Update, prepare_character);
+
+        app.update();
+        assert!(
+            app.world()
+                .contains_resource::<systems::image_sequence_animation::SakuraSheets>()
+        );
+        assert!(
+            app.world()
+                .resource::<GameAssets>()
+                .hf_shirou_animation
+                .is_none()
+        );
+
+        // A new run must ignore the previous snapshot even if it is still present.
+        app.world_mut()
+            .resource_mut::<LoadedGameState>()
+            .should_restore = false;
+        app.update();
+        assert!(
+            app.world()
+                .resource::<GameAssets>()
+                .hf_shirou_animation
+                .is_some()
+        );
+        let count = app.world().resource::<Assets<TextureAtlasLayout>>().len();
+        app.update();
+        assert_eq!(
+            app.world().resource::<Assets<TextureAtlasLayout>>().len(),
+            count
+        );
+    }
 }

@@ -27,9 +27,16 @@ trunk --version
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
 export CARGO_PROFILE_RELEASE_DEBUG=false
 export CARGO_TERM_QUIET=true
+# The browser can reuse media across code-only releases. Change the directory
+# whenever a file or its relative path changes, including in a dirty checkout.
+digest="$(find assets -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)"
+export EMIYASHIRO_WEB_ASSETS="assets-${digest:0:16}"
 trunk build --release --locked
 # These are offline contact sheets and an art reference, never game assets.
 rm -rf dist/assets/images/save/emiya
+# Retired portraits and the offline animation workspace are not used by the client.
+rm -rf dist/assets/images/characters/{Rin,iliya,med,saber,sakura,teacher}_idle* \
+    dist/assets/images/characters/sakura_jk dist/assets/images/characters/shirou_hf_concept_sprite_*.jpg
 test -s dist/index.html
 test -s dist/assets/config/gameplay_tuning.ron
 test ! -e dist/save_data.json
@@ -39,6 +46,15 @@ js=(dist/*.js)
 (( ${#wasm[@]} == 1 && ${#js[@]} >= 1 ))
 test -s "${wasm[0]}"
 test -s "${js[0]}"
+# Use the exact same URL for HTML preloads and Bevy fetches. Leave index.html
+# revalidating so a new release immediately picks up the new filenames.
+mv dist/assets "dist/$EMIYASHIRO_WEB_ASSETS"
+sed -i "s|href=\"assets/|href=\"$EMIYASHIRO_WEB_ASSETS/|g" dist/index.html
+test -s "dist/$EMIYASHIRO_WEB_ASSETS/images/levels/dusk_coast.png"
+grep -q "$EMIYASHIRO_WEB_ASSETS/images/levels/dusk_coast.png" dist/index.html
+for file in "${wasm[@]}" "${js[@]}" "dist/$EMIYASHIRO_WEB_ASSETS/*"; do
+    printf '/%s\n  Cache-Control: public, max-age=31536000, immutable\n' "${file#dist/}"
+done > dist/_headers
 # Trunk pairs its compressed payload with a browser DecompressionStream.
 # Check both sides before letting Wrangler replace a working release.
 grep -q 'DecompressionStream' dist/index.html

@@ -3276,8 +3276,8 @@ dependencies = [
  "js-sys",
  "libc",
  "r-efi 5.3.0",
- "wasm-bindgen",
  "wasip2",
+ "wasm-bindgen",
 ]
 
 [[package]]

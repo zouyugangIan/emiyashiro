@@ -21,7 +21,7 @@ name = "architecture_metrics"
 path = "src/bin/architecture_metrics.rs"
 
 [dependencies]
-bevy = { version = "0.19", default-features = false, features = ["2d", "ui", "audio", "jpeg"] }
+bevy = { version = "0.19", default-features = false, features = ["audio", "jpeg"] }
 bevy_ecs_ldtk = "0.15"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "chrono", "uuid", "json", "migrate", "macros"], optional = true }
 serde = { version = "1.0", features = ["derive"] }
@@ -40,12 +40,23 @@ redis = { version = "1.0.4", features = ["tokio-comp"], optional = true }
 lapin = { version = "4.0", optional = true } # RabbitMQ
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "0.19", default-features = false, features = ["2d", "ui"] }
 tokio = { version = "1.52", features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"], optional = true }
 zstd = "0.13"
 atomicwrites = "0.4"
 tokio-tungstenite = { version = "0.28", optional = true } # Server WebSocket
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Keep the browser client to the 2D renderer and UI we use. Scenes, reflection
+# auto-registration, mesh picking and post-processing add to every cold start.
+bevy = { version = "0.19", default-features = false, features = [
+    "std", "async_executor", "bevy_asset", "bevy_state", "bevy_log",
+    "bevy_winit", "bevy_window", "webgl2", "bevy_gilrs", "bevy_input_focus",
+    "bevy_render", "bevy_core_pipeline", "bevy_camera", "bevy_image",
+    "bevy_sprite", "bevy_sprite_render", "bevy_gizmos", "bevy_gizmos_render",
+    "bevy_ui", "bevy_ui_render", "bevy_text", "default_font", "ui_picking",
+    "png",
+] }
 # Browser sockets use gloo. Only the shared in-process channels need Tokio.
 tokio = { version = "1.52", features = ["sync"], optional = true }
 wasm-bindgen-futures = "0.4"
