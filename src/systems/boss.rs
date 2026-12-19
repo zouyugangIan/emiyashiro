@@ -448,7 +448,11 @@ pub fn reset_duel(
     }
     for (entity, spawn, cell) in &placements {
         if super::sky_level::grid_translation(*cell, 0.).x >= restart {
-            encounters.completed_arenas.remove(&spawn.arena);
+            if level.boss_practice && spawn.arena == BOSS_ARENA {
+                encounters.completed_arenas.remove(&spawn.arena);
+            } else if encounters.completed_arenas.contains(&spawn.arena) {
+                continue;
+            }
             commands.entity(entity).remove::<Deployed>();
         }
     }

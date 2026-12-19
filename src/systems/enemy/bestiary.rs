@@ -27,11 +27,11 @@ pub(super) struct Dash {
 
 // Inclusive origin in image pixels after the exclusive source rectangle.
 // Ground actors use a sole pivot, flyers use the thorax.
-struct Skin {
-    frames: [[u16; 6]; 4],
-    scale: f32,
-    body: Vec2,
-    cadence: f32,
+pub(super) struct Skin {
+    pub(super) frames: [[u16; 6]; 4],
+    pub(super) scale: f32,
+    pub(super) body: Vec2,
+    pub(super) cadence: f32,
 }
 impl From<SkyEnemyKind> for EnemyType {
     fn from(kind: SkyEnemyKind) -> Self {
@@ -51,7 +51,7 @@ impl EnemyType {
     ) -> Option<Dash> {
         let shield = &tuning.heroic_spirit_behavior;
         let stage = member.map(|m| m.stage);
-        match self {
+        let mut dash = match self {
             Self::Slime => Some(Dash {
                 warning: 0.30,
                 duration: if stage == Some(Stage::TidalStation) {
@@ -78,9 +78,37 @@ impl EnemyType {
                 recovery: 0.36,
             }),
             Self::Familiar => None,
+        }?;
+        // Telegraph and physics share the same range, including these variants.
+        match (stage.unwrap_or(Stage::DuskCoast), self) {
+            (Stage::RedCanyon, Self::Slime) => {
+                dash.warning = 0.41;
+                dash.multiplier *= 1.4;
+            }
+            (Stage::TidalStation, Self::EnemyHeroicSpirit) => {
+                dash.warning = 0.6;
+                dash.recovery = 0.58;
+                dash.duration = 0.33;
+            }
+            (Stage::SkyCityOfWinds, Self::Slime) => {
+                dash.warning = 0.39;
+                dash.duration = 0.5;
+            }
+            (Stage::MoonCity, Self::Slime) => {
+                dash.duration = 0.25;
+                dash.multiplier *= 1.52;
+                dash.cooldown = 0.88;
+            }
+            (Stage::InvertedHarbor, Self::EnemyHeroicSpirit) => {
+                dash.warning = 0.54;
+                dash.duration = 0.36;
+                dash.cooldown = 1.32;
+            }
+            _ => (),
         }
+        Some(dash)
     }
-    fn skin(self) -> Skin {
+    pub(super) fn skin(self) -> Skin {
         match self {
             Self::Slime => Skin {
                 frames: [
@@ -157,6 +185,7 @@ type Actors<'w, 's> = Query<
 
 pub fn update_enemy_telegraph_visuals(
     mut actors: Actors,
+    art: Option<Res<crate::systems::tide::Art>>,
     tuning: Option<Res<GameplayTuning>>,
     time: Res<Time>,
     mut lines: Gizmos,
@@ -165,7 +194,14 @@ pub fn update_enemy_telegraph_visuals(
     let tuning = &tuning.as_deref().unwrap_or(&defaults).enemies;
     let gold = Color::srgb_u8(255, 211, 90);
     for (kind, state, pose, mut sprite, mut anchor, member) in &mut actors {
-        let skin = kind.skin();
+        let skin = if let (Some(member), Some(art)) = (member, art.as_deref()) {
+            if sprite.image != art.folk {
+                sprite.image = art.folk.clone();
+            }
+            super::folk::costume(member.stage, *kind)
+        } else {
+            kind.skin()
+        };
         let flying = *kind == EnemyType::Familiar;
         let at = pose.translation.truncate();
         let phase = state.phase();

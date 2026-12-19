@@ -42,11 +42,16 @@ pub struct StageSelection(pub Stage);
 
 pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelRuntime>) {
     runtime.stage = choice.0;
+    runtime.voyage = Voyage {
+        id: chrono::Utc::now().timestamp_micros(),
+        ..default()
+    };
 }
 
 pub fn advance_stage(mut runtime: ResMut<SkyLevelRuntime>) {
     if let Some(next) = runtime.stage.next() {
         runtime.stage = next;
+        runtime.voyage.boon = None;
     }
 }
 
@@ -55,7 +60,7 @@ pub fn restoring_save(loaded: Res<crate::systems::ui::LoadedGameState>) -> bool 
 }
 
 pub fn simulation_ready(runtime: Option<Res<SkyLevelRuntime>>) -> bool {
-    runtime.is_none_or(|r| !r.active || (r.level_ready && r.player_initialized))
+    runtime.is_none_or(|r| r.ready())
 }
 
 /// Pause/resume and revival keep the world. A load (even into the same map)
@@ -64,14 +69,16 @@ pub fn spawn_sky_level_world(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     existing_world: Query<Entity, With<SkyLevelWorld>>,
-    loaded: Res<crate::systems::ui::LoadedGameState>,
+    mut loaded: ResMut<crate::systems::ui::LoadedGameState>,
     mut runtime: ResMut<SkyLevelRuntime>,
     mut encounters: ResMut<SkyEncounterState>,
 ) {
     if !existing_world.is_empty() {
         return;
     }
+    runtime.visiting = loaded.visit.take();
     if let Some(state) = loaded.state.as_ref().filter(|_| loaded.should_restore) {
+        runtime.voyage = state.voyage.clone().unwrap_or_default();
         if let Some(progress) = &state.campaign {
             runtime.stage = progress.stage;
             runtime.resume_checkpoint = Some(progress.checkpoint_id);
@@ -88,12 +95,17 @@ pub fn spawn_sky_level_world(
             }
         }
     }
-    let spec = runtime.stage.spec();
+    let stage = runtime.stage;
+    runtime.voyage.arrive(stage);
+    let spec = stage.spec();
+    runtime.loading = LoadPhase::Waiting;
+    commands.insert_resource(super::tide::Tide::for_stage(stage));
+    commands.insert_resource(super::tide::Art::load(&asset_server, stage));
     // Start the actual landing surfaces alongside the map, before large combat
     // atlases and music. Keep them alive until LDtk has emitted its wall cells.
     commands.insert_resource(PlatformArt {
         arch: asset_server.load("images/levels/viaduct.png"),
-        shelf: asset_server.load("images/levels/balcony.png"),
+        shelf: asset_server.load("images/levels/folk/ledges.png"),
     });
     commands.spawn((
         Sprite::from_image(asset_server.load(spec.vista)),
@@ -181,7 +193,7 @@ pub struct PlatformArt {
 pub fn build_merged_sky_colliders(
     mut commands: Commands,
     art: Res<PlatformArt>,
-    assets: Res<AssetServer>,
+    (assets, decor): (Res<AssetServer>, Option<Res<super::tide::Art>>),
     walls: Query<&GridCoords, (With<SkyWallCell>, Without<SkyHazardCell>)>,
     hazards: Query<&GridCoords, With<SkyHazardCell>>,
     winds: Query<&GridCoords, With<SkyWindCell>>,
@@ -195,7 +207,7 @@ pub fn build_merged_sky_colliders(
         let (image, unit, height) = if surface.viaduct {
             (&art.arch, 128., 126.)
         } else {
-            (&art.shelf, 96., 28.)
+            (&art.shelf, 196., 40.)
         };
         let count = (surface.width / unit).round().max(1.) as usize;
         let span = surface.width / count as f32;
@@ -219,9 +231,43 @@ pub fn build_merged_sky_colliders(
                 ));
                 for i in 0..count {
                     let x = (i as f32 + 0.5) * span - surface.width * 0.5;
+                    if surface.viaduct
+                        && i % 3 == 1
+                        && let Some(art) = decor.as_ref()
+                    {
+                        let n = runtime.stage.number() - 1;
+                        let origin =
+                            Vec2::new((n % 3) as f32 * 512., if n < 3 { 43. } else { 509. });
+                        parent.spawn((
+                            Sprite {
+                                image: art.brackets.clone(),
+                                rect: Some(Rect::from_corners(
+                                    origin,
+                                    origin + Vec2::new(512., 468.),
+                                )),
+                                custom_size: Some(Vec2::new(101., 92.)),
+                                ..default()
+                            },
+                            Transform::from_xyz(x, 4. - 60., 0.2),
+                        ));
+                    }
+                    let crop = if surface.viaduct {
+                        None
+                    } else {
+                        let [l, t, r, b] = [
+                            [32., 145., 738., 294.],
+                            [796., 145., 1507., 282.],
+                            [28., 444., 741., 612.],
+                            [796., 445., 1509., 624.],
+                            [28., 748., 741., 911.],
+                            [795., 746., 1510., 930.],
+                        ][runtime.stage.number() - 1];
+                        Some(Rect::new(l, t, r, b))
+                    };
                     parent.spawn((
                         Sprite {
                             image: image.clone(),
+                            rect: crop,
                             custom_size: Some(Vec2::new(span, height)),
                             ..default()
                         },
@@ -715,6 +761,9 @@ pub fn detect_sky_goal(
     {
         return;
     }
+    if runtime.visiting.is_some() {
+        return;
+    }
     if runtime.boss_practice {
         NextState::set_if_neq(&mut next_state, GameState::Victory);
         return;
@@ -846,6 +895,7 @@ pub fn clear_combat_effects(
     effects: Query<Entity, CombatEffect>,
     players: Query<Entity, With<Player>>,
 ) {
+    commands.insert_resource(super::tide::Tide::default());
     for player in &players {
         // A new animation component also resets the buffered combo on the next input tick.
         commands
@@ -873,6 +923,7 @@ pub fn cleanup_sky_level(
     }
     *runtime = SkyLevelRuntime {
         stage: runtime.stage,
+        voyage: std::mem::take(&mut runtime.voyage),
         ..default()
     };
     *encounters = SkyEncounterState::default();

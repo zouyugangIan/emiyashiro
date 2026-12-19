@@ -38,7 +38,7 @@ cargo build --bin client
 python3 scripts/campaign.py --play 1
 ```
 
-脚本在临时工作目录中启动同一个客户端，用 `EMIYASHIRO_STAGE` 预选关卡，用 `EMIYASHIRO_ASSET_DIR` 读取原始资源。点击 `Start Game` 后即可试玩，也可以从该关继续串关。退出后临时存档随目录清理。直接设置 `EMIYASHIRO_STAGE` 启动客户端只会改变菜单选择，仍然使用当前目录的存档。
+脚本在临时工作目录中启动同一个客户端，用 `EMIYASHIRO_STAGE` 预选关卡，用 `EMIYASHIRO_ASSET_DIR` 读取原始资源。点击 `Start Game` 后即可试玩，也可以从该关继续串关。退出后临时存档随目录清理。只设置 `EMIYASHIRO_STAGE` 仍使用常规用户数据目录。
 
 ### 改图与验收
 
@@ -127,7 +127,7 @@ cargo test --lib sky_level_tests
 
 本地 v2 存档增加可选的 `game_state.campaign`，记录 `stage`、`checkpoint_id` 和按编号排序的 `completed_arenas`。检查点坐标在 LDtk 就绪后解析。暂停继续保留现场，读档从灯位重新开始。旧手动存档按浮城原坐标恢复，并匹配经过的最后一盏灯。旧版只含统计的自动存档不显示 `Continue`。
 
-自动存档路径为工作目录下的 `save_data.json`，每 30 秒、激活新灯、清场和推进下一关时更新。[自动存档队列](../src/systems/save/autosave.rs)通过 Bevy 的 I/O 任务池串行写入，最多保留一份正在写入的快照和一份最新待写快照。成功后才更新磁盘存档记录。失败后按 2、4、8、16、30 秒的间隔重试，之后每 30 秒重试一次。暂停和返回菜单时队列继续工作，`Continue` 优先使用尚未写入的快照。正常退出时等待当前写入并尝试写完待存进度。强制终止进程会丢失尚未写入的进度。
+自动存档路径为[用户数据目录](../README.md#归潮--单人主线)下的 `save_data.json`，每 30 秒、激活新灯、清场和推进下一关时更新。[自动存档队列](../src/systems/save/autosave.rs)通过 Bevy 的 I/O 任务池串行写入，最多保留一份正在写入的快照和一份最新待写快照。成功后才更新磁盘存档记录。失败后按 2、4、8、16、30 秒的间隔重试，之后每 30 秒重试一次。暂停和返回菜单时队列继续工作，`Continue` 优先使用尚未写入的快照。正常退出时等待当前写入并尝试写完待存进度。强制终止进程会丢失尚未写入的进度。
 
 手动存档保存在 `saves/`。同名覆盖前会保留一份 `.json.bak`。删除将文件与备份一同移入 `saves/.trash/`。恢复时若原名被占用，请先将现有存档改名。损坏存档从备份恢复时会保留原始 `.damaged` 文件。
 

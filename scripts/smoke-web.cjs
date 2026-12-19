@@ -1,0 +1,89 @@
+// Real release build, isolated browser storage, no game test hooks. A failed
+// first fetch and a held retry exercise both loading-state transitions.
+const {chromium} = require('playwright-core')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const http = require('node:http')
+const {once} = require('node:events')
+const dist = path.resolve(__dirname, '../dist')
+const mime = {'.wasm':'application/wasm','.html':'text/html','.js':'text/javascript',
+  '.png':'image/png','.ogg':'audio/ogg','.ttf':'font/ttf','.ldtk':'application/json'}
+const server = http.createServer((req,res)=>{
+  const name = new URL(req.url,'http://localhost').pathname
+  const file = path.resolve(dist, name==='/'?'index.html':'.'+name)
+  if (!file.startsWith(dist+path.sep) || !fs.statSync(file,{throwIfNoEntry:false})?.isFile()) {
+    res.writeHead(404).end()
+    return
+  }
+  res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream',
+    'Content-Length':fs.statSync(file).size,'Cache-Control':'no-store'})
+  fs.createReadStream(file).pipe(res)
+})
+
+async function smoke() {
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const browser = await chromium.launch({channel:'chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']})
+  const page = await browser.newPage({viewport:{width:960,height:540}})
+  const errors = []
+  page.on('pageerror',err=>errors.push(err.message))
+  const press = async key=>{
+    await page.keyboard.press(key,{delay:220})
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  }
+  const state = async expected=>{
+    await page.waitForFunction(s=>document.title.endsWith('· '+s),expected,{timeout:65000})
+    console.log(await page.title())
+  }
+  const slot = 'emiyashiro:local:save_data.json'
+  const save = ()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),slot)
+  let count = 0, release
+  const delayed = new Promise(resolve=>{release=resolve})
+  await page.route('**/levels/dusk_coast.ldtk',async route=>{
+    count++
+    if (count===1) return route.fulfill({status:404,body:'missing'})
+    if (count===2) await delayed
+    await route.continue()
+  })
+  try {
+    await page.goto('http://127.0.0.1:'+server.address().port)
+    await state('Menu')
+    await press('Enter')
+    await state('Load failed')
+    await press('r')
+    await state('Loading')
+    await press('Escape')
+    await state('Paused while loading')
+    assert.equal(await save(),null)
+    release()
+    await press('Escape')
+    await state('Dusk Coast / Lantern 1')
+    assert(count>=2)
+    await page.keyboard.press('d',{delay:800})
+    await page.waitForFunction(key=>!!localStorage.getItem(key),slot,{timeout:70000})
+    const first = await save()
+    assert.equal(first.game_state.campaign.stage,'dusk_coast')
+    assert(first.game_state.voyage.id)
+    await page.reload()
+    await state('Menu')
+    await press('ArrowDown')
+    await press('Enter')
+    await state('Dusk Coast / Lantern 1')
+    await page.waitForFunction(({slot,stamp})=>JSON.parse(localStorage.getItem(slot)).game_state.save_timestamp!==stamp,
+      {slot,stamp:first.game_state.save_timestamp},{timeout:100000})
+    const continued = await save()
+    assert.equal(continued.game_state.voyage.id,first.game_state.voyage.id)
+    assert(continued.game_state.play_time>first.game_state.play_time)
+    assert.deepEqual(errors,[])
+    console.log('Resume verified with a newer snapshot of the same run.')
+  } catch (error) {
+    console.error('Last state', await page.title(), 'map requests',count,errors)
+    await page.screenshot({path:'web-smoke-failure.png',timeout:10000}).catch(()=>{})
+    throw error
+  } finally {
+    release()
+    await browser.close()
+  }
+}
+smoke().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close())

@@ -1,5 +1,5 @@
+use crate::systems::{menu, ui::theme};
 use bevy::prelude::*;
-use crate::systems::{menu,ui::theme};
 
 use crate::{
     states::GameState,
@@ -11,104 +11,112 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (theme::viewport,theme::turn_dial))
-        .add_systems(Update, theme::navigate
-            .in_set(GameSystemSet::Input)
-            .run_if(in_state(GameState::Menu).or_else(in_state(GameState::Paused)))
-            .run_if(not(resource_exists::<menu::GalleryOpen>)))
-        .add_systems(Update, theme::highlight.in_set(GameSystemSet::UI))
-        .add_systems(Update, (
-            menu::gallery,
-            menu::panorama,
-            menu::sparks,
-            menu::cover_fade_animation.run_if(resource_exists::<menu::GalleryOpen>),
-        ).in_set(GameSystemSet::UI).run_if(in_state(GameState::Menu)))
-        .add_systems(
-            OnEnter(GameState::Menu),
-            (
-                systems::save::load_game.run_if(run_once),
-                systems::game::cleanup_game,
-                systems::ui::cleanup_game_hud,
-                systems::scene_decoration::cleanup_scene_decorations,
-                systems::sky_level::cleanup_sky_level,
-                systems::audio::stop_game_music,
-                systems::settings_ui::cleanup_settings_overlay,
-                systems::menu::setup_menu,
+        app.add_systems(Update, (theme::viewport, theme::turn_dial))
+            .add_systems(
+                Update,
+                theme::navigate
+                    .in_set(GameSystemSet::Input)
+                    .run_if(in_state(GameState::Menu).or_else(in_state(GameState::Paused)))
+                    .run_if(not(resource_exists::<menu::GalleryOpen>)),
             )
-                .chain(),
-        )
-        .add_systems(
-            Update,
-            (
+            .add_systems(Update, theme::highlight.in_set(GameSystemSet::UI))
+            .add_systems(
+                Update,
                 (
-                    systems::menu::select_stage,
-                    systems::menu::continue_run,
-                    systems::menu::handle_character_select,
-                    systems::menu::handle_start_button,
+                    menu::gallery,
+                    menu::panorama,
+                    menu::sparks,
+                    menu::cover_fade_animation.run_if(resource_exists::<menu::GalleryOpen>),
                 )
-                    .chain(),
-                systems::menu::handle_load_button,
-                systems::menu::handle_menu_settings_button,
-
+                    .in_set(GameSystemSet::UI)
+                    .run_if(in_state(GameState::Menu)),
             )
-                .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::Menu)).run_if(not(resource_exists::<menu::GalleryOpen>)),
-        )
-        .add_systems(
-            OnExit(GameState::Menu),
-            (
-                systems::menu::cleanup_menu,
-                systems::settings_ui::cleanup_settings_overlay,
-                systems::audio::stop_menu_music,
-            ),
-        )
-        .add_systems(OnEnter(GameState::Playing), systems::ui::setup_game_hud)
-        .add_systems(
-            Update,
-            (
-                systems::ui::update_game_hud,
-                systems::ui::update_boss_hud,
+            .add_systems(
+                OnEnter(GameState::Menu),
                 (
-                    systems::ui::route::setup_route
-                        .run_if(not(any_with_component::<systems::ui::route::RouteStrip>)),
-                    systems::ui::route::update_route,
+                    systems::save::load_game.run_if(run_once),
+                    systems::game::cleanup_game,
+                    systems::ui::cleanup_game_hud,
+                    systems::scene_decoration::cleanup_scene_decorations,
+                    systems::sky_level::cleanup_sky_level,
+                    systems::audio::stop_game_music,
+                    systems::settings_ui::cleanup_settings_overlay,
+                    systems::menu::setup_menu,
                 )
                     .chain(),
             )
-                .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            Update,
-            (
-                systems::settings_ui::combat_options,
-                systems::settings_ui::handle_volume_control_interactions,
-                systems::settings_ui::update_volume_control_display,
-                systems::settings_ui::handle_settings_back_button,
-                systems::settings_ui::close_settings_overlay_on_escape,
+            .add_systems(
+                Update,
+                (
+                    (
+                        systems::menu::select_stage,
+                        systems::menu::continue_run,
+                        systems::menu::handle_character_select,
+                        systems::menu::handle_start_button,
+                    )
+                        .chain(),
+                    systems::menu::handle_load_button,
+                    systems::menu::handle_menu_settings_button,
+                )
+                    .in_set(GameSystemSet::UI)
+                    .run_if(in_state(GameState::Menu))
+                    .run_if(not(resource_exists::<menu::GalleryOpen>)),
             )
-                .chain()
-                .in_set(GameSystemSet::UI)
-                .run_if(any_with_component::<crate::systems::settings_ui::SettingsOverlayRoot>)
-                .run_if(in_state(GameState::Menu).or_else(in_state(GameState::Paused))),
-        )
-        .add_systems(OnEnter(GameState::Paused), systems::ui::setup_pause_menu)
-        .add_systems(
-            Update,
-            (
-                systems::ui::handle_pause_menu_interactions,
-                systems::audio::maintain_audio_during_pause,
+            .add_systems(
+                OnExit(GameState::Menu),
+                (
+                    systems::menu::cleanup_menu,
+                    systems::settings_ui::cleanup_settings_overlay,
+                    systems::audio::stop_menu_music,
+                ),
             )
-                .in_set(GameSystemSet::UI)
-                .run_if(in_state(GameState::Paused)),
-        )
-        .add_systems(
-            OnExit(GameState::Paused),
-            (
-                systems::ui::cleanup_pause_menu,
-                systems::settings_ui::cleanup_settings_overlay,
-            ),
-        );
+            .add_systems(OnEnter(GameState::Playing), systems::ui::setup_game_hud)
+            .add_systems(
+                Update,
+                (
+                    systems::ui::update_game_hud,
+                    systems::ui::update_boss_hud,
+                    (
+                        systems::ui::route::setup_route
+                            .run_if(not(any_with_component::<systems::ui::route::RouteStrip>)),
+                        systems::ui::route::update_route,
+                    )
+                        .chain(),
+                )
+                    .in_set(GameSystemSet::UI)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                (
+                    systems::settings_ui::combat_options,
+                    systems::settings_ui::handle_volume_control_interactions,
+                    systems::settings_ui::update_volume_control_display,
+                    systems::settings_ui::handle_settings_back_button,
+                    systems::settings_ui::close_settings_overlay_on_escape,
+                )
+                    .chain()
+                    .in_set(GameSystemSet::UI)
+                    .run_if(any_with_component::<crate::systems::settings_ui::SettingsOverlayRoot>)
+                    .run_if(in_state(GameState::Menu).or_else(in_state(GameState::Paused))),
+            )
+            .add_systems(OnEnter(GameState::Paused), systems::ui::setup_pause_menu)
+            .add_systems(
+                Update,
+                (
+                    systems::ui::handle_pause_menu_interactions,
+                    systems::audio::maintain_audio_during_pause,
+                )
+                    .in_set(GameSystemSet::UI)
+                    .run_if(in_state(GameState::Paused)),
+            )
+            .add_systems(
+                OnExit(GameState::Paused),
+                (
+                    systems::ui::cleanup_pause_menu,
+                    systems::settings_ui::cleanup_settings_overlay,
+                ),
+            );
         systems::ui::saves::register(app);
     }
 }

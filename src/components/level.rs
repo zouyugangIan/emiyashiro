@@ -15,6 +15,8 @@ pub const SKY_LEVEL_KILL_Y: f32 = -160.0;
 #[derive(Resource, Debug, Clone)]
 pub struct SkyLevelRuntime {
     pub stage: Stage,
+    pub voyage: super::Voyage,
+    pub visiting: Option<CampaignProgress>,
     /// Exists only for this world. Never serialized as campaign progress.
     pub boss_practice: bool,
     pub active: bool,
@@ -22,6 +24,7 @@ pub struct SkyLevelRuntime {
     pub elapsed_ticks: u32,
     pub lantern_lit_at: Option<u32>,
     pub level_ready: bool,
+    pub loading: LoadPhase,
     pub player_initialized: bool,
     pub bounds: Rect,
     pub start_position: Vec3,
@@ -34,12 +37,15 @@ impl Default for SkyLevelRuntime {
     fn default() -> Self {
         Self {
             stage: Stage::default(),
+            voyage: default(),
+            visiting: None,
             active: true,
             boss_practice: false,
             resume_checkpoint: None,
             elapsed_ticks: 0,
             lantern_lit_at: None,
             level_ready: false,
+            loading: LoadPhase::Ready,
             player_initialized: false,
             bounds: Rect::new(0.0, 0.0, SKY_LEVEL_WIDTH, SKY_LEVEL_HEIGHT),
             start_position: SKY_LEVEL_START,
@@ -82,8 +88,26 @@ pub struct SkyEncounterState {
     pub completed_arenas: std::collections::BTreeSet<i32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadPhase {
+    Waiting,
+    Ready,
+    Failed,
+}
+
 impl SkyLevelRuntime {
+    pub fn ready(&self) -> bool {
+        !self.active
+            || (self.level_ready && self.player_initialized && self.loading == LoadPhase::Ready)
+    }
+    pub fn can_save(&self) -> bool {
+        self.ready() && !self.boss_practice
+    }
+
     pub fn progress(&self, encounters: &SkyEncounterState) -> CampaignProgress {
+        if let Some(home) = &self.visiting {
+            return home.clone();
+        }
         CampaignProgress {
             stage: self.stage,
             checkpoint_id: self.checkpoint_id,
@@ -306,3 +330,35 @@ pub struct SkyLevelOwned;
 
 #[derive(Component, Debug, Default)]
 pub struct SkyVictoryUi;
+
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TidePoint {
+    #[default]
+    Socket,
+    Rail(i32),
+    Relic,
+    High,
+    Low,
+}
+impl TidePoint {
+    pub fn from_entity(entity: &EntityInstance) -> Self {
+        match entity
+            .get_string_field("role")
+            .map(String::as_str)
+            .unwrap_or_default()
+        {
+            "Rail" => Self::Rail(*entity.get_int_field("heightCells").unwrap_or(&0)),
+            "Relic" => Self::Relic,
+            "High" => Self::High,
+            "Low" => Self::Low,
+            _ => Self::Socket,
+        }
+    }
+}
+#[derive(Bundle, Default, LdtkEntity)]
+pub struct TidePointBundle {
+    #[with(TidePoint::from_entity)]
+    pub point: TidePoint,
+    #[grid_coords]
+    pub cell: GridCoords,
+}

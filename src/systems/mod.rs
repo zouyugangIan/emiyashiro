@@ -12,6 +12,7 @@ pub mod game;
 pub mod hazards;
 pub mod setup;
 pub mod sky_level;
+pub mod tide;
 
 // 玩家相关系统
 pub mod input;

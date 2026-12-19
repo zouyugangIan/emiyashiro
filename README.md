@@ -14,6 +14,25 @@
 
 **首领练习。** 主菜单选关后点 `Boss Practice` 或按 `B`，从首领门前的灯位出发，向右进场。练习不读写正式进度，暂停后按 `R` 可重开，获胜后按 `Enter` 或 `R` 再战，按 `M` 返回菜单。想从头练完整一关并保留正式存档，可用[隔离预览](docs/development.md#单关预览)。
 
+## 归潮 · 单人主线
+
+**H 投出，命中后松开方向再 H 收线。** 清掉海岸第一座战斗场后，朝落点按方向 + H 可追身。第二关起 ↓H 投副器。镜像用 V，手柄用 LT。近战击杀后靠近火星按跳借力。第三关起跳向带横齿的铜脊，持续向内攀升，松开悬挂，向下滑降，按跳蹬离。原有 J / K / L 保留。
+
+**Esc 打开[失物灯塔](art/return_tide/campaign/journal.png)**。在检查灯旁按 1–4 换主器，Shift + 数字换副器，左右选遗物，E 装卸。R 从所选已探索关卡起点回访，回访期间 Esc 后 R 返回主线。每关第二座战斗场后高低路线二选一，分别强化空中出手或回收消弹。集齐六物后回访海岸，跑到第二盏灯计时。
+
+| 实机截图 | 新动作与奖励 | 地面、飞行、精英敌人 |
+| --- | --- | --- |
+| [黄昏海岸](art/return_tide/campaign/1.png) | 燕钉、追身、灯塔透镜 | 灯塔寄居蟹、面具鸥、深潜锚卫 |
+| [潮汐泵站](art/return_tide/campaign/2.png) | 潮轮、副器、铜叶涡轮 | 齿轮虫、机械鱼、蒸汽拳卫 |
+| [赤岩峡谷](art/return_tide/campaign/3.png) | 攀壁、日蚀扣 | 黑曜蝎、金隼、弯刀胡狼 |
+| [风之浮城](art/return_tide/campaign/4.png) | 风铃、第二遗物槽、风信羽 | 石像鬼、飞钟、圣堂锤卫 |
+| [月夜都市](art/return_tide/campaign/5.png) | 坠锚、末班车票 | 面具狐、独眼灯、信号剑客 |
+| [倒悬港湾](art/return_tide/campaign/6.png) | 解放后首次收线延时回响、倒流沙漏 | 骨鳄、水母、鲸骨拳卫 |
+
+[设计与数值草案](docs/return-tide.md) · [独立练习场](art/return_tide/index.html) · [怪物及场景图集](assets/images/levels/folk/) · [美术生成记录](art/return_tide/prompts.md)
+
+加载失败按 R 重试或 M 返回菜单。新开游戏覆盖旧主线前，旧档会以 Voyage 开头的名字出现在 Load Game 中。原生端首次启动会从工作目录校验并复制旧档，保留原件。Linux 默认存到 `$XDG_DATA_HOME/emiyashiro` 或 `~/.local/share/emiyashiro`。可用 `EMIYASHIRO_SAVE_DIR` 指定隔离目录。Web 使用浏览器本地存储。
+
 ## 六关主线
 
 黄昏，玩家沿海岸追到断桥，穿过泵站闸门后跌入异境。峡谷一路向上，浮城把玩家送回月下的都市。最后一次回到海港，灯塔从头顶垂下，熟悉的桥面成了可以下穿的倒影。六位首领各有一套动作。血量降到一半后，从下一轮开始变招，HUD 显示 `II`。
@@ -57,4 +76,4 @@
 
 设置中可切换经典键位、镜像键位和震屏强度。详见[战斗操作与连段](docs/combat-controls.md)。
 
-[开发与关卡维护](docs/development.md) · [角色动画、招式与素材](docs/animation-system.md) · [存储选型与体验改进建议](docs/storage-and-player-experience.md)
+[开发与关卡维护](docs/development.md) · [稳定性改进优先级](docs/stability-priorities.md) · [角色动画、招式与素材](docs/animation-system.md) · [存储选型与体验改进建议](docs/storage-and-player-experience.md)

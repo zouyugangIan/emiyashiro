@@ -66,6 +66,8 @@ fn resolve_save_target(
 pub(crate) fn handle_save_requests(
     mut commands: Commands,
     mut requests: MessageReader<StartSaveGame>,
+    level: Option<Res<crate::SkyLevelRuntime>>,
+    online: Option<Res<crate::systems::network::OnlineRun>>,
     save_file_manager: Res<SaveFileManager>,
     active_tasks: Query<(), With<SaveTask>>,
     mut ui_state: ResMut<SaveLoadUiState>,
@@ -73,6 +75,11 @@ pub(crate) fn handle_save_requests(
     let mut task_spawned = false;
 
     for request in requests.read() {
+        if online.is_some() || level.as_deref().is_some_and(|l| !l.can_save()) {
+            ui_state.is_busy = false;
+            ui_state.error_message = "Campaign not ready to save".into();
+            continue;
+        }
         if !active_tasks.is_empty() || task_spawned {
             ui_state.is_busy = true;
             ui_state.error_message.clear();

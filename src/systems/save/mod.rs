@@ -6,6 +6,8 @@
 mod autosave;
 #[cfg(not(target_arch = "wasm32"))]
 mod codec;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod desktop;
 mod io;
 mod tasks;
 #[cfg(target_arch = "wasm32")]

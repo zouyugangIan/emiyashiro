@@ -1,0 +1,426 @@
+//! The pause snapshot is the single handoff for manual saves and return trips.
+use super::*;
+use crate::{
+    PauseManager,
+    systems::{
+        settings_ui::SettingsOverlayRoot,
+        ui::{LoadedGameState, PauseMenuRoot, theme::*},
+    },
+};
+use bevy_ecs_ldtk::prelude::GridCoords;
+
+const CLUES: [&str; 6] = [
+    "Above the first diver",
+    "Above the first vent",
+    "On the high shelf",
+    "Over the second wind shaft",
+    "At the end of the sign",
+    "Under the long gap",
+];
+const COLS: [u32; 6] = [106, 77, 95, 189, 201, 60];
+const EFFECTS: [&str; 6] = [
+    "Keep a mark 0.6s longer. Recover 4 ticks later.",
+    "Recall within 0.5s of dropping through a deck to clear one extra bolt.",
+    "After a wall kick, tap Light without steering to face the closest foe.",
+    "Hold Jump after a rebound to glide briefly. Release to throw.",
+    "Steer back to brake a chase early. Forfeit its closing strike.",
+    "Your Overedge echo repeats after 24 ticks instead of 42.",
+];
+const GOALS: [&str; 6] = [
+    "Recall through two enemies or a ring and an enemy.",
+    "Clear a bolt after a drop, then land safely.",
+    "Kick off a wall, kill and rebound before landing.",
+    "Ride wind, chase and rebound in one flight.",
+    "Brake a chase, then land a heavy blow.",
+    "Step away and hit an enemy with the delayed echo.",
+];
+const MEMORIES: [&str; 6] = [
+    "A second light answered from below the waves.",
+    "Someone is still turning the old wheel by hand.",
+    "The sun vanished. The stones kept their warmth.",
+    "We heard the bell a breath before the wind arrived.",
+    "Two seats. One ticket. No return address.",
+    "The sand rises. Somewhere the tide is going out.",
+];
+const TECH: [&str; 4] = [
+    "Straight pin",
+    "Pierce two",
+    "Rise diagonally",
+    "Plunge from above",
+];
+#[derive(Component)]
+pub struct Page;
+#[derive(Component, Clone, Copy)]
+pub enum Item {
+    Gear(Tool),
+    Find(usize),
+    Travel,
+}
+
+fn tile(
+    parent: &mut ChildSpawnerCommands,
+    texture: Handle<Image>,
+    frame: Rect,
+    item: Item,
+    caption: String,
+    (lit, selected): (bool, bool),
+    kit: &Kit,
+) {
+    let size = frame.size() * 55. / frame.size().max_element();
+    let tint = if lit {
+        Color::WHITE
+    } else {
+        Color::srgb(0.26, 0.35, 0.45)
+    };
+    parent
+        .spawn((
+            Button,
+            item,
+            Node {
+                width: px(95),
+                height: px(92),
+                justify_content: JustifyContent::SpaceBetween,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                padding: UiRect::vertical(px(7)),
+                border: UiRect::bottom(px(2)),
+                ..default()
+            },
+            BackgroundColor(if selected {
+                GOLD.with_alpha(0.15)
+            } else {
+                MIST.with_alpha(0.05)
+            }),
+            BorderColor::all(if selected {
+                GOLD
+            } else {
+                BRASS.with_alpha(0.4)
+            }),
+        ))
+        .with_children(|cell| {
+            cell.spawn((
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    ..default()
+                },
+                ImageNode {
+                    image: texture,
+                    rect: Some(frame),
+                    color: tint,
+                    ..default()
+                },
+            ));
+            cell.spawn(label(
+                &kit.body,
+                caption,
+                13.,
+                if lit { GOLD } else { MIST },
+            ));
+        });
+}
+
+fn panel(
+    parent: &mut ChildSpawnerCommands,
+    kit: &Kit,
+    art: &Art,
+    level: &SkyLevelRuntime,
+    index: usize,
+    near: bool,
+) {
+    let v = &level.voyage;
+    let picked = Relic::ALL[index];
+    let found = v.found.contains(&picked);
+    parent
+        .spawn((
+            Page,
+            Node {
+                width: px(668),
+                padding: UiRect::all(px(24)),
+                margin: UiRect::left(px(24)),
+                row_gap: px(12),
+                flex_direction: FlexDirection::Column,
+                border: UiRect::vertical(px(1)),
+                ..default()
+            },
+            BackgroundColor(INK.with_alpha(0.96)),
+            BorderColor::all(BRASS),
+        ))
+        .with_children(|p| {
+            p.spawn(Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            })
+            .with_children(|header| {
+                header.spawn(label(&kit.serif, "The Lighthouse", 34., PAPER));
+                kit.divider(header, 48.);
+                header.spawn(label(
+                    &kit.body,
+                    format!("{} / 6 relics     {} seals", v.found.len(), v.seals.len()),
+                    16.,
+                    GOLD,
+                ));
+            });
+            let mode = if near {
+                "At lantern   /   1-4 primary     Shift + 1-4 reserve"
+            } else {
+                "Inspect only   /   Return to a lantern to change gear"
+            };
+            p.spawn(label(&kit.body, mode, 15., MIST));
+            p.spawn(Node {
+                column_gap: px(9),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                for (i, t) in Tool::ALL.into_iter().enumerate() {
+                    let tag = if v.main == t {
+                        "I"
+                    } else if v.spare == Some(t) {
+                        "II"
+                    } else {
+                        ""
+                    };
+                    let unlocked = t.stage() <= v.furthest;
+                    tile(
+                        row,
+                        art.weapons.clone(),
+                        rect(WEAPONS[i]),
+                        Item::Gear(t),
+                        if unlocked {
+                            format!("{tag}  {}", t.name())
+                        } else {
+                            format!("Stage {}", t.stage())
+                        },
+                        (unlocked, !tag.is_empty()),
+                        kit,
+                    );
+                }
+                row.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6),
+                    ..default()
+                })
+                .with_children(|list| {
+                    list.spawn(label(&kit.body, TECH[v.main as usize], 15., PAPER));
+                    if let Some(w) = v.spare {
+                        list.spawn(label(&kit.body, TECH[w as usize], 15., MIST));
+                    }
+                    list.spawn(label(
+                        &kit.body,
+                        match v.boon {
+                            None => "No tide chosen",
+                            Some(Blessing::Low) => "Low tide  /  Guard",
+                            Some(Blessing::High) => "High tide  /  Quick draw",
+                        },
+                        14.,
+                        GOLD,
+                    ));
+                });
+            });
+            p.spawn(Node {
+                column_gap: px(9),
+                ..default()
+            })
+            .with_children(|row| {
+                for (i, r) in Relic::ALL.into_iter().enumerate() {
+                    let caption = format!(
+                        "{}  {:02}  {}",
+                        if v.worn.contains(&r) { "ON" } else { "" },
+                        i + 1,
+                        if v.seals.contains(&r) { "*" } else { "" }
+                    );
+                    tile(
+                        row,
+                        art.relics.clone(),
+                        rect(RELICS[i]),
+                        Item::Find(i),
+                        caption,
+                        (v.found.contains(&r), i == index),
+                        kit,
+                    );
+                }
+            });
+            let title = if found { picked.name() } else { "Lost relic" };
+            p.spawn(label(
+                &kit.serif,
+                format!(
+                    "{}   /   {}   ·   {}",
+                    title,
+                    Stage::ALL[index].spec().title,
+                    COLS[index]
+                ),
+                22.,
+                GOLD,
+            ));
+            p.spawn(label(
+                &kit.body,
+                if found { EFFECTS[index] } else { CLUES[index] },
+                15.,
+                PAPER,
+            ));
+            p.spawn(label(
+                &kit.body,
+                if v.seals.contains(&picked) {
+                    MEMORIES[index]
+                } else {
+                    GOALS[index]
+                },
+                15.,
+                MIST,
+            ));
+            p.spawn(label(
+                &kit.body,
+                format!(
+                    "Left / Right   Inspect       E   Equip or remove     {} / {} worn",
+                    v.worn.len(),
+                    v.slots()
+                ),
+                14.,
+                MIST,
+            ));
+            let travel = if level.visiting.is_some() {
+                "R    Return to campaign".to_string()
+            } else if near && v.lamps[index].is_some() && index == 0 && v.found.len() == 6 {
+                format!(
+                    "R    Mirror run   /   Best  {}",
+                    v.best_ticks
+                        .map_or("--".to_string(), |t| format!("{:.2} s", t as f32 / 60.))
+                )
+            } else if near && v.lamps[index].is_some() {
+                format!(
+                    "R    Revisit {} from the start",
+                    Stage::ALL[index].spec().title
+                )
+            } else {
+                "Revisit discovered areas from a lantern".to_string()
+            };
+            p.spawn((
+                Button,
+                Item::Travel,
+                Node {
+                    padding: UiRect::all(px(9)),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BackgroundColor(BRASS.with_alpha(0.18)),
+                children![label(&kit.body, travel, 15., GOLD)],
+            ));
+        });
+}
+
+type Clicks<'w, 's> = Query<'w, 's, (&'static Item, &'static Interaction), Changed<Interaction>>;
+type Panels<'w, 's> = (
+    Query<'w, 's, Entity, With<PauseMenuRoot>>,
+    Query<'w, 's, Entity, With<Page>>,
+    Query<'w, 's, (), With<SettingsOverlayRoot>>,
+);
+type Camp<'w, 's> = (
+    Query<'w, 's, &'static Transform, With<Player>>,
+    Query<'w, 's, &'static GridCoords, With<SkyCheckpoint>>,
+);
+pub fn journal(
+    mut commands: Commands,
+    (mut level, mut tide, art, server): (
+        ResMut<SkyLevelRuntime>,
+        ResMut<Tide>,
+        Res<Art>,
+        Res<AssetServer>,
+    ),
+    (mut pause, mut loaded, mut next): (
+        ResMut<PauseManager>,
+        ResMut<LoadedGameState>,
+        ResMut<NextState<GameState>>,
+    ),
+    (root, old, overlay): Panels,
+    (buttons, keys): (Clicks, Res<ButtonInput<KeyCode>>),
+    (player, lamps): Camp,
+) {
+    if !enabled(&level) || !overlay.is_empty() || !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let (Ok(parent), Ok(p), Some(snapshot)) = (
+        root.single(),
+        player.single(),
+        pause.preserved_state.as_mut(),
+    ) else {
+        return;
+    };
+    let near = lamps
+        .iter()
+        .any(|c| point(*c).distance(p.translation.truncate()) <= 104.);
+    let mut refresh = old.is_empty();
+    let mut travel = keys.just_pressed(KeyCode::KeyR);
+    let mut equip = keys.just_pressed(KeyCode::KeyE);
+    let mut clicked = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+    ]
+    .iter()
+    .position(|k| keys.just_pressed(*k))
+    .map(|i| Tool::ALL[i]);
+    for (item, action) in &buttons {
+        if *action != Interaction::Pressed {
+            continue;
+        }
+        match *item {
+            Item::Gear(w) => clicked = Some(w),
+            Item::Find(i) => {
+                equip = tide.cursor == i;
+                tide.cursor = i;
+                refresh = true;
+            }
+            Item::Travel => travel = true,
+        }
+    }
+    if keys.just_pressed(KeyCode::ArrowRight) {
+        tide.cursor = (tide.cursor + 1) % 6;
+        refresh = true;
+    }
+    if keys.just_pressed(KeyCode::ArrowLeft) {
+        tide.cursor = (tide.cursor + 5) % 6;
+        refresh = true;
+    }
+    let i = tide.cursor;
+    if near && let Some(w) = clicked {
+        level.voyage.equip(
+            w,
+            keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+        );
+        refresh = true;
+    }
+    if near && equip {
+        level.voyage.wear(Relic::ALL[i]);
+        refresh = true;
+    }
+    if refresh {
+        snapshot.voyage = Some(level.voyage.clone());
+        for id in &old {
+            commands.entity(id).despawn();
+        }
+        commands
+            .entity(parent)
+            .with_children(|root| panel(root, &Kit::new(Some(&server)), &art, &level, i, near));
+    }
+    if travel && (level.visiting.is_some() || (near && level.voyage.lamps[i].is_some())) {
+        let mut state = snapshot.clone();
+        if let Some(home) = &level.visiting {
+            state.campaign = Some(home.clone());
+            loaded.visit = None;
+        } else {
+            loaded.visit = state.campaign.take();
+            state.campaign = Some(CampaignProgress {
+                stage: Stage::ALL[i],
+                checkpoint_id: 0,
+                completed_arenas: default(),
+            });
+        }
+        loaded.state = Some(state);
+        loaded.should_restore = true;
+        pause.clear_pause_state();
+        next.set(GameState::Playing);
+    }
+}

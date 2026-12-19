@@ -41,7 +41,7 @@ impl Plugin for GameplayPlugin {
             .add_systems(
                 Update,
                 (
-                    systems::player::update_game_stats,
+                    systems::player::update_game_stats.run_if(systems::sky_level::simulation_ready),
                     systems::enemy::spawn_enemies,
                     systems::enemy::cleanup_dead_enemies,
                     systems::enemy::cleanup_offscreen_enemies,
@@ -71,6 +71,9 @@ impl Plugin for GameplayPlugin {
                         systems::sprite_animation::tick_attack_animation_states,
                         systems::player::update_player_facing_from_input,
                         systems::shirou::handle_shroud_input,
+                        systems::tide::step
+                            .run_if(resource_exists::<systems::tide::Tide>)
+                            .run_if(not(resource_exists::<systems::network::OnlineRun>)),
                         systems::combat::player_knife_attack,
                         systems::player::player_movement,
                         systems::player::player_jump,
@@ -79,6 +82,9 @@ impl Plugin for GameplayPlugin {
                         systems::player::player_crouch,
                         systems::player::update_player_damage_invulnerability,
                         systems::player::physics_update_system,
+                        systems::tide::move_body
+                            .run_if(resource_exists::<systems::tide::Tide>)
+                            .run_if(not(resource_exists::<systems::network::OnlineRun>)),
                         systems::collision::collision_detection_system,
                     )
                         .chain(),

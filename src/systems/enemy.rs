@@ -10,6 +10,7 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
 mod bestiary;
+mod folk;
 pub use bestiary::update_enemy_telegraph_visuals;
 const ENEMY_RETIRE_BEHIND_DISTANCE: f32 = 96.0;
 
@@ -262,7 +263,14 @@ pub fn enemy_patrol_ai(
                 let x = (player.translation.x + side * 148.).clamp(left, right);
                 state.move_direction = -side;
                 velocity.x = ((x - at.x) * 3.).clamp(-state.base_speed, state.base_speed);
-                let y = home + (time.elapsed_secs() * 2.7 + state.hover_phase).sin() * 30.;
+                let (rate, height) = match member.map(|m| m.stage) {
+                    Some(Stage::RedCanyon) => (3.1, 52.),
+                    Some(Stage::SkyCityOfWinds) => (1.75, 70.),
+                    Some(Stage::InvertedHarbor) => (1.3, 50.),
+                    Some(Stage::MoonCity) => (3.6, 22.),
+                    _ => (2.7, 30.),
+                };
+                let y = home + (time.elapsed_secs() * rate + state.hover_phase).sin() * height;
                 velocity.y = ((y - at.y) * 4.2).clamp(-140., 140.);
             }
         } else if let Some(dash) = kind.dash(tuning, member) {
@@ -403,7 +411,13 @@ pub fn enemy_ranged_attack(
                     &mut commands,
                     enemy_transform.translation + (axis * 24.).extend(0.),
                     axis,
-                    familiar_tuning.projectile_speed.max(20.),
+                    familiar_tuning.projectile_speed.max(20.)
+                        * match authored.map(|m| m.stage) {
+                            Some(Stage::MoonCity) => 1.16,
+                            Some(Stage::InvertedHarbor) => 0.78,
+                            Some(Stage::TidalStation) => 0.89,
+                            _ => 1.,
+                        },
                     enemy_state.contact_damage * if angle == 0. { 0.85 } else { 0.65 },
                     familiar_tuning.projectile_lifetime_secs.max(0.2),
                 );

@@ -115,7 +115,9 @@ pub fn setup_pause_menu(
                         button(PauseAction::Restart, "R   /   Restart fight");
                     }
                 } else if online.is_none() {
-                    button(PauseAction::Save, PauseMenuText::SAVE_GAME);
+                    if level.as_ref().is_none_or(|l| l.can_save()) {
+                        button(PauseAction::Save, PauseMenuText::SAVE_GAME);
+                    }
                     button(PauseAction::Load, PauseMenuText::LOAD_GAME);
                 }
                 button(PauseAction::Settings, PauseMenuText::SETTINGS);

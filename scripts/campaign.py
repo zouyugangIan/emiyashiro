@@ -32,7 +32,7 @@ PLANS = {
         ],
         winds=[], hazards=[], checkpoints=[5, 182, 344],
         enemies=[
-            (100, H, 0, 0.7),
+            (22, S, 0, 0.8), (69, F, 0, 0.8), (100, H, 0, 0.7),
             (194, F, 0, 0.8), (226, S, 0, 1.0), (242, H, 0, 1.0),
             (309, F, 0, 1.0),
             (365, H, 3, 8.0),
@@ -55,7 +55,7 @@ PLANS = {
         winds=[], hazards=[(70, 11), (166, 12), (219, 14)],
         checkpoints=[5, 174, 344],
         enemies=[
-            (80, H, 0, 0.8),
+            (27, S, 0, 1.0), (33, S, 0, 1.0), (80, H, 0, 0.8),
             (159, S, 0, 1.0), (182, H, 0, 0.9), (224, F, 0, 1.0),
             (310, H, 0, 1.0), (362, H, 3, 7.0), (367, S, 3, 2.4),
         ],
@@ -81,7 +81,7 @@ PLANS = {
         winds=[], hazards=[(44, 17), (326, 24)],
         checkpoints=[5, 174, 344],
         enemies=[
-            (61, F, 0, 0.8), (94, S, 0, 1.0),
+            (21, S, 0, 0.9), (36, H, 0, 1.0), (61, F, 0, 0.8), (94, S, 0, 1.0),
             (158, F, 0, 1.0), (186, H, 0, 1.0),
             (206, S, 0, 1.1), (237, F, 0, 1.1),
             (294, F, 0, 1.0),
@@ -106,7 +106,7 @@ PLANS = {
         winds=[], hazards=[(68, 17), (151, 17), (191, 15)],
         checkpoints=[5, 171, 344],
         enemies=[
-            (33, F, 0, 1.1), (55, H, 0, 1.1), (71, F, 0, 1.1),
+            (18, S, 0, 1.1), (33, F, 0, 1.1), (55, H, 0, 1.1), (71, F, 0, 1.1),
             (140, H, 0, 1.2), (156, F, 0, 1.0), (198, F, 0, 1.1),
             (225, H, 0, 1.2),
             (308, F, 0, 1.1), (330, H, 0, 1.2),
@@ -131,7 +131,7 @@ PLANS = {
         hazards=[(46, 12), (112, 14), (229, 16), (329, 11)],
         checkpoints=[5, 179, 345],
         enemies=[
-            (38, H, 0, 1.1), (76, F, 0, 1.0), (107, H, 0, 1.1),
+            (21, S, 0, 1.1), (38, H, 0, 1.1), (76, F, 0, 1.0), (107, H, 0, 1.1),
             (190, H, 0, 1.1), (217, F, 0, 1.0), (231, H, 0, 1.1),
             (304, F, 0, 1.1), (325, H, 0, 1.1), (358, S, 3, 2.8),
             (369, H, 3, 10.0),
@@ -189,6 +189,10 @@ def validate(plan: LevelPlan, project: dict) -> None:
         x, row = entity["__grid"]
         y = HEIGHT - 1 - row
         fields = {f["__identifier"]: f["__value"] for f in entity["fieldInstances"]}
+        if kind == "TidePoint":
+            require(fields["role"] in ("Socket","Rail","High","Low","Relic"), "invalid tide point")
+            require(0 <= x < WIDTH and 0 <= y < HEIGHT - abs(fields["heightCells"]), "invalid tide height")
+            continue
         if kind == "ClimbAnchor":
             require(fields["direction"] in (-1, 1) and floor(x + fields["direction"], y + 1),
                     f"unsafe mantle at {x}")
@@ -241,7 +245,7 @@ def preview(number: int, client: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="emiyashiro-") as directory:
         subprocess.run([client.resolve()], cwd=directory, check=True,
                        env={**os.environ, "EMIYASHIRO_ASSET_DIR": str(ASSETS),
-                            "EMIYASHIRO_STAGE": str(number)})
+                            "EMIYASHIRO_SAVE_DIR": directory, "EMIYASHIRO_STAGE": str(number)})
 
 
 def main():

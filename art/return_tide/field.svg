@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="384" viewBox="0 0 512 384">
+  <!-- Each tile is 128 square. The rail is 64 wide centred on the tile. -->
+  <defs>
+    <linearGradient id="brass" x2=".32" y2="1">
+      <stop stop-color="#fff9cf"/><stop offset=".28" stop-color="#ffce77"/>
+      <stop offset=".64" stop-color="#b76238"/><stop offset=".85" stop-color="#ffda8b"/><stop offset="1" stop-color="#ffd990"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".2" y2="1">
+      <stop stop-color="#fffff8"/><stop offset=".55" stop-color="#ffebba"/><stop offset=".57" stop-color="#9bacbe"/><stop offset="1" stop-color="#3c5772"/>
+    </linearGradient>
+    <path id="star" d="M0-21 Q2-3 14 0 Q2 2 0 21 Q-2 2-14 0 Q-2-3 0-21Z" fill="#fffdeb" stroke="none"/>
+    <g id="gem">
+      <path d="M0-15 13-4 9 8 0 15-11 7-13-4Z" fill="#1fe5ec" stroke="#ffe298" stroke-width="4"/>
+      <path d="M-10-4 0-12-4 1Z" fill="white" stroke="none"/>
+      <path d="M0 12 9 4 3-1-7 6Z" fill="#0077a1" stroke="none"/>
+    </g>
+    <g id="blade">
+      <path fill="url(#steel)" d="M-52 13C-59-49 16-76 44-28Q18-42 23-23Q9-33-9-19L-29 4Q-24-23-52 13Z"/>
+      <path fill="#1354ad" stroke="#ffd687" stroke-width="3" d="M-36-8Q-22-38 11-39L6-33 19-27Q0-32-14-11L-23-6Q-22-22-36-8Z"/>
+      <path d="M-49 0Q-28-48 18-46" stroke="white" fill="none" stroke-width="4"/>
+    </g>
+    <path id="wing" fill="url(#steel)" d="M37 60Q8 52 19 16Q20 30 40 36L48 50 50 66 36 72 20 68 12 53Q20 58 27 56L9 44 8 30Q18 50 37 60Z"/>
+    <g id="tooth" transform="scale(1 .84)">
+      <path fill="#6a3f3c" d="M37 2H91V30H37Z"/>
+      <path fill="url(#brass)" d="M35 7 64 1 93 7V27L64 21 35 27Z"/>
+      <path d="M42 12 64 8 86 12" fill="none" stroke="#ffefbd" stroke-width="4"/>
+      <path fill="#3ffff0" d="M64 9 74 18 64 28 54 18Z" stroke-width="3"/>
+    </g>
+    <g id="rail">
+      <path fill="#0a1732" d="M40 0H88V128H40Z" stroke="none"/>
+      <path fill="#367088" d="M44 0H84V128H44Z" stroke="none"/>
+      <path d="M49 0V128M79 0V128" stroke="#8effea" stroke-width="5"/>
+      <path d="M64 0V128" stroke-width="16"/>
+    </g>
+    <g id="crown">
+      <path d="M40 94V48L28 43 47 25 64 5 81 25 100 43 88 48V94" fill="#183354"/>
+      <path d="M35 48 64 15 93 48 64 36Z" fill="url(#brass)"/>
+      <use xlink:href="#rail" transform="translate(0 64) scale(1 .5)"/>
+      <use xlink:href="#tooth" y="92"/>
+      <path d="M64 31 86 57 64 85 42 57Z" fill="url(#brass)"/>
+      <use xlink:href="#gem" x="64" y="57"/>
+    </g>
+  </defs>
+  <g stroke="#0c122b" stroke-width="5" stroke-linejoin="round" stroke-linecap="butt">
+    <g id="dart">
+      <path fill="#02889d" d="M43 52Q19 53 7 36L17 64 7 92Q19 75 43 76L95 64Z"/>
+      <path fill="#60fff5" d="M13 44 39 57H84V71H39L13 84 27 64Z" stroke-width="3"/>
+      <path d="M29 49Q20 23 7 24L24 23 45 55 35 79Q24 80 27 97L46 85 49 66Z" fill="#eb3439" stroke-width="3"/>
+      <path d="M35 50 48 54V74L35 78Z" fill="url(#brass)"/>
+      <path d="M67 42 120 64 67 86 77 70 56 64 77 58Z" fill="url(#steel)"/>
+      <path d="M84 56 75 48 113 63 81 64Z" fill="#fff" stroke="none"/>
+    </g>
+    <g id="wheel" transform="translate(192 64)">
+      <circle r="36" fill="none" stroke-width="22"/>
+      <circle r="36" fill="none" stroke="url(#brass)" stroke-width="12"/>
+      <use xlink:href="#blade"/><use xlink:href="#blade" transform="rotate(180)"/>
+      <path fill="#e43c48" d="M19-36 39-26 32-12 14-27Z" stroke-width="3"/>
+      <use xlink:href="#gem" transform="translate(9 -35) scale(.66)"/>
+      <use xlink:href="#gem" transform="translate(-9 35) scale(.66)"/>
+    </g>
+    <g id="bell" transform="translate(256)">
+      <path d="M66 68Q82 112 32 99L15 117Q72 101 78 87Z" fill="#57f9c6" stroke-width="4"/>
+      <circle cx="64" cy="18" r="10" fill="none" stroke-width="11"/>
+      <circle cx="64" cy="18" r="10" fill="none" stroke="#ffd385" stroke-width="5"/>
+      <use xlink:href="#wing"/><use xlink:href="#wing" transform="translate(128) scale(-1 1)"/>
+      <circle cx="64" cy="85" r="10" fill="#fe6654"/>
+      <path d="M27 79Q36 69 36 54Q39 27 64 27Q89 27 92 54Q92 69 101 79Z" fill="#058e8e"/>
+      <path fill="#73ffcc" d="M41 61Q40 34 65 32L56 61Z" stroke="none"/>
+      <path d="M64 26V69" stroke="#ffdb88" stroke-width="6"/>
+      <path fill="url(#brass)" d="M26 77Q64 55 102 77V87Q64 74 26 87Z"/>
+      <use xlink:href="#gem" transform="translate(64 57) scale(.65)"/>
+    </g>
+    <g id="anchor" transform="translate(385.28 1.28) scale(.98)">
+      <circle cx="64" cy="23" r="16" fill="none" stroke-width="12"/>
+      <circle cx="64" cy="23" r="16" fill="none" stroke="url(#brass)" stroke-width="6"/>
+      <path d="M55 32H73V86Q92 82 97 66L85 68 101 43 121 73 109 69Q104 99 64 120Q24 99 19 69L7 73 27 43 43 68 31 66Q36 82 55 86Z" fill="#42516b"/>
+      <path d="M24 73Q34 95 64 102Q94 95 104 73Q100 96 64 115Q28 96 24 73" fill="url(#steel)" stroke="none"/>
+      <path d="M12 66 26 48 38 64 27 58ZM116 66 102 48 90 64 101 58Z" fill="#fffae3" stroke="none"/>
+      <path d="M50 36 78 30 78 42 50 48Z" fill="#ff444b" stroke-width="3"/>
+      <path d="M64 43 81 62 64 83 47 62Z" fill="#f12b45" stroke="#ffcd70"/>
+      <use xlink:href="#star" transform="translate(64 60) scale(.6)"/>
+    </g>
+    <use xlink:href="#crown" y="128"/>
+    <g transform="translate(128 128)">
+      <use xlink:href="#rail"/>
+      <use xlink:href="#tooth" y="3"/><use xlink:href="#tooth" y="35"/>
+      <use xlink:href="#tooth" y="67"/><use xlink:href="#tooth" y="99"/>
+    </g>
+    <use xlink:href="#crown" transform="translate(256 256) scale(1 -1)"/>
+    <g id="socket" transform="translate(448 192)">
+      <circle r="39" stroke-width="14" fill="none"/><circle r="39" stroke="url(#brass)" stroke-width="7" fill="none"/>
+      <path d="M-55 0-40-14-28 0-40 14ZM55 0 40-14 28 0 40 14ZM0-58 13-39 0-28-13-39ZM0 58 13 39 0 28-13 39Z" fill="url(#brass)"/>
+      <path d="M0-27 23 0 0 27-23 0Z" fill="#092e4a"/>
+      <use xlink:href="#gem"/>
+    </g>
+    <g id="ember" transform="translate(64 320)">
+      <path fill="#f96035" d="M-4 30Q-43 22-47-22L-26-6-24-48Q-11-15-2-15L0 6 9-13 23-48 26-6 46-23Q43 24 4 30L0 46Z"/>
+      <path fill="#ffe679" d="M0 32Q-20 17-29-3L-12 8 0-22 12 8 29-3Q20 17 0 32Z" stroke="none"/>
+      <use xlink:href="#star"/>
+    </g>
+    <g id="lantern" transform="translate(192 320)">
+      <path d="M-21 7Q-48 5-51 28Q-37 19-25 25L-46 47Q-16 34 3 22L-3 46 18 14Z" fill="#ef3648"/>
+      <path d="M0-52 8-34 32-18 23 16 0 31-23 16-32-18-8-34Z" fill="#143551"/>
+      <path d="M-29-17 0-30 29-17 0-19ZM-22 12 0 20 22 12 0 32Z" fill="url(#brass)" stroke-width="3"/>
+      <path d="M-19-14 0-10 19-14 13 10 0 15-13 10Z" fill="#ff9734" stroke="#ffe688" stroke-width="3"/>
+      <use xlink:href="#star"/>
+    </g>
+    <g id="plinth" transform="translate(320 320)">
+      <path d="M-42 44-26 33-21 2-43-15-50-44-26-15 0 0 26-15 50-44 43-15 21 2 26 33 42 44Z" fill="#1c3c57"/>
+      <path d="M-50-44Q0 29 50-44L45-15 0 12-45-15Z" fill="url(#brass)" stroke-width="3"/>
+      <path d="M-34 34H34L44 50H-44Z" fill="url(#brass)"/>
+      <use xlink:href="#gem" y="14"/>
+    </g>
+    <g id="line" transform="translate(448 320)" stroke="none">
+      <path d="M-62 0Q0-22 62 0Q0 22-62 0" fill="#0e2441"/>
+      <path d="M-60 0Q0-16 60 0Q0 16-60 0" fill="#39e7ed"/>
+      <path d="M-58 0 8-4 58 0 8 4Z" fill="#fff8ce"/>
+    </g>
+  </g>
+</svg>

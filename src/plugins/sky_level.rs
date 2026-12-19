@@ -23,6 +23,7 @@ impl Plugin for SkyLevelPlugin {
                 },
                 ..default()
             })
+            .init_resource::<systems::tide::Tide>()
             .init_resource::<StageSelection>()
             .init_resource::<SkyLevelRuntime>()
             .init_resource::<SkyEncounterState>()
@@ -35,6 +36,7 @@ impl Plugin for SkyLevelPlugin {
             .register_ldtk_entity::<SkyCheckpointBundle>("Checkpoint")
             .register_ldtk_entity::<SkyEnemySpawnBundle>("EnemySpawn")
             .register_ldtk_entity::<SkyCombatGateBundle>("CombatGate")
+            .register_ldtk_entity::<TidePointBundle>("TidePoint")
             .register_ldtk_entity::<SkyGoalBundle>("Goal")
             .add_systems(
                 OnTransition {
@@ -74,6 +76,7 @@ impl Plugin for SkyLevelPlugin {
                     build_merged_sky_colliders,
                     decorate_sky_entities,
                     initialize_player_from_ldtk,
+                    systems::tide::check_loading,
                     (
                         activate_map_enemies,
                         update_combat_gates,
@@ -109,6 +112,26 @@ impl Plugin for SkyLevelPlugin {
                 follow_sky_vista
                     .after(systems::interfaces::GameSystemSet::Camera)
                     .run_if(any_with_component::<SkyVista>),
+            )
+            .add_systems(
+                Update,
+                (
+                    systems::tide::landmarks,
+                    systems::tide::missile_art,
+                    systems::tide::visuals,
+                    systems::tide::hud,
+                )
+                    .chain()
+                    .in_set(GameSystemSet::Animation)
+                    .run_if(in_state(GameState::Playing))
+                    .run_if(not(resource_exists::<systems::network::OnlineRun>)),
+            )
+            .add_systems(
+                Update,
+                systems::tide::journal
+                    .in_set(GameSystemSet::UI)
+                    .run_if(in_state(GameState::Paused))
+                    .run_if(not(resource_exists::<systems::network::OnlineRun>)),
             )
             .add_systems(OnEnter(GameState::Victory), setup_victory_ui)
             .add_systems(

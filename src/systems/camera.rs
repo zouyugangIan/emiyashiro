@@ -72,12 +72,14 @@ impl CameraShakeState {
     }
 }
 
+type GameplayCameras<'w, 's> =
+    Query<'w, 's, (&'static mut Transform, &'static Projection), (With<Camera>, Without<Player>)>;
 /// 优化的摄像机跟随系统
 ///
 /// 实现更平滑的摄像机移动和边界限制，满足需求 3.3 和 3.4。
 /// 包含动态跟随速度、预测性移动和完整的边界限制。
 pub fn camera_follow(
-    mut camera_query: Query<(&mut Transform, &Projection), (With<Camera>, Without<Player>)>,
+    mut camera_query: GameplayCameras,
     player_query: PlayerMotionQuery,
     time: Res<Time>,
     sky_level: Option<Res<SkyLevelRuntime>>,

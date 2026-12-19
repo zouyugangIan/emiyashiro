@@ -115,15 +115,16 @@ pub fn handle_pause_input(
     mut pause_manager: ResMut<PauseManager>,
     snapshot: PauseSnapshotParams,
     settings_overlay_query: Query<(), With<crate::systems::settings_ui::SettingsOverlayRoot>>,
-    mut last_escape_state: Local<bool>,
-    pads: Query<&Gamepad>,
+    (mut last_escape_state, pads): (Local<bool>, Query<&Gamepad>),
 ) {
     let escape_pressed = keyboard_input.pressed(KeyCode::Escape);
-    let escape_just_pressed =
-        (keyboard_input.just_pressed(KeyCode::Escape) && escape_pressed && !*last_escape_state)
-            || pads
-                .iter()
-                .any(|pad| pad.just_pressed(GamepadButton::Start));
+    // A release and another press can land in the same frame on Web.
+    let escape_just_pressed = escape_pressed
+        && keyboard_input.just_pressed(KeyCode::Escape)
+        && (!*last_escape_state || keyboard_input.just_released(KeyCode::Escape))
+        || pads
+            .iter()
+            .any(|pad| pad.just_pressed(GamepadButton::Start));
     let quit_just_pressed = keyboard_input.just_pressed(KeyCode::KeyQ);
     *last_escape_state = escape_pressed;
 
@@ -133,6 +134,11 @@ pub fn handle_pause_input(
 
     match current_state.get() {
         GameState::Playing if escape_just_pressed => {
+            if snapshot.level.as_deref().is_some_and(|l| !l.ready()) {
+                pause_manager.clear_pause_state();
+                next_state.set(GameState::Paused);
+                return;
+            }
             let mut state = capture_game_state(
                 snapshot.player_query,
                 snapshot.camera_query,
@@ -142,6 +148,7 @@ pub fn handle_pause_input(
             );
             if let (Some(level), Some(encounters)) = (snapshot.level, snapshot.encounters) {
                 state.campaign = Some(level.progress(&encounters));
+                state.voyage = Some(level.voyage.clone());
             }
             pause_manager.pause_game(state);
             NextState::set_if_neq(&mut next_state, GameState::Paused);

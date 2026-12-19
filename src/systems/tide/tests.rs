@@ -1,0 +1,239 @@
+use super::*;
+use crate::{
+    events::*,
+    systems::{
+        collision::CollisionBox,
+        combat::{self, HitStopState},
+        input::GameInput,
+    },
+};
+
+fn game(stage: Stage, tool: Tool) -> (App, Entity) {
+    let mut app = App::new();
+    let mut level = SkyLevelRuntime {
+        level_ready: true,
+        player_initialized: true,
+        stage,
+        ..default()
+    };
+    level.voyage.arrive(stage);
+    level.voyage.main = tool;
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(level)
+        .init_resource::<SkyEncounterState>()
+        .init_resource::<HitStopState>()
+        .init_resource::<Tide>()
+        .init_resource::<GameInput>()
+        .init_resource::<NextState<GameState>>()
+        .add_message::<DamageEvent>()
+        .add_message::<CameraImpulseEvent>()
+        .add_systems(
+            Update,
+            (step, move_body, combat::apply_damage_events).chain(),
+        );
+    let hero = app
+        .world_mut()
+        .spawn((
+            Player,
+            Transform::from_xyz(144., 318., 1.),
+            Velocity::default(),
+            PlayerState::default(),
+            AttackAnimationState::default(),
+            FacingDirection::Right,
+            Health::default(),
+            ShroudState::default(),
+            LedgeTraversal::default(),
+            SkyMotion::default(),
+        ))
+        .id();
+    (app, hero)
+}
+
+fn foe(app: &mut App, x: f32, y: f32, hp: i32) -> Entity {
+    app.world_mut()
+        .spawn((
+            Enemy,
+            Transform::from_xyz(x, y, 1.),
+            EnemyState::new(hp, 160.),
+            CollisionBox::new(Vec2::splat(32.)),
+        ))
+        .id()
+}
+fn advance(app: &mut App, n: usize, press: Option<i8>) {
+    app.world_mut().resource_mut::<GameInput>().tide = press.map(|d| (d, false));
+    for _ in 0..n {
+        app.update();
+    }
+}
+
+#[test]
+fn four_projectiles_hit_once_per_leg_and_chasing_trades_the_return_for_position() {
+    for (tool, x, y, damage) in [
+        (Tool::Dart, 340., 318., 10),
+        (Tool::Wheel, 340., 318., 7),
+        (Tool::Bell, 300., 474., 6),
+        (Tool::Anchor, 240., 65., 13),
+    ] {
+        for chase in [false, true] {
+            let (mut app, hero) = game(Stage::MoonCity, tool);
+            let target = foe(&mut app, x, y, 30);
+            advance(&mut app, 32, Some(0));
+            let hit = app.world().get::<EnemyState>(target).unwrap().health;
+            assert!(hit < 30, "{tool:?}");
+            advance(&mut app, 24, Some(if chase { 1 } else { 0 }));
+            let at = app.world().get::<Transform>(hero).unwrap().translation;
+            assert_eq!(at.x > 144., chase);
+            assert_eq!(
+                app.world().get::<EnemyState>(target).unwrap().health,
+                if chase { hit - 6 } else { 30 - damage }
+            );
+            assert!(app.world().resource::<Tide>().shot.is_none());
+        }
+    }
+}
+
+#[test]
+fn wheel_ignores_a_third_enemy_and_seals_the_lens_on_double_recall() {
+    let (mut app, _) = game(Stage::TidalStation, Tool::Wheel);
+    let a = foe(&mut app, 200., 318., 20);
+    let b = foe(&mut app, 300., 318., 20);
+    let c = foe(&mut app, 394., 318., 20);
+    app.world_mut()
+        .resource_mut::<SkyLevelRuntime>()
+        .voyage
+        .found
+        .insert(Relic::Lens);
+    advance(&mut app, 30, Some(0));
+    advance(&mut app, 20, Some(0));
+    assert_eq!(
+        [a, b, c].map(|id| app.world().get::<EnemyState>(id).unwrap().health),
+        [13, 13, 20]
+    );
+    assert!(
+        app.world()
+            .resource::<SkyLevelRuntime>()
+            .voyage
+            .seals
+            .contains(&Relic::Lens)
+    );
+}
+
+#[test]
+fn recall_cannot_damage_across_a_new_gate_or_chase_past_it() {
+    for d in [0, 1] {
+        let (mut app, hero) = game(Stage::TidalStation, Tool::Dart);
+        let target = foe(&mut app, 330., 318., 21);
+        advance(&mut app, 26, Some(0));
+        let mut gates = app.world_mut().resource_mut::<SkyEncounterState>();
+        gates.active_arena = Some(1);
+        gates.route.push(ArenaSpan {
+            id: 1,
+            left: 48.,
+            right: 270.,
+        });
+        advance(&mut app, 24, Some(d));
+        assert_eq!(app.world().get::<EnemyState>(target).unwrap().health, 18);
+        assert_eq!(
+            app.world().get::<Transform>(hero).unwrap().translation.x,
+            144.
+        );
+    }
+}
+
+#[test]
+fn final_harbor_echo_keeps_original_line_and_respects_hourglass_timing() {
+    for wait in [42, 24] {
+        let (mut app, hero) = game(Stage::InvertedHarbor, Tool::Dart);
+        app.world_mut()
+            .get_mut::<ShroudState>(hero)
+            .unwrap()
+            .enable_release();
+        if wait == 24 {
+            app.world_mut()
+                .resource_mut::<SkyLevelRuntime>()
+                .voyage
+                .worn
+                .push(Relic::Glass);
+        }
+        let id = foe(&mut app, 311., 318., 24);
+        advance(&mut app, 25, Some(0));
+        advance(&mut app, 12, Some(0));
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation
+            .y += 140.;
+        advance(&mut app, wait - 1, None);
+        assert_eq!(app.world().get::<EnemyState>(id).unwrap().health, 14);
+        app.update();
+        assert_eq!(app.world().get::<EnemyState>(id).unwrap().health, 11);
+    }
+}
+
+#[test]
+fn kills_leave_one_consumable_ember_and_ranged_hits_leave_none() {
+    let (mut app, hero) = game(Stage::DuskCoast, Tool::Dart);
+    for source in [DamageSource::Projectile, DamageSource::Knife] {
+        let target = foe(&mut app, 175., 304., 5);
+        app.world_mut().write_message(DamageEvent {
+            target,
+            amount: 8.,
+            source,
+        });
+        app.update();
+        assert_eq!(
+            app.world().resource::<Tide>().ember.is_some(),
+            source == DamageSource::Knife
+        );
+    }
+    app.world_mut()
+        .resource_mut::<GameInput>()
+        .jump_pressed_this_frame = true;
+    app.update();
+    assert!(app.world().resource::<Tide>().ember.is_none());
+    assert_eq!(app.world().get::<Velocity>(hero).unwrap().y, 460.);
+    assert!(app.world().get::<Velocity>(hero).unwrap().x > 250.);
+}
+
+#[test]
+fn copper_rail_requires_three_steps_and_kicks_away_before_regrab() {
+    let (mut app, hero) = game(Stage::RedCanyon, Tool::Dart);
+    app.world_mut()
+        .get_mut::<PlayerState>(hero)
+        .unwrap()
+        .is_grounded = false;
+    app.world_mut()
+        .spawn((TidePoint::Rail(6), GridCoords::new(3, 8)));
+    app.world_mut().resource_mut::<GameInput>().move_left = true;
+    advance(&mut app, 2, None);
+    assert!(app.world().resource::<Tide>().wall.is_none());
+    app.update();
+    assert!(app.world().resource::<Tide>().wall.is_some());
+    assert!(app.world().get::<Transform>(hero).unwrap().translation.y > 318.);
+    let mut input = app.world_mut().resource_mut::<GameInput>();
+    input.move_left = false;
+    input.jump_pressed_this_frame = true;
+    app.update();
+    assert!(app.world().resource::<Tide>().wall.is_none());
+    assert!(app.world().get::<Velocity>(hero).unwrap().x > 0.);
+}
+
+#[test]
+fn pickups_are_unique_and_revisits_keep_the_original_route() {
+    for stage in Stage::ALL {
+        let (mut app, _) = game(stage, Tool::Dart);
+        let home = CampaignProgress {
+            stage: Stage::InvertedHarbor,
+            checkpoint_id: 5,
+            completed_arenas: [1, 2, 4].into(),
+        };
+        app.world_mut().resource_mut::<SkyLevelRuntime>().visiting = Some(home.clone());
+        app.world_mut()
+            .spawn((TidePoint::Relic, GridCoords::new(4, 9)));
+        advance(&mut app, 3, None);
+        let l = app.world().resource::<SkyLevelRuntime>();
+        assert_eq!(l.progress(&SkyEncounterState::default()), home);
+        assert_eq!(l.voyage.found.len(), 1);
+        assert_eq!(l.voyage.worn, [Relic::ALL[stage.number() - 1]]);
+    }
+}

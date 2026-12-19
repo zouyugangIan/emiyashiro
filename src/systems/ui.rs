@@ -18,6 +18,7 @@ pub struct LoadButton;
 pub struct LoadedGameState {
     pub state: Option<CompleteGameState>,
     pub should_restore: bool,
+    pub visit: Option<crate::CampaignProgress>,
     pub previous_state: Option<GameState>,
 }
 

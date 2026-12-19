@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "tick_hz": 60,
+  "rect": "left,top,right_exclusive,bottom_exclusive",
+  "sheets": {
+    "weapons": {
+      "size": [
+        1254,
+        1254
+      ],
+      "items": [
+        {
+          "id": "dart",
+          "name": "燕钉",
+          "rect": [
+            24,
+            21,
+            601,
+            620
+          ]
+        },
+        {
+          "id": "wheel",
+          "name": "潮轮",
+          "rect": [
+            660,
+            22,
+            1221,
+            593
+          ]
+        },
+        {
+          "id": "bell",
+          "name": "风铃",
+          "rect": [
+            63,
+            635,
+            570,
+            1234
+          ]
+        },
+        {
+          "id": "anchor",
+          "name": "坠锚",
+          "rect": [
+            645,
+            623,
+            1229,
+            1245
+          ]
+        }
+      ]
+    },
+    "relics": {
+      "size": [
+        1536,
+        1024
+      ],
+      "items": [
+        {
+          "id": "lens",
+          "name": "灯塔透镜",
+          "rect": [
+            105,
+            1,
+            405,
+            503
+          ]
+        },
+        {
+          "id": "turbine",
+          "name": "铜叶涡轮",
+          "rect": [
+            552,
+            46,
+            970,
+            476
+          ]
+        },
+        {
+          "id": "eclipse",
+          "name": "日蚀扣",
+          "rect": [
+            1047,
+            4,
+            1512,
+            503
+          ]
+        },
+        {
+          "id": "feather",
+          "name": "风信羽",
+          "rect": [
+            61,
+            516,
+            485,
+            1024
+          ]
+        },
+        {
+          "id": "ticket",
+          "name": "末班车票",
+          "rect": [
+            495,
+            591,
+            1033,
+            940
+          ]
+        },
+        {
+          "id": "glass",
+          "name": "倒流沙漏",
+          "rect": [
+            1140,
+            505,
+            1422,
+            1012
+          ]
+        }
+      ]
+    },
+    "field": {
+      "size": [
+        512,
+        384
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": 4,
+      "ids": [
+        "dart",
+        "wheel",
+        "bell",
+        "anchor",
+        "cap",
+        "rail",
+        "foot",
+        "socket",
+        "ember",
+        "lantern",
+        "plinth",
+        "line"
+      ]
+    },
+    "fx": {
+      "size": [
+        1024,
+        768
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": 8,
+      "rows": [
+        {
+          "id": "eye",
+          "ticks": 4,
+          "loop": true
+        },
+        {
+          "id": "recall",
+          "ticks": 2,
+          "loop": false
+        },
+        {
+          "id": "chase",
+          "ticks": 2,
+          "loop": false
+        },
+        {
+          "id": "spring",
+          "ticks": 2,
+          "loop": false
+        },
+        {
+          "id": "kick",
+          "ticks": 2,
+          "loop": false
+        },
+        {
+          "id": "collect",
+          "ticks": 4,
+          "loop": false
+        }
+      ]
+    }
+  },
+  "sounds": {
+    "dart": "audio/sfx/return_tide/dart.ogg",
+    "wheel": "audio/sfx/return_tide/wheel.ogg",
+    "bell": "audio/sfx/return_tide/bell.ogg",
+    "anchor": "audio/sfx/return_tide/anchor.ogg",
+    "eye": "audio/sfx/return_tide/eye.ogg",
+    "recall": "audio/sfx/return_tide/recall.ogg",
+    "chase": "audio/sfx/return_tide/chase.ogg",
+    "spring": "audio/sfx/return_tide/spring.ogg",
+    "kick": "audio/sfx/return_tide/kick.ogg",
+    "collect": "audio/sfx/return_tide/collect.ogg"
+  }
+}

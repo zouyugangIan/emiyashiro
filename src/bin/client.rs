@@ -41,6 +41,8 @@ fn main() {
     eprintln!("[bootstrap] asset_dir={}", asset_dir.display());
 
     let mut app = App::new();
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Last, browser_title);
     if let Ok(number) = std::env::var("EMIYASHIRO_STAGE") {
         let stage = number
             .parse::<usize>()
@@ -50,6 +52,8 @@ fn main() {
             .expect("EMIYASHIRO_STAGE must be in 1..=6");
         app.insert_resource(emiyashiro::systems::sky_level::StageSelection(*stage));
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    emiyashiro::systems::save::desktop::configure(&mut app);
     app.add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
@@ -80,4 +84,32 @@ fn main() {
     )
     .add_plugins(EmiyaShiroClientPlugin)
     .run();
+}
+
+/// Keep the browser tab useful while the canvas is loading or paused. No
+/// personal save names or identifiers are exposed in the document title.
+#[cfg(target_arch = "wasm32")]
+fn browser_title(
+    state: Res<State<emiyashiro::GameState>>,
+    level: Res<emiyashiro::SkyLevelRuntime>,
+    mut last: Local<String>,
+) {
+    use emiyashiro::{GameState, LoadPhase};
+    let caption = match state.get() {
+        GameState::Playing if level.loading == LoadPhase::Failed => "Load failed".to_owned(),
+        GameState::Playing if !level.ready() => "Loading".to_owned(),
+        GameState::Playing => format!(
+            "{} / Lantern {}",
+            level.stage.spec().title,
+            level.checkpoint_id + 1
+        ),
+        GameState::Paused if !level.ready() => "Paused while loading".to_owned(),
+        state => format!("{state:?}"),
+    };
+    if *last != caption
+        && let Some(doc) = web_sys::window().and_then(|window| window.document())
+    {
+        doc.set_title(&format!("EmiyaShiro · {caption}"));
+        *last = caption;
+    }
 }

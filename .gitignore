@@ -57,3 +57,7 @@ Desktop.ini
 # Python tooling
 __pycache__/
 *.py[cod]
+
+# Legacy local autosaves
+/save_data.json
+/save_data.json.bak

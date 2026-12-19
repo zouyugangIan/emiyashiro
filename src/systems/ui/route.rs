@@ -93,7 +93,7 @@ pub(crate) fn setup_route(
     checkpoints: Query<(&SkyCheckpoint, &GridCoords)>,
     assets: Option<Res<GameAssets>>,
 ) {
-    if level.boss_practice || !level.active || !level.player_initialized || !level.level_ready {
+    if level.boss_practice || !level.active || !level.ready() {
         return;
     }
     let Ok(goal) = goals.single() else { return };

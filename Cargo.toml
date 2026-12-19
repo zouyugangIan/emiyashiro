@@ -60,7 +60,7 @@ bevy = { version = "0.19", default-features = false, features = [
 # Browser sockets use gloo. Only the shared in-process channels need Tokio.
 tokio = { version = "1.52", features = ["sync"], optional = true }
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Storage", "Window"] }
+web-sys = { version = "0.3", features = ["Storage", "Window", "Document"] }
 web-time = "1"
 uuid = { version = "1.23", features = ["js"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }

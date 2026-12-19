@@ -429,6 +429,8 @@ fn pause_preserves_the_campaign_snapshot_for_manual_save_until_resume() {
             pause::restore_paused_state,
         );
     let world = app.world_mut();
+    world.resource_mut::<SkyLevelRuntime>().level_ready = true;
+    world.resource_mut::<SkyLevelRuntime>().player_initialized = true;
     world.resource_mut::<SkyLevelRuntime>().stage = Stage::RedCanyon;
     world.resource_mut::<SkyLevelRuntime>().checkpoint_id = 2;
     world
@@ -555,5 +557,202 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
         );
         world.run_system_once(sky_level::cleanup_sky_level).unwrap();
         assert!(!world.resource::<SkyLevelRuntime>().boss_practice);
+    }
+}
+
+#[test]
+fn six_campaigns_keep_cleared_encounters_through_death_write_restart_and_continue() {
+    use crate::{
+        CharacterSelection, GameStats, SaveManager,
+        systems::{death, save},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    for stage in Stage::ALL {
+        let path = std::env::temp_dir().join(format!("voyage-{}.json", uuid::Uuid::new_v4()));
+        let mut app = test_app();
+        let (player, _) = load_arena(&mut app, stage);
+        let w = app.world_mut();
+        w.init_resource::<GameStats>();
+        w.init_resource::<CharacterSelection>();
+        w.init_resource::<save::Autosaves>();
+        w.insert_resource(SaveManager {
+            save_file_path: path.display().to_string(),
+            ..default()
+        });
+        w.entity_mut(player).insert((
+            Velocity::default(),
+            PlayerState::default(),
+            Health::default(),
+            ShroudState::default(),
+        ));
+        let mut l = w.resource_mut::<SkyLevelRuntime>();
+        l.level_ready = true;
+        l.resume_checkpoint = Some(2);
+        l.voyage.arrive(stage);
+        l.voyage.found.insert(Relic::Lens);
+        w.run_system_once(sky_level::initialize_player_from_ldtk)
+            .unwrap();
+        let expected = w.resource::<SkyLevelRuntime>().checkpoint_position;
+        w.resource_mut::<SkyEncounterState>().completed_arenas = [1, 2].into();
+        let placement = w
+            .spawn((
+                SkyEnemySpawn {
+                    arena: 4,
+                    ..default()
+                },
+                GridCoords::new(422, 10),
+                boss::Deployed,
+            ))
+            .id();
+        let retry = w
+            .spawn((
+                SkyEnemySpawn {
+                    arena: 5,
+                    ..default()
+                },
+                GridCoords::new(638, 10),
+                boss::Deployed,
+            ))
+            .id();
+        let monster = w
+            .spawn((
+                Enemy,
+                EnemyState::new(6, 32.).with_spawn_origin(422. * 32.),
+                SkyEncounterEnemy {
+                    stage,
+                    arena: 4,
+                    anchor_y: 320.,
+                },
+                Transform::from_xyz(422. * 32., 320., 0.),
+            ))
+            .id();
+        for x in [416, 436] {
+            w.spawn((
+                SkyCombatGate {
+                    arena: 4,
+                    ..default()
+                },
+                GridCoords::new(x, 10),
+                SkyGateVisual,
+                Sprite::default(),
+            ));
+        }
+        w.get_mut::<Transform>(player).unwrap().translation.x = 422. * 32.;
+        w.run_system_once(sky_level::update_combat_gates).unwrap();
+        assert_eq!(w.resource::<SkyEncounterState>().active_arena, Some(4));
+        w.write_message(DamageEvent {
+            target: monster,
+            amount: 8.,
+            source: DamageSource::Knife,
+        });
+        w.run_system_once(combat::apply_damage_events).unwrap();
+        w.run_system_once(sky_level::update_combat_gates).unwrap();
+        assert!(
+            w.resource::<SkyEncounterState>()
+                .completed_arenas
+                .contains(&4)
+        );
+        w.write_message(DamageEvent {
+            target: player,
+            amount: 999.,
+            source: DamageSource::Fall,
+        });
+        w.run_system_once(combat::apply_damage_events).unwrap();
+        assert!(w.get::<Health>(player).unwrap().is_dead());
+        w.run_system_once(death::revive_player).unwrap();
+        w.run_system_once(boss::reset_duel).unwrap();
+        assert_eq!(w.get::<Transform>(player).unwrap().translation, expected);
+        assert!(w.get::<boss::Deployed>(placement).is_some());
+        assert!(w.get::<boss::Deployed>(retry).is_none());
+        w.run_system_once(save::save_game).unwrap();
+        w.write_message(AppExit::Success);
+        w.run_system_once(save::flush_on_exit).unwrap();
+        drop(app);
+
+        let mut restarted = test_app();
+        let (p, _) = load_arena(&mut restarted, stage);
+        let w = restarted.world_mut();
+        w.entity_mut(p)
+            .insert((Velocity::default(), PlayerState::default()));
+        w.init_resource::<CharacterSelection>();
+        w.insert_resource(SaveManager {
+            save_file_path: path.display().to_string(),
+            ..default()
+        });
+        w.run_system_once(save::load_game).unwrap();
+        let state = w
+            .resource::<SaveManager>()
+            .current_save
+            .as_ref()
+            .unwrap()
+            .game_state
+            .clone();
+        w.insert_resource(LoadedGameState {
+            state: Some(state),
+            should_restore: true,
+            ..default()
+        });
+        w.run_system_once(sky_level::spawn_sky_level_world).unwrap();
+        w.resource_mut::<SkyLevelRuntime>().level_ready = true;
+        w.run_system_once(sky_level::initialize_player_from_ldtk)
+            .unwrap();
+        assert_eq!(
+            w.get::<Transform>(p).unwrap().translation,
+            expected,
+            "{stage:?}"
+        );
+        assert_eq!(
+            w.resource::<SkyEncounterState>().completed_arenas,
+            [1, 2, 4].into()
+        );
+        assert!(
+            w.resource::<SkyLevelRuntime>()
+                .voyage
+                .found
+                .contains(&Relic::Lens)
+        );
+        fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn pause_during_load_never_exposes_a_checkpoint_zero_snapshot() {
+    use crate::{
+        AudioStateManager, CharacterSelection, GameStats, PauseManager,
+        systems::{pause, save, ui},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = test_app();
+    let w = app.world_mut();
+    w.init_resource::<GameStats>();
+    w.init_resource::<CharacterSelection>();
+    w.init_resource::<PauseManager>();
+    w.init_resource::<AudioStateManager>();
+    w.init_resource::<save::Autosaves>();
+    w.init_resource::<crate::SaveManager>();
+    w.insert_resource(State::new(GameState::Playing));
+    w.init_resource::<ButtonInput<KeyCode>>();
+    let mut l = w.resource_mut::<SkyLevelRuntime>();
+    l.resume_checkpoint = Some(2);
+    l.loading = LoadPhase::Waiting;
+    w.resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    w.run_system_once(pause::handle_pause_input).unwrap();
+    w.run_system_once(ui::setup_pause_menu).unwrap();
+    assert!(
+        !w.query::<&ui::PauseAction>()
+            .iter(w)
+            .any(|a| *a == ui::PauseAction::Save)
+    );
+    assert!(w.resource::<PauseManager>().preserved_state.is_none());
+    assert_eq!(w.resource::<SkyLevelRuntime>().resume_checkpoint, Some(2));
+    for phase in [LoadPhase::Waiting, LoadPhase::Failed] {
+        let mut l = w.resource_mut::<SkyLevelRuntime>();
+        l.level_ready = true;
+        l.player_initialized = true;
+        l.loading = phase;
+        assert!(!w.run_system_once(save::autosave_due).unwrap());
+        w.run_system_once(save::save_game).unwrap();
+        assert!(save::resume_snapshot(w.resource(), Some(w.resource())).is_none());
     }
 }

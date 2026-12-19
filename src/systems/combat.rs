@@ -1486,20 +1486,20 @@ pub fn resolve_pending_knife_attacks(
     }
 }
 
+type PlayerShots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Transform,
+        &'static Velocity,
+        &'static mut ProjectileData,
+        Option<&'static super::bow::ProjectedArrow>,
+        Option<&'static spells::Spell>,
+    ),
+    With<Projectile>,
+>;
 /// 更新投射物移动。
-pub fn update_projectiles(
-    mut projectile_query: Query<
-        (
-            &mut Transform,
-            &Velocity,
-            &mut ProjectileData,
-            Option<&super::bow::ProjectedArrow>,
-            Option<&spells::Spell>,
-        ),
-        With<Projectile>,
-    >,
-    time: Res<Time>,
-) {
+pub fn update_projectiles(mut projectile_query: PlayerShots, time: Res<Time>) {
     for (mut transform, velocity, mut data, arrow, spell) in projectile_query.iter_mut() {
         let distance = data.elapsed * data.speed;
         let lift = |d| arrow.map_or_else(|| spell.map_or(0., |s| s.lift(d)), |a| a.lift(d));
@@ -1911,12 +1911,28 @@ pub fn player_enemy_collision(
     }
 }
 
+type DamageTargets<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut EnemyState,
+        Option<&'static super::boss::Duel>,
+        Option<&'static Transform>,
+        Option<&'static super::collision::CollisionBox>,
+        Has<super::boss::BossPart>,
+    ),
+    With<Enemy>,
+>;
 /// 统一伤害结算管线，处理玩家和敌人的受击逻辑。
 pub fn apply_damage_events(
     mut damage_events: MessageReader<DamageEvent>,
     mut player_query: Query<&mut Health, With<Player>>,
     mut player_guard_query: Query<&mut DamageInvulnerability, With<Player>>,
-    mut enemy_query: Query<(&mut EnemyState, Option<&super::boss::Duel>), With<Enemy>>,
+    mut enemy_query: DamageTargets,
+    (mut tide, hero): (
+        Option<ResMut<super::tide::Tide>>,
+        Query<&Transform, With<Player>>,
+    ),
     mut next_state: ResMut<NextState<GameState>>,
     mut camera_impulse_writer: MessageWriter<CameraImpulseEvent>,
 ) {
@@ -1941,6 +1957,9 @@ pub fn apply_damage_events(
             health.take_damage(event.amount);
 
             if is_hostile_damage {
+                if let Some(t) = tide.as_deref_mut() {
+                    t.struck = true;
+                }
                 camera_impulse_writer.write(CameraImpulseEvent {
                     intensity: 3.0,
                     duration: 0.08,
@@ -1958,12 +1977,24 @@ pub fn apply_damage_events(
             continue;
         }
 
-        if let Ok((mut enemy_state, duel)) = enemy_query.get_mut(event.target) {
+        if let Ok((mut enemy_state, duel, pose, body, boss)) = enemy_query.get_mut(event.target) {
             if !enemy_state.is_alive || duel.is_some_and(|d| !d.vulnerable()) {
                 continue;
             }
 
             enemy_state.take_damage(event.amount.ceil() as i32);
+            if !enemy_state.is_alive
+                && !boss
+                && event.source == DamageSource::Knife
+                && let (Some(tide), Some(t), Some(c), Ok(player)) =
+                    (tide.as_deref_mut(), pose, body, hero.single())
+            {
+                let bounds = c.world_bounds(t.translation);
+                tide.kill(
+                    Vec2::new(bounds.center().x, bounds.max.y),
+                    player.translation.truncate() - Vec2::Y * 30.,
+                );
+            }
         }
     }
 }

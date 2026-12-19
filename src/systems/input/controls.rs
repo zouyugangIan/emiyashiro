@@ -58,7 +58,7 @@ impl CombatSettings {
         #[cfg(target_arch = "wasm32")]
         let data = crate::systems::save::web_storage::read_to_string(Self::FILE);
         #[cfg(not(target_arch = "wasm32"))]
-        let data = std::fs::read_to_string(Self::FILE);
+        let data = std::fs::read_to_string(crate::systems::save::desktop::root().join(Self::FILE));
         data.ok()
             .and_then(|s| ron::from_str(&s).ok())
             .unwrap_or_default()
@@ -73,9 +73,10 @@ impl CombatSettings {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self) -> std::io::Result<()> {
         use std::io::Write;
-        std::fs::create_dir_all("saves")?;
+        let root = crate::systems::save::desktop::root();
+        std::fs::create_dir_all(root.join("saves"))?;
         let data = ron::to_string(self).map_err(std::io::Error::other)?;
-        atomicwrites::AtomicFile::new(Self::FILE, atomicwrites::AllowOverwrite)
+        atomicwrites::AtomicFile::new(root.join(Self::FILE), atomicwrites::AllowOverwrite)
             .write(|f| f.write_all(data.as_bytes()))
             .map_err(std::io::Error::other)
     }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>归潮 · 投器试演与失物灯塔</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header>
+    <div class="brand"><span class="star">✧</span><h1>归潮</h1><small>RETURN TIDE</small></div>
+    <div class="toolbar">
+      <button id="sky">黄昏海岸　⇄</button>
+      <button id="mute" aria-pressed="false">音效开</button>
+    </div>
+  </header>
+  <section class="stage">
+    <div class="left">
+      <div class="frame">
+        <canvas width="1600" height="840" id="field" aria-label="用小灯试投武器，A、D 移动，H 投出或收回，朝目标加 H 追身。"></canvas>
+        <div class="readout"><span id="status" role="status">正在装入图集…</span><span id="score"></span></div>
+        <button id="reset">↺　重置</button>
+      </div>
+      <div class="controls">
+        <button id="throw" class="main"><kbd>H</kbd> <span>投出</span></button>
+        <button id="follow"><kbd>方向 + H</kbd> 追身</button>
+        <button id="jump"><kbd>空格</kbd> 跳跃</button>
+        <button id="slash"><kbd>J</kbd> 斩击</button>
+        <button id="heavy"><kbd>↓K</kbd> 挑飞</button>
+        <button id="left" aria-label="向左移动">◀</button>
+        <button id="right" aria-label="向右移动">▶</button>
+      </div>
+      <p class="help">A / D 或长按 ◀ ▶ 移动。跳起贴左墙攀爬，松开悬挂。贴近甲虫按 ↓K，再按跳借火。</p>
+    </div>
+    <aside>
+      <div class="minor"><span>投器试演</span><small id="counter"></small></div>
+      <div class="plate"><canvas id="hero" width="512" height="512"></canvas></div>
+      <div class="title"><h2 id="name"></h2><span id="line"></span></div>
+      <p id="tip"></p>
+      <nav id="weapons" aria-label="切换投器"></nav>
+    </aside>
+  </section>
+  <section class="collection">
+    <div class="minor"><span>失物灯塔</span><small>THE LIGHTHOUSE</small></div>
+    <div class="shelf">
+      <nav id="relics" aria-label="查看藏品"></nav>
+      <div class="details" aria-live="polite">
+        <div class="title"><h3 id="relic"></h3><span id="place"></span></div>
+        <p id="perk"></p>
+        <p><b>刻印</b>　<span id="trial"></span></p>
+      </div>
+    </div>
+  </section>
+  <footer>独立资产预览　·　1–4 切换投器　/　R 重置　/　静止靶练习，遗物效果仅供查看，不写存档。</footer>
+</main>
+<script src="catalog.js"></script>
+<script src="range.js"></script>
+<script src="viewer.js"></script>
+</html>

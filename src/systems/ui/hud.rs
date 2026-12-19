@@ -279,11 +279,9 @@ pub fn update_game_hud(
         HealthTextQuery,
     ),
     player_health_query: Query<(&Health, Option<&ShroudState>), With<Player>>,
-    controls: Option<Res<CombatSettings>>,
-    input: Option<Res<GameInput>>,
+    (controls, input): (Option<Res<CombatSettings>>, Option<Res<GameInput>>),
     game_stats: Res<GameStats>,
-    sky: Option<Res<SkyLevelRuntime>>,
-    encounters: Option<Res<SkyEncounterState>>,
+    (sky, encounters): (Option<Res<SkyLevelRuntime>>, Option<Res<SkyEncounterState>>),
     duels: Query<(&Duel, &EnemyState)>,
     (online, net): (
         Option<Res<crate::systems::network::OnlineRun>>,
@@ -297,7 +295,12 @@ pub fn update_game_hud(
         .as_ref()
         .is_some_and(|e| e.completed_arenas.contains(&BOSS_ARENA));
     for (mut visibility, mut text) in &mut hints {
-        let hint = if let Some((duel, _)) = fight {
+        let hint = if sky
+            .as_deref()
+            .is_some_and(|l| l.loading == LoadPhase::Failed)
+        {
+            "Could not load this area.    R   Retry        M   Main menu"
+        } else if let Some((duel, _)) = fight {
             duel.hint()
         } else if sky.as_ref().is_some_and(|l| l.boss_practice) {
             "Boss practice   /   Move right to begin   ·   No saves"
@@ -367,7 +370,10 @@ pub fn update_game_hud(
                     .as_ref()
                     .and_then(|e| e.route.iter().position(|span| span.id == arena))
                     .map_or_else(|| "Arena".into(), |i| format!("Arena {}", i + 1)),
-                None if !level.player_initialized || !level.level_ready => "Loading...".into(),
+                None if level.loading == LoadPhase::Failed => {
+                    "Load failed / R retry / M menu".into()
+                }
+                None if !level.ready() => "Loading...".into(),
                 None if level.boss_practice => "Final gate".into(),
                 None if cleared => "Exit open".to_string(),
                 None if level.checkpoint_position == level.start_position => "Start".into(),
@@ -437,7 +443,7 @@ pub(crate) fn autosave_notice(assets: Option<&GameAssets>, menu: bool) -> impl B
         Node {
             display: Display::None,
             position_type: PositionType::Absolute,
-            top: Val::Px(if menu { 18. } else { 104. }),
+            top: Val::Px(if menu { 18. } else { 151. }),
             left: if menu { Val::Auto } else { Val::Px(18.) },
             right: if menu { Val::Px(18.) } else { Val::Auto },
             padding: UiRect::axes(Val::Px(12.), Val::Px(6.)),

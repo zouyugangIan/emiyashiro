@@ -8,18 +8,20 @@ if ! command -v rustup >/dev/null; then
     curl --proto '=https' --tlsv1.2 -fsSL --retry 3 https://sh.rustup.rs |
         sh -s -- -y --profile minimal --no-modify-path --default-toolchain stable
 fi
-rustup target add wasm32-unknown-unknown
+rustup target list --installed | grep -qx wasm32-unknown-unknown || rustup target add wasm32-unknown-unknown
 rustc --version
 
 # Pin the build tool and verify the release archive before executing it.
-tools_dir="$(mktemp -d)"
-trap 'rm -rf "$tools_dir"' EXIT
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
-    'https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz' \
-    -o "$tools_dir/trunk.tar.gz"
-echo "26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f  $tools_dir/trunk.tar.gz" | sha256sum -c -
-tar -xzf "$tools_dir/trunk.tar.gz" -C "$tools_dir" trunk
-export PATH="$tools_dir:$PATH"
+if ! command -v trunk >/dev/null || [[ "$(trunk --version)" != "trunk 0.22.2" ]]; then
+    tools_dir="$(mktemp -d)"
+    trap 'rm -rf "$tools_dir"' EXIT
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+        'https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz' \
+        -o "$tools_dir/trunk.tar.gz"
+    echo "26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f  $tools_dir/trunk.tar.gz" | sha256sum -c -
+    tar -xzf "$tools_dir/trunk.tar.gz" -C "$tools_dir" trunk
+    export PATH="$tools_dir:$PATH"
+fi
 trunk --version
 
 # Only the client binary is selected in index.html. Trunk installs the matching
@@ -39,6 +41,9 @@ rm -rf dist/assets/images/characters/{Rin,iliya,med,saber,sakura,teacher}_idle* 
     dist/assets/images/characters/sakura_jk dist/assets/images/characters/shirou_hf_concept_sprite_*.jpg
 test -s dist/index.html
 test -s dist/assets/config/gameplay_tuning.ron
+for file in assets/levels/*.ldtk assets/images/levels/folk/*.png assets/images/return_tide/* assets/audio/sfx/return_tide/*.ogg; do
+    cmp "$file" "dist/$file"
+done
 test ! -e dist/save_data.json
 shopt -s nullglob
 wasm=(dist/*.wasm)

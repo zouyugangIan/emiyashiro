@@ -239,6 +239,7 @@ ENTITY_UIDS = {
     "Goal": 204,
     "Backdrop": 205,
     "ClimbAnchor": 206,
+    "TidePoint": 207,
 }
 
 
@@ -417,7 +418,7 @@ def spiral_rooms(plan: LevelPlan) -> None:
         step = 4 if stage in ("Red_Canyon", "Windheart_Sky_City") else 3
         gallery = step + 3
         crown = gallery + step + 3
-        turn = 8 + i % 3
+        turn = 14 if stage == "Dusk_Coast" and i == 0 else 8 + i % 3
         deck(span - turn, span - 3, step)
         if stage in ("Red_Canyon", "Moon_City") or i == 5:
             deck(4, mid, gallery)
@@ -597,6 +598,51 @@ def build_project(plan: LevelPlan) -> dict:
         )
 
     add_gameplay("PlayerStart", 4, surface_y(collision, 4), color="#4FE6FF")
+
+    # TidePoint coordinates are the bottom of a rail or the centre of a pickup.
+    # Positive rail lengths face right. Negative ones face left.
+    def point(x, y, role, length=0):
+        add_gameplay("TidePoint", x, y, [
+            field_instance("role", 310, "String", role),
+            field_instance("heightCells", 311, "Int", length),
+        ], "#FFBF52" if role == "Relic" else "#57FFDD")
+
+    def road(x):
+        return next(y for a, b, y, _ in islands if a <= x <= b)
+
+    # A warm-up outside the first gate, then a distinct traversal challenge.
+    # Each relic sits above a real surface (the last is in the recovery shaft).
+    relic, sockets, rails = {
+        "Dusk_Coast": (106, [(12, 10), (48, 13), (158, 14), (174, 11), (208, 13)], []),
+        "Tidal_Station": (77, [(22, 13), (38, 13), (86, 12), (166, 15)], []),
+        "Red_Canyon": (95, [(35,15), (61,17), (96,22)], [(40,11,6), (97,15,-6), (162,14,-6)]),
+        "Windheart_Sky_City": (189, [(27,16), (171,23), (180,27), (189,30)], [(17,9,6), (173,14,8), (191,18,-10)]),
+        "Moon_City": (201, [(39,16), (181,13), (197,10), (228,15)], [(22,9,6), (185,9,6), (202,9,-6)]),
+        "Inverted_Harbor": (60, [(22,13), (60,5), (80,14), (114,15)], [(33,9,3), (61,4,-6), (98,11,4)]),
+    }[plan.identifier]
+    point(relic, surface_y(collision, relic) + 1 if relic != 60 else 6, "Relic")
+    for x, y in sockets:
+        point(x, y, "Socket")
+    for x, y, length in rails:
+        point(x, y, "Rail", length)
+
+    # A route choice after arena two. High is reachable by a full jump.
+    fork = next(right for arena, _, right in plan.arenas if arena == 2) + 2
+    fork = next(max(fork, a+1) for a, b, _, _ in islands if b >= fork+1)
+    point(fork, road(fork)+1, "Low")
+    point(fork, road(fork)+5, "High")
+    for arena, a, b in plan.arenas:
+        base = road(a)
+        if arena != 3:
+            point(a+6 if arena % 2 else b-6, base+7, "Socket")
+            if arena >= 4:
+                point(b-4 if arena % 2 else a+4, base+1, "Socket")
+        if rails:
+            height = 5 if arena == 3 else 8
+            point(a+2, base, "Rail", height)
+            point(b-2, base, "Rail", -height)
+    if len({tuple(e["__grid"]) for e in gameplay["entityInstances"] if e["__identifier"] == "TidePoint"}) != sum(e["__identifier"] == "TidePoint" for e in gameplay["entityInstances"]):
+        raise ValueError(f"overlapping tide points in {plan.identifier}")
 
     for route in recovery_routes(islands):
         for x, y, direction in [
@@ -813,6 +859,10 @@ def build_project(plan: LevelPlan) -> dict:
                 entity_def("Goal", 204, "#8FFFFF", max_count=1),
                 entity_def("Backdrop", 205, "#D8F3FF", backdrop_fields),
                 entity_def("ClimbAnchor", 206, "#6FE8FF", climb_anchor_fields),
+                entity_def("TidePoint", 207, "#57FFDD", [
+                    field_def("role", 310, "String", "F_String"),
+                    field_def("heightCells", 311, "Int", "F_Int"),
+                ]),
             ],
             "tilesets": [
                 {

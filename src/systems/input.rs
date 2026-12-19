@@ -48,6 +48,7 @@ pub struct GameInput {
     pub pause: bool,
 
     pub combat: CombatInput,
+    pub tide: Option<(i8, bool)>,
 
     // 特殊输入
     pub action1: bool, // 默认平A / 近战挥刀
@@ -68,8 +69,7 @@ pub fn update_game_input(
     net: Res<crate::systems::network::NetworkResource>,
     online: Option<Res<crate::systems::network::OnlineRun>>,
     mut net_sync: ResMut<NetworkInputSyncState>,
-    settings: Option<Res<CombatSettings>>,
-    pads: Query<&Gamepad>,
+    (settings, pads): (Option<Res<CombatSettings>>, Query<&Gamepad>),
 ) {
     const JUMP_BUFFER_DURATION: f32 = 0.15;
 
@@ -148,6 +148,17 @@ pub fn update_game_input(
     game_input.cancel = new_cancel;
     game_input.pause = new_pause;
 
+    let tool = if controls.layout == controls::Layout::Mirror {
+        KeyCode::KeyV
+    } else {
+        KeyCode::KeyH
+    };
+    if online.is_none()
+        && game_input.tide.is_none()
+        && (keyboard_input.just_pressed(tool) || controls.edge(GamepadButton::LeftTrigger2))
+    {
+        game_input.tide = Some((horizontal, new_crouch));
+    }
     // Send actions to server
     if online.is_some()
         && net.status == crate::systems::network::NetworkStatus::Connected

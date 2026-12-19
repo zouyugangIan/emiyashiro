@@ -1,21 +1,46 @@
 //! Full-bleed chapter selection. The poster carousel is available in Gallery.
 use crate::systems::{
     save::{Autosaves, resume_snapshot},
+    settings_ui::{MenuSettingsButton, SettingsOverlayRoot},
     sky_level::StageSelection,
     ui::theme::*,
-    settings_ui::{MenuSettingsButton,SettingsOverlayRoot},
 };
-use crate::{components::*, resources::*, states::*, systems::text_constants::MainMenuText, systems::ui::LoadButton};
+use crate::{
+    components::*, resources::*, states::*, systems::text_constants::MainMenuText,
+    systems::ui::LoadButton,
+};
 use bevy::{ecs::system::SystemParam, prelude::*, ui::widget::NodeImageMode};
 
 const SURFACE: Color = Color::srgba(0.04, 0.05, 0.12, 0.04);
-const ACTIVE:Color=Color::srgba(0.92,0.75,0.47,0.12);
-const EDGE:Color=Color::srgba(0.9,0.8,0.65,0.23);
+const ACTIVE: Color = Color::srgba(0.92, 0.75, 0.47, 0.12);
+const EDGE: Color = Color::srgba(0.9, 0.8, 0.65, 0.23);
 
-type StartButtonInteractionQuery<'w,'s> = Query<'w,'s,(&'static Interaction,&'static mut BackgroundColor,Has<PracticeButton>,Has<OnlineButton>),
-    (Changed<Interaction>,Or<(With<StartButton>,With<PracticeButton>,With<OnlineButton>)>)>;
-type LoadButtonInteractionQuery<'w,'s>=Query<'w,'s,(&'static Interaction,&'static mut BackgroundColor),(Changed<Interaction>,With<LoadButton>)>;
-type MenuSettingsButtonInteractionQuery<'w,'s>=Query<'w,'s,(&'static Interaction,&'static mut BackgroundColor),(Changed<Interaction>,With<MenuSettingsButton>)>;
+type StartButtonInteractionQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Interaction,
+        &'static mut BackgroundColor,
+        Has<PracticeButton>,
+        Has<OnlineButton>,
+    ),
+    (
+        Changed<Interaction>,
+        Or<(With<StartButton>, With<PracticeButton>, With<OnlineButton>)>,
+    ),
+>;
+type LoadButtonInteractionQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Interaction, &'static mut BackgroundColor),
+    (Changed<Interaction>, With<LoadButton>),
+>;
+type MenuSettingsButtonInteractionQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Interaction, &'static mut BackgroundColor),
+    (Changed<Interaction>, With<MenuSettingsButton>),
+>;
 
 #[derive(Component)]
 pub struct ContinueRun;
@@ -24,9 +49,16 @@ pub struct PracticeButton;
 #[derive(Component)]
 pub struct OnlineButton;
 #[derive(Component)]
-pub enum ChapterText { Number, Title, Line }
+pub enum ChapterText {
+    Number,
+    Title,
+    Line,
+}
 #[derive(Component)]
-pub enum SelectStage { Step(i32), Pick(Stage) }
+pub enum SelectStage {
+    Step(i32),
+    Pick(Stage),
+}
 #[derive(Component)]
 pub struct StageMark(Stage);
 #[derive(Component)]
@@ -45,245 +77,572 @@ pub struct GalleryButton;
 #[derive(Resource)]
 pub struct GalleryOpen;
 
-fn chapter_title(stage: Stage)->String {
-    format!("C H A P T E R    {:02}     /     06",stage.number())
+fn chapter_title(stage: Stage) -> String {
+    format!("C H A P T E R    {:02}     /     06", stage.number())
 }
 
 pub fn select_stage(
-    mut choice:ResMut<StageSelection>,
-    mut labels:Query<(&ChapterText,&mut Text)>,
-    steps:Query<(&Interaction,&SelectStage),Changed<Interaction>>,
-    mut marks:Query<(&StageMark,&mut ImageNode,&mut UiTransform)>,
-    keys:Res<ButtonInput<KeyCode>>,
-    settings:Query<(),With<SettingsOverlayRoot>>,
+    mut choice: ResMut<StageSelection>,
+    mut labels: Query<(&ChapterText, &mut Text)>,
+    steps: Query<(&Interaction, &SelectStage), Changed<Interaction>>,
+    mut marks: Query<(&StageMark, &mut ImageNode, &mut UiTransform)>,
+    keys: Res<ButtonInput<KeyCode>>,
+    settings: Query<(), With<SettingsOverlayRoot>>,
 ) {
     if settings.is_empty() {
-        let step=i32::from(keys.just_pressed(KeyCode::ArrowRight))-i32::from(keys.just_pressed(KeyCode::ArrowLeft));
-        let key_action=SelectStage::Step(step);
-        let action=steps.iter().find(|(i,_)| **i==Interaction::Pressed).map(|(_,s)|s).unwrap_or(&key_action);
-        let new=match *action {
-            SelectStage::Pick(stage)=>stage,
-            SelectStage::Step(step)=>Stage::ALL[(choice.0.number() as i32-1+step).rem_euclid(Stage::ALL.len() as i32) as usize],
+        let step = i32::from(keys.just_pressed(KeyCode::ArrowRight))
+            - i32::from(keys.just_pressed(KeyCode::ArrowLeft));
+        let key_action = SelectStage::Step(step);
+        let action = steps
+            .iter()
+            .find(|(i, _)| **i == Interaction::Pressed)
+            .map(|(_, s)| s)
+            .unwrap_or(&key_action);
+        let new = match *action {
+            SelectStage::Pick(stage) => stage,
+            SelectStage::Step(step) => {
+                Stage::ALL[(choice.0.number() as i32 - 1 + step).rem_euclid(Stage::ALL.len() as i32)
+                    as usize]
+            }
         };
-        if choice.0!=new {choice.0=new;}
+        if choice.0 != new {
+            choice.0 = new;
+        }
     }
-    for (kind,mut label) in &mut labels {
+    for (kind, mut label) in &mut labels {
         if choice.is_changed() || label.is_added() {
-            **label=match kind {
-                ChapterText::Number=>chapter_title(choice.0),
-                ChapterText::Title=>choice.0.spec().title.into(),
-                ChapterText::Line=>choice.0.opening().into(),
+            **label = match kind {
+                ChapterText::Number => chapter_title(choice.0),
+                ChapterText::Title => choice.0.spec().title.into(),
+                ChapterText::Line => choice.0.opening().into(),
             };
         }
     }
-    for (mark,mut image,mut transform) in &mut marks {
+    for (mark, mut image, mut transform) in &mut marks {
         if choice.is_changed() || image.is_added() {
-            let chosen=mark.0==choice.0;
-            image.color=if chosen {GOLD} else {PAPER.with_alpha(0.65)};
-            transform.scale=Vec2::splat(if chosen {1.1} else {0.52});
+            let chosen = mark.0 == choice.0;
+            image.color = if chosen { GOLD } else { PAPER.with_alpha(0.65) };
+            transform.scale = Vec2::splat(if chosen { 1.1 } else { 0.52 });
         }
     }
 }
 
 /// Preserve the original aspect ratio in wide, narrow and resized windows.
-fn crop(image:&Image,viewport:Vec2)->Rect {
-    let size=image.size_f32();
-    let visible=viewport / (viewport/size).max_element();
-    Rect::from_center_size(size*0.5, visible)
+fn crop(image: &Image, viewport: Vec2) -> Rect {
+    let size = image.size_f32();
+    let visible = viewport / (viewport / size).max_element();
+    Rect::from_center_size(size * 0.5, visible)
 }
 
 pub fn panorama(
-    stage:Res<StageSelection>,server:Res<AssetServer>,images:Res<Assets<Image>>,
-    camera:Single<&Camera,With<Camera2d>>,time:Res<Time<Real>>,
-    mut current:Single<(&mut Vista,&mut ImageNode),Without<LastVista>>,
-    mut previous:Single<&mut ImageNode,With<LastVista>>,
+    stage: Res<StageSelection>,
+    server: Res<AssetServer>,
+    images: Res<Assets<Image>>,
+    camera: Single<&Camera, With<Camera2d>>,
+    time: Res<Time<Real>>,
+    mut current: Single<(&mut Vista, &mut ImageNode), Without<LastVista>>,
+    mut previous: Single<&mut ImageNode, With<LastVista>>,
 ) {
-    let Some(view)=camera.logical_viewport_size().filter(|size| size.min_element()>0.) else{return};
-    let (vista,image)=&mut *current;
+    let Some(view) = camera
+        .logical_viewport_size()
+        .filter(|size| size.min_element() > 0.)
+    else {
+        return;
+    };
+    let (vista, image) = &mut *current;
     if stage.is_changed() {
-        vista.pending=server.load(stage.0.spec().vista);
+        vista.pending = server.load(stage.0.spec().vista);
     }
-    if image.image!=vista.pending && images.contains(&vista.pending) {
-        **previous=(**image).clone();
-        previous.color=Color::WHITE;
-        vista.blend=if images.contains(&previous.image) {0.} else {1.};
-        image.image= vista.pending.clone();
+    if image.image != vista.pending && images.contains(&vista.pending) {
+        **previous = (**image).clone();
+        previous.color = Color::WHITE;
+        vista.blend = if images.contains(&previous.image) {
+            0.
+        } else {
+            1.
+        };
+        image.image = vista.pending.clone();
     }
-    if vista.blend<1. {
-        vista.blend=(vista.blend+time.delta_secs()*2.6).min(1.);
-        if vista.blend>=1. { **previous=ImageNode::default(); }
+    if vista.blend < 1. {
+        vista.blend = (vista.blend + time.delta_secs() * 2.6).min(1.);
+        if vista.blend >= 1. {
+            **previous = ImageNode::default();
+        }
     }
-    let t=vista.blend;
-    let opacity=t*t*(3.-2.*t);
-    if image.color.alpha()!=opacity {image.color.set_alpha(opacity);}
+    let t = vista.blend;
+    let opacity = t * t * (3. - 2. * t);
+    if image.color.alpha() != opacity {
+        image.color.set_alpha(opacity);
+    }
     for layer in [&mut **image, &mut **previous] {
-        if let Some(source)=images.get(&layer.image) {
-            let rect=Some(crop(source,view));
-            if layer.rect!=rect {layer.rect=rect;}
+        if let Some(source) = images.get(&layer.image) {
+            let rect = Some(crop(source, view));
+            if layer.rect != rect {
+                layer.rect = rect;
+            }
         }
     }
 }
 
-pub fn sparks(time:Res<Time<Real>>,mut motes:Query<(&Spark,&mut UiTransform,&mut ImageNode)>) {
-    for (spark,mut pose,mut image) in &mut motes {
-        let t=time.elapsed_secs()*(0.08+0.025*(spark.0%3.))+spark.0;
-        let phase=t.fract();
-        pose.translation=Val2::new(px((t*4.).sin()*16.),px(-phase*82.));
-        image.color.set_alpha((phase*std::f32::consts::PI).sin().powi(2)*0.83);
+pub fn sparks(time: Res<Time<Real>>, mut motes: Query<(&Spark, &mut UiTransform, &mut ImageNode)>) {
+    for (spark, mut pose, mut image) in &mut motes {
+        let t = time.elapsed_secs() * (0.08 + 0.025 * (spark.0 % 3.)) + spark.0;
+        let phase = t.fract();
+        pose.translation = Val2::new(px((t * 4.).sin() * 16.), px(-phase * 82.));
+        image
+            .color
+            .set_alpha((phase * std::f32::consts::PI).sin().powi(2) * 0.83);
     }
 }
 
 pub fn gallery(
-    mut commands:Commands, keys:Res<ButtonInput<KeyCode>>,
-    settings:Query<(),With<SettingsOverlayRoot>>,
-    buttons:Query<&Interaction,(With<GalleryButton>,Changed<Interaction>)>,
-    mut panel:Single<&mut Node,With<GalleryPanel>>,
-    opened:Option<Res<GalleryOpen>>,server:Res<AssetServer>,mut assets:ResMut<GameAssets>,
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    settings: Query<(), With<SettingsOverlayRoot>>,
+    buttons: Query<&Interaction, (With<GalleryButton>, Changed<Interaction>)>,
+    mut panel: Single<&mut Node, With<GalleryPanel>>,
+    opened: Option<Res<GalleryOpen>>,
+    (server, mut assets): (Res<AssetServer>, ResMut<GameAssets>),
 ) {
-    if !settings.is_empty() {return;}
-    if keys.just_pressed(KeyCode::KeyG) || (opened.is_some() && keys.just_pressed(KeyCode::Escape))
-        || buttons.iter().any(|i| *i==Interaction::Pressed) {
+    if !settings.is_empty() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyG)
+        || (opened.is_some() && keys.just_pressed(KeyCode::Escape))
+        || buttons.iter().any(|i| *i == Interaction::Pressed)
+    {
         if opened.is_some() {
-            panel.display=Display::None;
+            panel.display = Display::None;
             commands.remove_resource::<GalleryOpen>();
         } else {
             if assets.cover_textures.is_empty() {
-                assets.cover_textures=crate::asset_paths::UI_COVER_IMAGES.iter().map(|path|server.load(*path)).collect();
+                assets.cover_textures = crate::asset_paths::UI_COVER_IMAGES
+                    .iter()
+                    .map(|path| server.load(*path))
+                    .collect();
             }
-            panel.display=Display::Flex;
+            panel.display = Display::Flex;
             commands.insert_resource(GalleryOpen);
         }
     }
 }
 
-fn gallery_panel(commands:&mut Commands,kit:&Kit) {
-    commands.spawn((MenuUI,GalleryPanel,Node{display:Display::None,..screen()},GlobalZIndex(15),BackgroundColor(INK.with_alpha(0.96))))
+fn gallery_panel(commands: &mut Commands, kit: &Kit) {
+    commands
+        .spawn((
+            MenuUI,
+            GalleryPanel,
+            Node {
+                display: Display::None,
+                ..screen()
+            },
+            GlobalZIndex(15),
+            BackgroundColor(INK.with_alpha(0.96)),
+        ))
         .with_children(|gallery| {
-            let layer=|z,a| (
-                Node {padding:UiRect::axes(percent(8),px(26)), ..screen()},ZIndex(z),
-                ImageNode{image_mode:NodeImageMode::Auto,color:Color::WHITE.with_alpha(a),..default()}
-            );
-            gallery.spawn((layer(0,1.),CoverImage1));
-            gallery.spawn((layer(1,0.),CoverImage2,CoverFadeState::default()));
-            gallery.spawn((Button,GalleryButton,ZIndex(2),
-                Node { position_type:PositionType::Absolute, left:px(28),top:px(26),padding:UiRect::all(px(10)),column_gap:px(10),align_items:AlignItems::Center,..default()},
-                children![kit.icon(Glyph::Return,23.,GOLD),label(&kit.body,"Back    Esc",18.,PAPER)]));
+            let layer = |z, a| {
+                (
+                    Node {
+                        padding: UiRect::axes(percent(8), px(26)),
+                        ..screen()
+                    },
+                    ZIndex(z),
+                    ImageNode {
+                        image_mode: NodeImageMode::Auto,
+                        color: Color::WHITE.with_alpha(a),
+                        ..default()
+                    },
+                )
+            };
+            gallery.spawn((layer(0, 1.), CoverImage1));
+            gallery.spawn((layer(1, 0.), CoverImage2, CoverFadeState::default()));
+            gallery.spawn((
+                Button,
+                GalleryButton,
+                ZIndex(2),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(28),
+                    top: px(26),
+                    padding: UiRect::all(px(10)),
+                    column_gap: px(10),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                children![
+                    kit.icon(Glyph::Return, 23., GOLD),
+                    label(&kit.body, "Back    Esc", 18., PAPER)
+                ],
+            ));
         });
 }
 
-fn chapter(root:&mut ChildSpawnerCommands,kit:&Kit) {
-    root.spawn(Node {position_type:PositionType::Absolute, right:percent(6),bottom:percent(9),
-        width:px(414),align_items:AlignItems::Center,flex_direction:FlexDirection::Column, ..default()})
-        .with_children(|chapter|{
-            chapter.spawn(Node{column_gap:px(14),align_items:AlignItems::Center,..default()}).with_children(|row|{
-                row.spawn(rule(60.,false));
-                row.spawn((ChapterText::Number,label(&kit.body,"",14.,GOLD)));
-                row.spawn(rule(60.,true));
+fn chapter(root: &mut ChildSpawnerCommands, kit: &Kit) {
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        right: percent(6),
+        bottom: percent(9),
+        width: px(414),
+        align_items: AlignItems::Center,
+        flex_direction: FlexDirection::Column,
+        ..default()
+    })
+    .with_children(|chapter| {
+        chapter
+            .spawn(Node {
+                column_gap: px(14),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn(rule(60., false));
+                row.spawn((ChapterText::Number, label(&kit.body, "", 14., GOLD)));
+                row.spawn(rule(60., true));
             });
-            chapter.spawn((ChapterText::Title,label(&kit.serif,"",50.,PAPER),TextShadow{offset:Vec2::Y*2.,color:INK.with_alpha(0.6)}));
-            chapter.spawn((ChapterText::Line,label(&kit.italic,"",20.,PAPER)));
-            chapter.spawn(Node{margin:UiRect::top(px(12)),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()}).with_children(|track|{
-                track.spawn((Node{position_type:PositionType::Absolute,width:px(244),height:px(1),..default()},BackgroundColor(BRASS.with_alpha(0.7))));
-                let arrow=|step| (Button,SelectStage::Step(step),Node{width:px(50),height:px(42),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()},
-                    children![(kit.icon(Glyph::Arrow,26.,PAPER),UiTransform::from_scale(Vec2::new(step as f32,1.)))]);
+        chapter.spawn((
+            ChapterText::Title,
+            label(&kit.serif, "", 50., PAPER),
+            TextShadow {
+                offset: Vec2::Y * 2.,
+                color: INK.with_alpha(0.6),
+            },
+        ));
+        chapter.spawn((ChapterText::Line, label(&kit.italic, "", 20., PAPER)));
+        chapter
+            .spawn(Node {
+                margin: UiRect::top(px(12)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|track| {
+                track.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(244),
+                        height: px(1),
+                        ..default()
+                    },
+                    BackgroundColor(BRASS.with_alpha(0.7)),
+                ));
+                let arrow = |step| {
+                    (
+                        Button,
+                        SelectStage::Step(step),
+                        Node {
+                            width: px(50),
+                            height: px(42),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        children![(
+                            kit.icon(Glyph::Arrow, 26., PAPER),
+                            UiTransform::from_scale(Vec2::new(step as f32, 1.))
+                        )],
+                    )
+                };
                 track.spawn(arrow(-1));
                 for stage in Stage::ALL {
-                    track.spawn((Button,SelectStage::Pick(stage),Node{width:px(48),height:px(42),align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()},
-                        children![(StageMark(stage),kit.icon(Glyph::Beacon,28.,GOLD))]));
+                    track.spawn((
+                        Button,
+                        SelectStage::Pick(stage),
+                        Node {
+                            width: px(48),
+                            height: px(42),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        children![(StageMark(stage), kit.icon(Glyph::Beacon, 28., GOLD))],
+                    ));
                 }
                 track.spawn(arrow(1));
             });
+    });
+}
+
+fn title(parent: &mut ChildSpawnerCommands, kit: &Kit) {
+    parent
+        .spawn(Node {
+            height: px(142),
+            width: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|title| {
+            title.spawn(kit.astrolabe(378., 0.115));
+            title.spawn(label(
+                &kit.serif,
+                "F A T E   /   S T A Y   N I G H T",
+                18.,
+                GOLD,
+            ));
+            title
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(13),
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(label(&kit.serif, "Heaven’s", 68., PAPER));
+                    row.spawn(label(&kit.italic, "Feel", 68., PAPER));
+                });
+            title
+                .spawn(Node {
+                    column_gap: px(9),
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(rule(62., false));
+                    row.spawn(kit.icon(Glyph::Star, 14., GOLD));
+                    row.spawn(label(&kit.body, "S H I R O U    R U N N E R", 12., GOLD));
+                    row.spawn(kit.icon(Glyph::Star, 14., GOLD));
+                    row.spawn(rule(62., true));
+                });
         });
 }
 
-fn title(parent:&mut ChildSpawnerCommands,kit:&Kit) {
-    parent.spawn(Node{height:px(142),width:percent(100),flex_direction:FlexDirection::Column,align_items:AlignItems::Center,justify_content:JustifyContent::Center,..default()})
-        .with_children(|title|{
-            title.spawn(kit.astrolabe(378.,0.115));
-            title.spawn(label(&kit.serif, "F A T E   /   S T A Y   N I G H T",18.,GOLD));
-            title.spawn(Node{align_items:AlignItems::Center,column_gap:px(13),..default()}).with_children(|row|{
-                row.spawn(label(&kit.serif,"Heaven’s",68.,PAPER));
-                row.spawn(label(&kit.italic,"Feel",68.,PAPER));
-            });
-            title.spawn(Node{column_gap:px(9),align_items:AlignItems::Center,..default()}).with_children(|row|{
-                row.spawn(rule(62.,false));
-                row.spawn(kit.icon(Glyph::Star,14.,GOLD));
-                row.spawn(label(&kit.body,"S H I R O U    R U N N E R",12.,GOLD));
-                row.spawn(kit.icon(Glyph::Star,14.,GOLD));
-                row.spawn(rule(62.,true));
-            });
+fn characters(parent: &mut ChildSpawnerCommands, kit: &Kit) {
+    parent
+        .spawn(Node {
+            width: percent(100),
+            align_items: AlignItems::Center,
+            column_gap: px(12),
+            margin: UiRect::top(px(21)),
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn(label(&kit.body, "C H A R A C T E R", 12., GOLD));
+            row.spawn((
+                Node {
+                    height: px(1),
+                    flex_grow: 1.,
+                    ..default()
+                },
+                BackgroundColor(EDGE),
+            ));
+            row.spawn(label(&kit.body, "Tab", 14., MIST));
         });
-}
-
-fn characters(parent:&mut ChildSpawnerCommands,kit:&Kit) {
-    parent.spawn(Node{width:percent(100),align_items:AlignItems::Center,column_gap:px(12),margin:UiRect::top(px(21)),..default()}).with_children(|row|{
-        row.spawn(label(&kit.body,"C H A R A C T E R",12.,GOLD));
-        row.spawn((Node{height:px(1),flex_grow:1.,..default()},BackgroundColor(EDGE)));
-        row.spawn(label(&kit.body,"Tab",14.,MIST));
-    });
-    parent.spawn(Node{column_gap:px(12),margin:UiRect::top(px(9)),..default()}).with_children(|row|{
-        for (character,name,glyph,tint) in [(CharacterType::Shirou,"Shirou",Glyph::Duel,GOLD),(CharacterType::Sakura,"Sakura",Glyph::Flower,Color::srgb_u8(253,183,212))] {
-            row.spawn((Button,CharacterSelectButton::new(character),Node{
-                width:px(172),height:px(42),border:UiRect::bottom(px(2)),align_items:AlignItems::Center,justify_content:JustifyContent::Center,column_gap:px(12),..default()
-            },BackgroundColor(SURFACE),BorderColor::all(EDGE),children![kit.icon(glyph,21.,tint),label(&kit.body,name,18.,PAPER)]));
-        }
-    });
+    parent
+        .spawn(Node {
+            column_gap: px(12),
+            margin: UiRect::top(px(9)),
+            ..default()
+        })
+        .with_children(|row| {
+            for (character, name, glyph, tint) in [
+                (CharacterType::Shirou, "Shirou", Glyph::Duel, GOLD),
+                (
+                    CharacterType::Sakura,
+                    "Sakura",
+                    Glyph::Flower,
+                    Color::srgb_u8(253, 183, 212),
+                ),
+            ] {
+                row.spawn((
+                    Button,
+                    CharacterSelectButton::new(character),
+                    Node {
+                        width: px(172),
+                        height: px(42),
+                        border: UiRect::bottom(px(2)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        column_gap: px(12),
+                        ..default()
+                    },
+                    BackgroundColor(SURFACE),
+                    BorderColor::all(EDGE),
+                    children![
+                        kit.icon(glyph, 21., tint),
+                        label(&kit.body, name, 18., PAPER)
+                    ],
+                ));
+            }
+        });
 }
 
 pub fn setup_menu(
-    mut commands:Commands,game_assets:Option<Res<GameAssets>>,camera:Query<Entity,With<Camera2d>>,
-    saves:Option<Res<SaveManager>>,queue:Option<Res<Autosaves>>,server:Option<Res<AssetServer>>,
-    selection:Option<Res<StageSelection>>,
+    mut commands: Commands,
+    game_assets: Option<Res<GameAssets>>,
+    camera: Query<Entity, With<Camera2d>>,
+    saves: Option<Res<SaveManager>>,
+    queue: Option<Res<Autosaves>>,
+    server: Option<Res<AssetServer>>,
+    selection: Option<Res<StageSelection>>,
 ) {
-    if camera.is_empty(){commands.spawn(super::camera::campaign_camera());}
-    let kit=Kit::new(server.as_deref());
-    let stage=selection.map(|s|s.0).unwrap_or_default();
-    let pending=server.as_ref().map(|s|s.load(stage.spec().vista)).unwrap_or_default();
-    let progress=saves.as_ref().and_then(|s|resume_snapshot(s,queue.as_deref())).and_then(|s|s.campaign.as_ref());
-    commands.spawn((MenuUI,screen(),BackgroundColor(INK))).with_children(|root|{
-        root.spawn((LastVista,screen(),ImageNode::default()));
-        root.spawn((Vista{pending,blend:1.},screen(),ImageNode{image_mode:NodeImageMode::Stretch,..default()}));
-        root.spawn((screen(),shade(false)));
-        root.spawn((screen(),BackgroundGradient::from(LinearGradient::to_bottom(vec![
-            ColorStop::percent(INK.with_alpha(0.48),0),
-            ColorStop::percent(INK.with_alpha(0.),26),
-            ColorStop::percent(INK.with_alpha(0.),52),
-            ColorStop::percent(INK.with_alpha(0.76),81),
-            ColorStop::percent(INK.with_alpha(0.97),100),
-        ]))));
-        for i in 0..56 {
-            let size=if i%7==0 {12} else {4+i%4};
-            root.spawn((Spark(i as f32*1.618),Node {position_type:PositionType::Absolute,
-                left:percent(3+(i*37)%94),top:percent(9+(i*53)%96), width:px(size),height:px(size),..default()},
-                kit.glyph(Glyph::Star,GOLD)));
-        }
-        kit.frame(root);
-        root.spawn(Node {
-            position_type:PositionType::Absolute,left:percent(7),width:px(356),height:percent(100),
-            flex_direction:FlexDirection::Column,justify_content:JustifyContent::Center,align_items:AlignItems::Center,..default()
-        }).with_children(|panel|{
-            title(panel,&kit);
-            panel.spawn(Node{height:px(26),..default()});
-            panel.spawn((StartButton,kit.item(0,Glyph::Sword,MainMenuText::START_GAME,"Enter")));
-            if let Some(p)=progress {
-                panel.spawn((ContinueRun,kit.item(1,Glyph::Lantern,"Continue",&format!("{}   ·   {:02}",p.stage.spec().title,p.checkpoint_id+1))));
+    if camera.is_empty() {
+        commands.spawn(super::camera::campaign_camera());
+    }
+    let kit = Kit::new(server.as_deref());
+    let stage = selection.map(|s| s.0).unwrap_or_default();
+    let pending = server
+        .as_ref()
+        .map(|s| s.load(stage.spec().vista))
+        .unwrap_or_default();
+    let progress = saves
+        .as_ref()
+        .and_then(|s| resume_snapshot(s, queue.as_deref()))
+        .and_then(|s| s.campaign.as_ref());
+    commands
+        .spawn((MenuUI, screen(), BackgroundColor(INK)))
+        .with_children(|root| {
+            root.spawn((LastVista, screen(), ImageNode::default()));
+            root.spawn((
+                Vista { pending, blend: 1. },
+                screen(),
+                ImageNode {
+                    image_mode: NodeImageMode::Stretch,
+                    ..default()
+                },
+            ));
+            root.spawn((screen(), shade(false)));
+            root.spawn((
+                screen(),
+                BackgroundGradient::from(LinearGradient::to_bottom(vec![
+                    ColorStop::percent(INK.with_alpha(0.48), 0),
+                    ColorStop::percent(INK.with_alpha(0.), 26),
+                    ColorStop::percent(INK.with_alpha(0.), 52),
+                    ColorStop::percent(INK.with_alpha(0.76), 81),
+                    ColorStop::percent(INK.with_alpha(0.97), 100),
+                ])),
+            ));
+            for i in 0..56 {
+                let size = if i % 7 == 0 { 12 } else { 4 + i % 4 };
+                root.spawn((
+                    Spark(i as f32 * 1.618),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(3 + (i * 37) % 94),
+                        top: percent(9 + (i * 53) % 96),
+                        width: px(size),
+                        height: px(size),
+                        ..default()
+                    },
+                    kit.glyph(Glyph::Star, GOLD),
+                ));
             }
-            let n=1+usize::from(progress.is_some());
-            panel.spawn((LoadButton,kit.item(n,Glyph::Book,MainMenuText::LOAD_GAME,"")));
-            panel.spawn((PracticeButton,kit.item(n+1,Glyph::Duel,"Boss Practice","B")));
-            panel.spawn((OnlineButton,kit.item(n+2,Glyph::Orbit,"Online Preview","")));
-            panel.spawn((MenuSettingsButton,kit.item(n+3,Glyph::Settings,MainMenuText::SETTINGS,"")));
-            characters(panel,&kit);
+            kit.frame(root);
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: percent(7),
+                width: px(356),
+                height: percent(100),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|panel| {
+                title(panel, &kit);
+                panel.spawn(Node {
+                    height: px(26),
+                    ..default()
+                });
+                panel.spawn((
+                    StartButton,
+                    kit.item(0, Glyph::Sword, MainMenuText::START_GAME, "Enter"),
+                ));
+                if let Some(p) = progress {
+                    panel.spawn((
+                        ContinueRun,
+                        kit.item(
+                            1,
+                            Glyph::Lantern,
+                            "Continue",
+                            &format!("{}   ·   {:02}", p.stage.spec().title, p.checkpoint_id + 1),
+                        ),
+                    ));
+                }
+                let n = 1 + usize::from(progress.is_some());
+                panel.spawn((
+                    LoadButton,
+                    kit.item(n, Glyph::Book, MainMenuText::LOAD_GAME, ""),
+                ));
+                panel.spawn((
+                    PracticeButton,
+                    kit.item(n + 1, Glyph::Duel, "Boss Practice", "B"),
+                ));
+                panel.spawn((
+                    OnlineButton,
+                    kit.item(n + 2, Glyph::Orbit, "Online Preview", ""),
+                ));
+                panel.spawn((
+                    MenuSettingsButton,
+                    kit.item(n + 3, Glyph::Settings, MainMenuText::SETTINGS, ""),
+                ));
+                characters(panel, &kit);
+            });
+            chapter(root, &kit);
+            if let Some(v) = saves
+                .as_ref()
+                .and_then(|s| resume_snapshot(s, queue.as_deref()))
+                .and_then(|s| s.voyage.as_ref())
+                .filter(|v| !v.found.is_empty())
+            {
+                root.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(54),
+                        top: px(94),
+                        column_gap: px(8),
+                        align_items: AlignItems::Center,
+                        padding: UiRect::axes(px(14), px(8)),
+                        ..default()
+                    },
+                    BackgroundColor(INK.with_alpha(0.72)),
+                ))
+                .with_children(|row| {
+                    if v.found.len() == 6 {
+                        row.spawn(label(&kit.body, "Mirror run unlocked", 14., GOLD));
+                    }
+                    for (index, r) in Relic::ALL.iter().enumerate() {
+                        let lit = v.found.contains(r);
+                        let color = if v.seals.contains(r) {
+                            GOLD
+                        } else if lit {
+                            Stage::ALL[index].spec().accent
+                        } else {
+                            MIST.with_alpha(0.27)
+                        };
+                        row.spawn(kit.icon(
+                            if lit { Glyph::Lantern } else { Glyph::Star },
+                            19.,
+                            color,
+                        ));
+                    }
+                });
+            }
+            root.spawn((
+                Button,
+                GalleryButton,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(40),
+                    right: px(54),
+                    align_items: AlignItems::Center,
+                    column_gap: px(10),
+                    padding: UiRect::axes(px(16), px(9)),
+                    ..default()
+                },
+                BackgroundColor(INK.with_alpha(0.45)),
+                children![
+                    kit.icon(Glyph::Gallery, 20., GOLD),
+                    label(&kit.body, "Gallery", 16., PAPER),
+                    label(&kit.body, "G", 13., GOLD)
+                ],
+            ));
         });
-        chapter(root,&kit);
-        root.spawn((Button,GalleryButton, Node {
-            position_type:PositionType::Absolute, top:px(40),right:px(54),align_items:AlignItems::Center,
-            column_gap:px(10),padding:UiRect::axes(px(16),px(9)), ..default()
-        }, BackgroundColor(INK.with_alpha(0.45)),
-            children![kit.icon(Glyph::Gallery,20.,GOLD),label(&kit.body,"Gallery",16.,PAPER),label(&kit.body,"G",13.,GOLD)]));
-    });
-    gallery_panel(&mut commands,&kit);
-    commands.spawn((MenuUI,GlobalZIndex(4),crate::systems::ui::autosave_notice(game_assets.as_deref(),true)));
+    gallery_panel(&mut commands, &kit);
+    commands.spawn((
+        MenuUI,
+        GlobalZIndex(4),
+        crate::systems::ui::autosave_notice(game_assets.as_deref(), true),
+    ));
 }
 
 pub fn continue_run(
@@ -432,7 +791,7 @@ pub fn handle_load_button(
 /// 处理角色选择按钮
 pub fn handle_character_select(
     keys: Option<Res<ButtonInput<KeyCode>>>,
-    settings: Query<(),With<SettingsOverlayRoot>>,
+    settings: Query<(), With<SettingsOverlayRoot>>,
     changed: Query<(&Interaction, &CharacterSelectButton), Changed<Interaction>>,
     mut buttons: Query<(
         &Interaction,
@@ -442,9 +801,14 @@ pub fn handle_character_select(
     )>,
     mut selection: ResMut<CharacterSelection>,
 ) {
-    if !settings.is_empty() { return; }
-    if keys.is_some_and(|k|k.just_pressed(KeyCode::Tab)) {
-        selection.selected_character=match selection.selected_character {CharacterType::Shirou=>CharacterType::Sakura,CharacterType::Sakura=>CharacterType::Shirou};
+    if !settings.is_empty() {
+        return;
+    }
+    if keys.is_some_and(|k| k.just_pressed(KeyCode::Tab)) {
+        selection.selected_character = match selection.selected_character {
+            CharacterType::Shirou => CharacterType::Sakura,
+            CharacterType::Sakura => CharacterType::Shirou,
+        };
     }
     for (interaction, button) in &changed {
         if *interaction == Interaction::Pressed

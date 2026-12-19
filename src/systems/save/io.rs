@@ -324,6 +324,46 @@ fn move_slot(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Preserve the last good run *before* replacing the automatic slot. Use a
+/// content-based path so a retry never duplicates it or overwrites a manual slot.
+pub(super) fn replace_auto(path: &Path, data: &SaveFileData) -> Result<(), SaveSystemError> {
+    let write_error = |e: std::io::Error| SaveSystemError::FileWriteFailed(e.to_string());
+    if fs::exists(path).map_err(write_error)? {
+        let bytes = fs::read(path).map_err(write_error)?;
+        let old = decode_save(path, &bytes)?;
+        let id = |s: &CompleteGameState| s.voyage.as_ref().map_or(0, |v| v.id);
+        let rewind = old
+            .game_state
+            .campaign
+            .as_ref()
+            .zip(data.game_state.campaign.as_ref())
+            .is_some_and(|(a, b)| {
+                a.stage.number() > b.stage.number()
+                    || (a.stage == b.stage
+                        && (a.checkpoint_id > b.checkpoint_id
+                            || !b.completed_arenas.is_superset(&a.completed_arenas)))
+            });
+        if old.game_state.campaign.is_some()
+            && (id(&old.game_state) != id(&data.game_state) || rewind)
+        {
+            let digest = blake3::hash(&bytes).to_hex();
+            let name = format!("Voyage {}", &digest.as_str()[..10]);
+            let dest = path.with_file_name("saves").join(format!("{name}.json"));
+            let mut meta = old.metadata;
+            meta.name = name;
+            meta.file_path = dest.display().to_string();
+            let archived = serde_json::to_vec_pretty(&SaveFileData::new(meta, old.game_state))
+                .map_err(|e| SaveSystemError::SerializationFailed(e.to_string()))?;
+            if let Err(error) = atomic_create_file(&dest, &archived)
+                && fs::read(&dest).ok().as_deref() != Some(&archived)
+            {
+                return Err(write_error(error));
+            }
+        }
+    }
+    write_save_file(path, data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,6 +379,59 @@ mod tests {
             file_path: file_path.to_string_lossy().to_string(),
             selected_character: CharacterType::Sakura,
         }
+    }
+
+    #[test]
+    fn new_game_preserves_a_loadable_previous_run_before_any_replace() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let file = root.join("save_data.json");
+        let campaign = |id, checkpoint_id| {
+            SaveFileData::new(
+                metadata("autosave", &file),
+                CompleteGameState {
+                    voyage: Some(crate::Voyage { id, ..default() }),
+                    campaign: Some(crate::CampaignProgress {
+                        stage: crate::Stage::DuskCoast,
+                        checkpoint_id,
+                        completed_arenas: default(),
+                    }),
+                    ..default()
+                },
+            )
+        };
+        let old = campaign(1, 5);
+        let new = campaign(2, 0);
+        replace_auto(&file, &old).unwrap();
+        fs::write(root.join("saves"), b"blocked").unwrap();
+        assert!(replace_auto(&file, &new).is_err());
+        assert_eq!(
+            read_save_file(&file)
+                .unwrap()
+                .game_state
+                .campaign
+                .unwrap()
+                .checkpoint_id,
+            5
+        );
+        fs::remove_file(root.join("saves")).unwrap();
+        replace_auto(&file, &new).unwrap();
+        replace_auto(&file, &campaign(2, 1)).unwrap();
+        let mut slots = SaveFileManager {
+            save_directory: root.join("saves").display().to_string(),
+            ..default()
+        };
+        slots.refresh();
+        assert_eq!(slots.save_files.len(), 1);
+        assert_eq!(
+            load_game_state(slots.save_files[0].id.clone())
+                .unwrap()
+                .0
+                .campaign
+                .unwrap()
+                .checkpoint_id,
+            5
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn legacy_character_save_json() -> String {

@@ -72,7 +72,7 @@ impl Autosaves {
                 selected_character: state.selected_character.clone(),
             };
             let data = SaveFileData::new(metadata, state);
-            io::write_save_file(Path::new(&path), &data)?;
+            io::replace_auto(Path::new(&path), &data)?;
             Ok(data)
         });
         self.active = Some(InFlight { snapshot, task });
@@ -119,7 +119,7 @@ pub fn autosave_due(
     saves: Res<SaveManager>,
     queue: Res<Autosaves>,
 ) -> bool {
-    if level.boss_practice || !level.level_ready || !level.player_initialized {
+    if !level.can_save() || !level.active {
         return false;
     }
     let world = worlds.single().ok();
@@ -128,15 +128,23 @@ pub fn autosave_due(
     }
     clock.1 += time.delta_secs();
     let previous = resume_snapshot(&saves, Some(&queue)).and_then(|s| s.campaign.as_ref());
-    let changed = previous.is_none_or(|p| {
-        p.stage != level.stage
-            || p.checkpoint_id != level.checkpoint_id
-            || p.completed_arenas != encounters.completed_arenas
-    });
+    let progress = level.progress(&encounters);
+    let archive_changed = resume_snapshot(&saves, Some(&queue))
+        .and_then(|s| s.voyage.as_ref())
+        .map_or(!level.voyage.found.is_empty(), |v| {
+            if v.id == level.voyage.id {
+                v != &level.voyage
+            } else {
+                !level.voyage.found.is_empty()
+            }
+        });
+    let changed = previous.is_none_or(|p| *p != progress);
     let advanced = previous.is_some_and(|p| {
         p.stage.next() == Some(level.stage) && p.completed_arenas.contains(&BOSS_ARENA)
     });
     if clock.1 >= 30.
+        || archive_changed
+        || (previous.is_none() && level.lantern_lit_at.is_some())
         || (changed
             && (advanced || level.checkpoint_id > 0 || !encounters.completed_arenas.is_empty()))
     {
@@ -153,11 +161,12 @@ pub fn save_game(
     level: Option<Res<SkyLevelRuntime>>,
     encounters: Option<Res<SkyEncounterState>>,
 ) {
-    if level.as_ref().is_some_and(|l| l.boss_practice) {
+    if level.as_ref().is_some_and(|l| !l.can_save()) {
         return;
     }
     queue.pending = Some(CompleteGameState {
         selected_character: character.selected_character.clone(),
+        voyage: level.as_ref().map(|l| l.voyage.clone()),
         campaign: level
             .zip(encounters)
             .map(|(level, arenas)| level.progress(&arenas)),
