@@ -39,6 +39,11 @@ js=(dist/*.js)
 (( ${#wasm[@]} == 1 && ${#js[@]} >= 1 ))
 test -s "${wasm[0]}"
 test -s "${js[0]}"
+# Trunk pairs its compressed payload with a browser DecompressionStream.
+# Check both sides before letting Wrangler replace a working release.
+grep -q 'DecompressionStream' dist/index.html
+gzip -t "${wasm[0]}"
+gzip -l "${wasm[0]}"
 if [[ -n "$(find dist -type f -size +25M -print -quit)" ]]; then
     echo "These files exceed the Workers static asset limit:" >&2
     find dist -type f -size +25M -print >&2
