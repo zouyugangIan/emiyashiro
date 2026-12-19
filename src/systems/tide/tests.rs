@@ -477,3 +477,97 @@ fn interruption_drops_pending_throws_and_pause_clears_only_unspent_followups() {
         flight::Phase::Eye
     );
 }
+
+fn parry_game(grounded: bool, side: i8) -> (App, Entity) {
+    use crate::systems::input::controls::{Intent, Press};
+    let (mut app, hero) = game(Stage::DuskCoast, Tool::Dart);
+    with_melee(&mut app);
+    app.world_mut().entity_mut(hero).insert((
+        CollisionBox::new(crate::GameConfig::PLAYER_SIZE),
+        PlayerState::new(grounded, false),
+    ));
+    app.add_systems(
+        Update,
+        (
+            combat::update_projectiles,
+            combat::update_enemy_projectiles,
+            combat::resolve_pending_knife_attacks,
+            combat::deflect_bolt,
+            combat::projectile_enemy_collision,
+            combat::cleanup_expired_knife_slashes,
+            combat::enemy_projectile_player_collision,
+        )
+            .chain()
+            .after(move_body)
+            .before(combat::apply_damage_events),
+    );
+    app.world_mut().resource_mut::<GameInput>().combat.pressed = Some(Press {
+        intent: Intent::Light,
+        horizontal: side,
+        down: false,
+        shift: false,
+        classic: false,
+    });
+    (app, hero)
+}
+
+fn bolt(app: &mut App, delta: Vec2, v: Vec2) -> Entity {
+    app.world_mut()
+        .spawn((
+            Transform::from_xyz(144. + delta.x, 318. + delta.y, 2.),
+            Velocity::new(v.x, v.y),
+            combat::EnemyProjectile::new(10., 3.),
+            CollisionBox::new(Vec2::splat(16.)),
+        ))
+        .id()
+}
+
+#[test]
+fn light_openers_send_the_bolt_back_along_its_line_and_confirm_the_hit() {
+    for (grounded, side) in [(true, 1), (false, -1)] {
+        let (mut app, hero) = parry_game(grounded, side);
+        let dir = side as f32;
+        let id = bolt(
+            &mut app,
+            Vec2::new(dir * 84., 32.),
+            Vec2::new(-dir * 240., -80.),
+        );
+        let victim = foe(&mut app, 144. + dir * 216., 394., 18);
+        advance(&mut app, 10, None);
+        assert!(app.world().get::<combat::EnemyProjectile>(id).is_none());
+        assert!(app.world().get::<Projectile>(id).is_some());
+        assert!(
+            app.world()
+                .get::<combat::action::Action>(hero)
+                .unwrap()
+                .connected
+        );
+        advance(&mut app, 24, None);
+        assert!(app.world().get_entity(id).is_err());
+        assert_eq!(app.world().get::<EnemyState>(victim).unwrap().health, 12);
+        assert_eq!(app.world().get::<Health>(hero).unwrap().current, 100.);
+    }
+}
+
+#[test]
+fn one_blade_catches_only_the_nearest_bolt_and_never_grants_immunity() {
+    let (mut app, hero) = parry_game(true, 1);
+    let v = Vec2::new(-240., 0.);
+    let far = bolt(&mut app, Vec2::new(100., 10.), v);
+    let near = bolt(&mut app, Vec2::new(62., 10.), v);
+    let leaving = bolt(&mut app, Vec2::new(32., 10.), -v);
+    advance(&mut app, 9, None);
+    assert!(app.world().get::<Projectile>(near).is_some());
+    for id in [far, leaving] {
+        assert!(app.world().get::<combat::EnemyProjectile>(id).is_some());
+    }
+    advance(&mut app, 16, None);
+    assert_eq!(app.world().get::<Health>(hero).unwrap().current, 90.);
+    for x in [-80., 165.] {
+        // From behind, or after the blade has already expired.
+        let (mut app, hero) = parry_game(true, 1);
+        bolt(&mut app, Vec2::new(x, 10.), v * x.signum());
+        advance(&mut app, 40, None);
+        assert_eq!(app.world().get::<Health>(hero).unwrap().current, 90.);
+    }
+}

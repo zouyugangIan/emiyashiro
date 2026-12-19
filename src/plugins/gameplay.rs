@@ -97,6 +97,9 @@ impl Plugin for GameplayPlugin {
                         systems::combat::cleanup_expired_enemy_projectiles,
                         systems::boss::tick_duel,
                         systems::combat::resolve_pending_knife_attacks,
+                        systems::combat::deflect_bolt
+                            .run_if(resource_exists::<systems::tide::Tide>)
+                            .run_if(not(resource_exists::<systems::network::OnlineRun>)),
                         systems::combat::projectile_enemy_collision,
                         systems::combat::knife_enemy_collision,
                         systems::combat::cleanup_expired_knife_slashes,

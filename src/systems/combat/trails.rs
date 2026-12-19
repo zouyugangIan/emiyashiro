@@ -12,6 +12,7 @@ pub struct Trail {
     pub color: Color,
     pub targets: Vec<Entity>,
     pub connected: bool,
+    pub deflected: bool,
 }
 
 impl Trail {

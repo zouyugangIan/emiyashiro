@@ -14,6 +14,8 @@ use crate::{
 use bevy::prelude::*;
 
 pub mod action;
+mod deflect;
+pub use deflect::deflect_bolt;
 mod routes;
 pub mod spells;
 pub mod trails;
@@ -791,6 +793,7 @@ fn spawn_knife_slash(
             color,
             targets: Vec::new(),
             connected: false,
+            deflected: false,
         },
         Transform::from_translation(slash_position),
         KnifeSlash {

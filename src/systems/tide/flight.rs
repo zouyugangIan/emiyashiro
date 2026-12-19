@@ -78,6 +78,7 @@ pub struct Tide {
     pub(super) notice: Option<(&'static str, u16)>,
     pub(super) clock: u32,
     explained_chase: bool,
+    explained_deflect: bool,
     recoil: Option<Vec2>,
     boost: Option<(f32, u8)>,
     landed: u8,
@@ -112,7 +113,7 @@ impl Tide {
             shot.finish = None;
         }
     }
-    pub(super) fn say(&mut self, s: &'static str) {
+    pub(crate) fn say(&mut self, s: &'static str) {
         self.notice = Some((s, 128))
     }
     pub(super) fn can_chase(
@@ -858,6 +859,16 @@ fn visit_points(
     {
         s.explained_chase = true;
         s.say("Chase learned   /   Throw again toward a mark to rush in");
+    }
+    if !s.explained_deflect
+        && s.notice.is_none()
+        && room
+            .missiles
+            .iter()
+            .any(|(_, t)| t.translation.truncate().distance(p) < 520.)
+    {
+        s.explained_deflect = true;
+        s.say("Face a bolt   /   Open with Light to send it back");
     }
     for (kind, c) in &room.points {
         let at = point(*c);
