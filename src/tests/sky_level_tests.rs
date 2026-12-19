@@ -819,7 +819,154 @@ mod traversal {
     }
 
     #[test]
-    fn every_spiral_can_be_climbed_and_exited_with_basic_movement() {
+    fn coast_fifth_arena_supports_both_chase_and_recall_after_a_melee_kill() {
+        use crate::{
+            components::{DamageInvulnerability, Health, ShroudState, TidePoint},
+            events::{CameraImpulseEvent, DamageEvent},
+            states::GameState,
+            systems::{
+                combat, enemy,
+                input::controls::{Intent, Press},
+                sprite_animation, tide,
+            },
+        };
+        use bevy::{asset::AssetPlugin, ecs::system::RunSystemOnce};
+        use bevy_ecs_ldtk::ldtk::LdtkJson;
+        let stage = Stage::DuskCoast;
+        let map: LdtkJson =
+            serde_json::from_slice(&fs::read(asset_path(stage.spec().map)).unwrap()).unwrap();
+        let gameplay = map.levels[0]
+            .layer_instances
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|l| l.identifier == "Gameplay")
+            .unwrap();
+        for (chase, throw_at) in [(false, 44), (true, 44), (false, 48), (true, 48)] {
+            let (mut app, _) = level_for(stage);
+            app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+                .init_asset::<Image>()
+                .init_resource::<NextState<GameState>>()
+                .init_resource::<Time>()
+                .init_resource::<combat::HitStopState>()
+                .init_resource::<tide::Tide>()
+                .insert_resource(SkyEncounterState {
+                    active_arena: Some(5),
+                    completed_arenas: [1, 2, 4].into(),
+                    ..default()
+                })
+                .add_message::<DamageEvent>()
+                .add_message::<CameraImpulseEvent>();
+            let world = app.world_mut();
+            let mut level = world.resource_mut::<SkyLevelRuntime>();
+            level.player_initialized = true;
+            level.voyage.arrive(stage);
+            let mut crab = None;
+            for e in &gameplay.entity_instances {
+                let cell = GridCoords::new(e.grid.x, 47 - e.grid.y);
+                match e.identifier.as_str() {
+                    "EnemySpawn" => {
+                        let spawn = SkyEnemySpawn::from_entity(e);
+                        if spawn.arena == 5 {
+                            if spawn.kind == SkyEnemyKind::Slime {
+                                crab = Some(cell);
+                            }
+                            world.spawn((spawn, cell));
+                        }
+                    }
+                    "TidePoint" => {
+                        world.spawn((TidePoint::from_entity(e), cell));
+                    }
+                    _ => {}
+                }
+            }
+            let crab = crab.unwrap();
+            let road = crab.y as f32 * 32.;
+            let id = place(&mut app, crab.x as f32 * 32. + 16. - 54., road);
+            app.world_mut().entity_mut(id).insert((
+                ShroudState::default(),
+                Health::default(),
+                DamageInvulnerability::default(),
+            ));
+            app.world_mut()
+                .run_system_once(sky_level::activate_map_enemies)
+                .unwrap();
+            app.add_systems(
+                Update,
+                (
+                    (
+                        sprite_animation::tick_attack_animation_states,
+                        tide::step,
+                        combat::player_knife_attack,
+                    )
+                        .chain()
+                        .before(player_movement),
+                    tide::move_body
+                        .after(physics_update_system)
+                        .before(collision_detection_system),
+                    (
+                        enemy::enemy_patrol_ai,
+                        enemy::enemy_ranged_attack,
+                        combat::update_enemy_projectiles,
+                        combat::resolve_pending_knife_attacks,
+                        combat::knife_enemy_collision,
+                        combat::cleanup_expired_knife_slashes,
+                        combat::enemy_projectile_player_collision,
+                        combat::player_enemy_collision,
+                        combat::apply_damage_events,
+                    )
+                        .chain()
+                        .after(collision_detection_system),
+                ),
+            );
+            // Strike from just inside ember range. With no horizontal input,
+            // only a successful rebound carries us into range of the ring.
+            // Vary the throw time around the apex, then choose the return.
+            for tick in 0..122 {
+                let world = app.world_mut();
+                world
+                    .resource_mut::<Time>()
+                    .advance_by(Duration::from_secs_f32(1. / 60.));
+                let mut input = world.resource_mut::<GameInput>();
+                if tick == 0 {
+                    input.combat.pressed = Some(Press {
+                        intent: Intent::Light,
+                        horizontal: 0,
+                        down: false,
+                        shift: false,
+                        classic: false,
+                    });
+                }
+                input.jump = (10..55).contains(&tick);
+                input.jump_pressed_this_frame = tick == 10;
+                input.move_right = tick == 66 && chase;
+                input.tide = match tick {
+                    t if t == throw_at => Some((0, false)),
+                    66 => Some((i8::from(chase), false)),
+                    _ => None,
+                };
+                app.update();
+            }
+            let pos = feet(&app, id);
+            let world = app.world_mut();
+            let alive: Vec<_> = world
+                .query::<(&EnemyType, &EnemyState)>()
+                .iter(world)
+                .filter_map(|(kind, state)| state.is_alive.then_some(*kind))
+                .collect();
+            assert_eq!(
+                alive,
+                [EnemyType::EnemyHeroicSpirit],
+                "chase={chase} tick={throw_at}"
+            );
+            let hp = world.get::<Health>(id).unwrap();
+            assert_eq!(hp.current, hp.max);
+            assert_eq!(pos.y - road, if chase { 160. } else { 96. });
+        }
+    }
+
+    #[test]
+    fn every_multilevel_room_can_be_climbed_and_exited_with_basic_movement() {
         for stage in Stage::ALL {
             let (mut app, surfaces) = level_for(stage);
             let map = project_for(stage);
@@ -853,9 +1000,12 @@ mod traversal {
                 steps.sort_by(|a, b| a.top.total_cmp(&b.top));
                 assert!((4..=5).contains(&steps.len()));
                 let center = |s: &sky_level::SkySurface| s.left + s.width * 0.5;
+                let staircase = stage == Stage::DuskCoast && arena == 5;
                 let first = center(steps[0]);
                 let turn = center(steps[steps.len() - 2]);
-                assert!((turn - first).abs() > 10. * 32.);
+                if !staircase {
+                    assert!((turn - first).abs() > 10. * 32.);
+                }
                 let id = place(&mut app, first, floor);
                 // Jump at each overlap, crossing the middle gallery in reverse.
                 for (index, step) in [
@@ -867,9 +1017,33 @@ mod traversal {
                 .into_iter()
                 .enumerate()
                 {
-                    let target = if index < 2 { first } else { turn };
+                    let target = if staircase && index > 0 {
+                        // Walk to the overlap of each adjacent pair of stairs.
+                        let prev = steps[index - 1];
+                        let lo = prev.left.max(step.left);
+                        let hi = (prev.left + prev.width).min(step.left + step.width);
+                        assert!(hi - lo >= 64.);
+                        let x = (lo + hi) * 0.5;
+                        for _ in 0..120 {
+                            let dx = x - feet(&app, id).x;
+                            if dx.abs() < 10. {
+                                break;
+                            }
+                            *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                                move_right: dx > 0.,
+                                move_left: dx < 0.,
+                                ..default()
+                            };
+                            app.update();
+                        }
+                        x
+                    } else if index < 2 {
+                        first
+                    } else {
+                        turn
+                    };
                     // Walk across a continuous gallery, or jump its central break.
-                    if index == 2 {
+                    if !staircase && index == 2 {
                         let gap = steps.len() == 5;
                         let midpoint = (left + right) * 0.5;
                         let sign = (turn - first).signum();

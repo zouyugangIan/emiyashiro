@@ -310,6 +310,8 @@ class LevelPlan:
     enemies: list[tuple[int, str, int, float]]  # x, kind, arena, health
     arenas: list[tuple[int, int, int]]  # id, left, right
     enemy_floors: dict[int, int] = field(default_factory=dict)  # stacked rooms, by column
+    patrols: dict[int, float] = field(default_factory=dict)
+    room_sockets: dict[int, list[tuple[int, int]]] = field(default_factory=dict)
 
 
 def windheart_plan() -> LevelPlan:
@@ -396,56 +398,100 @@ FORMATIONS = {
 }
 
 
-def spiral_rooms(plan: LevelPlan) -> None:
-    """Wind up the outer wall, cross back, climb the other wall, then drop out."""
+@dataclass(frozen=True)
+class RoomLayout:
+    """Columns relative to the entry, heights relative to the road."""
+    decks: tuple[tuple[int, int, int], ...]
+    slots: tuple[tuple[int, int, float], ...]  # column, standing surface, patrol width in px
+    sockets: tuple[tuple[int, int], ...]
+    winds: tuple[tuple[int, int, int], ...] = ()
+    hazards: tuple[tuple[int, int], ...] = ()
+
+
+# A missed throw at the gull can still catch the far ring. Both marks
+# lead onto the second deck, with a standing-jump route at each overlap.
+LAYOUTS = {
+    ("Dusk_Coast", 5): RoomLayout(
+        decks=((4, 14, 3), (12, 21, 5), (16, 23, 9), (9, 20, 12)),
+        slots=((7, 0, 96.), (14, 3, 48.), (17, 12, 160.)),
+        sockets=((15, 6), (12, 10)),
+    ),
+}
+
+
+def combat_rooms(plan: LevelPlan) -> None:
+    """Keep the spiral as the default and allow individually authored routes."""
     rooms = sorted((a, b, n) for n, a, b in plan.arenas if n != 3)
     stage = plan.identifier
     for i, ((left, right, arena), pack) in enumerate(zip(rooms, FORMATIONS[stage], strict=True)):
         floor = next(y for a, b, y, _ in plan.islands if a <= left < right <= b)
         span = right - left
-        mid = span // 2
-        mirror = i in (1, 4) or (stage == "Inverted_Harbor" and i == 3)
-
-        def column(dx):
-            return right - dx if mirror else left + dx
-
-        def deck(a, b, rise):
-            lo, hi = sorted((column(a), column(b)))
-            plan.balconies.append((lo, hi, floor + rise))
-
-        # A full jump clears one step but never two. Overlaps at the bends
-        # allow standing jumps, and the outer two columns remain open shafts.
-        step = 4 if stage in ("Red_Canyon", "Windheart_Sky_City") else 3
-        gallery = step + 3
-        crown = gallery + step + 3
-        turn = 14 if stage == "Dusk_Coast" and i == 0 else 8 + i % 3
-        deck(span - turn, span - 3, step)
-        if stage in ("Red_Canyon", "Moon_City") or i == 5:
-            deck(4, mid, gallery)
-            deck(mid + 3, span - 5, gallery)
-        else:
-            deck(4, span - 5, gallery)
-        deck(3, turn, gallery + step)
-        deck(5, span - 7 + i % 3, crown)
-
-        if stage in ("Windheart_Sky_City", "Inverted_Harbor"):
-            # Beside the landing, so the lift never overwrites a solid tile.
-            x = min(column(span - 2), column(span - 1))
-            plan.winds.append((x, floor, floor + gallery))
-        if stage == "Tidal_Station":
-            plan.hazards.append((column(mid - 4), floor + gallery))
-        elif stage in ("Moon_City", "Inverted_Harbor") and i >= 2:
-            plan.hazards.append((column(9), floor + crown))
-
-        slots = [(mid + 2, 0), (mid - 2, gallery), (span - 10, crown), (span - 6, step)]
-        for role, (dx, rise) in zip(pack, slots):
+        layout = LAYOUTS.get((stage, arena)) or spiral(stage, i, arena, span)
+        for a, b, rise in layout.decks:
+            if not 0 < a < b < span:
+                raise ValueError(f"deck outside {stage} arena {arena}")
+            plan.balconies.append((left + a, left + b, floor + rise))
+        plan.winds.extend((left + dx, floor + lo, floor + hi) for dx, lo, hi in layout.winds)
+        plan.hazards.extend((left + dx, floor + dy) for dx, dy in layout.hazards)
+        plan.room_sockets[arena] = [(left + dx, floor + dy) for dx, dy in layout.sockets]
+        for role, (dx, rise, patrol) in zip(pack, layout.slots, strict=True):
             if role == "-":
                 continue
             kind = {"B": "Slime", "M": "Familiar", "G": "HeroicSpirit"}[role]
-            x = column(dx)
             hp = round((0.8 if stage == "Dusk_Coast" else 1.0) + i * 0.08, 2)
+            x = left + dx
+            plan.patrols[x] = patrol
             plan.enemies.append((x, kind, arena, hp))
             plan.enemy_floors[x] = floor + rise
+
+
+def spiral(stage: str, i: int, arena: int, span: int) -> RoomLayout:
+    decks, winds, hazards = [], [], []
+    mid = span // 2
+    mirror = i in (1, 4) or (stage == "Inverted_Harbor" and i == 3)
+
+    def column(dx):
+        return span - dx if mirror else dx
+
+    def deck(a, b, rise):
+        lo, hi = sorted((column(a), column(b)))
+        decks.append((lo, hi, rise))
+
+    # A full jump clears one step but never two. Overlaps at the bends
+    # allow standing jumps, and the outer two columns remain open shafts.
+    step = 4 if stage in ("Red_Canyon", "Windheart_Sky_City") else 3
+    gallery = step + 3
+    crown = gallery + step + 3
+    turn = 14 if stage == "Dusk_Coast" and i == 0 else 8 + i % 3
+    deck(span - turn, span - 3, step)
+    if stage in ("Red_Canyon", "Moon_City") or i == 5:
+        deck(4, mid, gallery)
+        deck(mid + 3, span - 5, gallery)
+    else:
+        deck(4, span - 5, gallery)
+    deck(3, turn, gallery + step)
+    deck(5, span - 7 + i % 3, crown)
+
+    if stage in ("Windheart_Sky_City", "Inverted_Harbor"):
+        # Beside the landing, so the lift never overwrites a solid tile.
+        x = min(column(span - 2), column(span - 1))
+        winds.append((x, 0, gallery))
+    if stage == "Tidal_Station":
+        hazards.append((column(mid - 4), gallery))
+    elif stage in ("Moon_City", "Inverted_Harbor") and i >= 2:
+        hazards.append((column(9), crown))
+
+    slots = [(mid + 2, 0), (mid - 2, gallery), (span - 10, crown), (span - 6, step)]
+    sockets = [(6 if arena % 2 else span - 6, 7)]
+    if arena >= 4:
+        sockets.append((span - 4 if arena % 2 else 4, 1))
+    return RoomLayout(
+        decks=tuple(decks),
+        slots=tuple((column(dx), rise, 160.) for dx, rise in slots[:len(FORMATIONS[stage][i])]),
+        sockets=tuple(sockets),
+        winds=tuple(winds),
+        hazards=tuple(hazards),
+    )
 
 
 def expand_route(base: LevelPlan) -> LevelPlan:
@@ -483,7 +529,7 @@ def expand_route(base: LevelPlan) -> LevelPlan:
             hi = entry[1] + extra if (district, index) == (3, 4) else right
             road.append((lo, hi, y, entry[3]))
             if index == 1:
-                continue  # Filled by spiral_rooms.
+                continue  # Filled by combat_rooms.
             variant = (index + district) % 4
             if stage in ("Windheart_Sky_City", "Inverted_Harbor") and variant != 2:
                 winds.append((left + 2, y, y + 7))
@@ -507,7 +553,7 @@ def expand_route(base: LevelPlan) -> LevelPlan:
     road.extend((a + extra, b + extra, y, material)
                 for a, b, y, material in base.islands if a > cut)
     plan = LevelPlan(stage, road, decks, winds, hazards, lamps, enemies, sorted(arenas))
-    spiral_rooms(plan)
+    combat_rooms(plan)
     plan.enemies.sort()
     return plan
 
@@ -638,10 +684,8 @@ def build_project(plan: LevelPlan) -> dict:
     point(fork, upper + 1, "High")
     for arena, a, b in plan.arenas:
         base = road(a)
-        if arena != 3:
-            point(a+6 if arena % 2 else b-6, base+7, "Socket")
-            if arena >= 4:
-                point(b-4 if arena % 2 else a+4, base+1, "Socket")
+        for x, y in plan.room_sockets.get(arena, ()):
+            point(x, y, "Socket")
         if rails:
             height = 5 if arena == 3 else 8
             point(a+2, base, "Rail", height)
@@ -694,7 +738,7 @@ def build_project(plan: LevelPlan) -> dict:
                 field_instance("kind", enemy_kind_field_uid, "LocalEnum.EnemyKind", kind),
                 field_instance("arena", enemy_arena_field_uid, "Int", arena),
                 field_instance("healthMultiplier", enemy_health_field_uid, "Float", health),
-                field_instance("patrolRange", enemy_patrol_field_uid, "Float", patrol_range),
+                field_instance("patrolRange", enemy_patrol_field_uid, "Float", plan.patrols.get(x, patrol_range)),
             ],
             {"Slime": "#78D689", "Familiar": "#A8A0FF", "HeroicSpirit": "#E85D75"}[kind],
         )
