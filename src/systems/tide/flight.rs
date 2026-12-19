@@ -110,7 +110,9 @@ impl Tide {
     ) -> bool {
         !self.spent_chase
             && p.distance(target) <= 352.
-            && (level.voyage.furthest >= 2 || arenas.completed_arenas.contains(&1))
+            && (level.boss_practice
+                || level.voyage.furthest >= 2
+                || arenas.completed_arenas.contains(&1))
     }
     pub fn kill(&mut self, at: Vec2, feet: Vec2) {
         if self.spent_jump {
@@ -123,7 +125,11 @@ impl Tide {
         }
         self.ember = Some((at, 42));
     }
-    pub(super) fn seal(&mut self, v: &mut Voyage, r: Relic) {
+    fn seal(&mut self, level: &mut SkyLevelRuntime, r: Relic) {
+        if level.boss_practice {
+            return;
+        }
+        let v = &mut level.voyage;
         if v.found.contains(&r) && v.seals.insert(r) {
             self.say("Trial complete   /   Gold seal");
         }
@@ -312,7 +318,7 @@ pub fn step(
         s.landed = s.landed.saturating_add(1);
         if s.landed >= 3 {
             if s.deflected && s.dropped == 0 {
-                s.seal(&mut level.voyage, Relic::Turbine);
+                s.seal(&mut level, Relic::Turbine);
                 s.deflected = false;
             }
             s.spent_chase = false;
@@ -331,7 +337,7 @@ pub fn step(
         s.last_hit = Some(a.serial);
         s.lock = s.lock.saturating_sub(12);
         if s.braked > 0 && matches!(a.style, AttackAnimationStyle::HeavyRefRow(_)) {
-            s.seal(&mut level.voyage, Relic::Ticket);
+            s.seal(&mut level, Relic::Ticket);
         }
     }
 
@@ -419,7 +425,7 @@ pub fn step(
             s.wall = None;
             s.boost = Some((if dir == 0. { facing.sign() } else { dir }, 18));
             if s.kicked > 0 {
-                s.seal(&mut level.voyage, Relic::Eclipse);
+                s.seal(&mut level, Relic::Eclipse);
             }
             if level.voyage.worn.contains(&Relic::Feather) {
                 s.glide = 24;
@@ -439,7 +445,7 @@ pub fn step(
         }
     }
     if s.wind && s.spent_chase && s.spent_jump {
-        s.seal(&mut level.voyage, Relic::Feather);
+        s.seal(&mut level, Relic::Feather);
     }
     if !input.jump {
         s.glide = 0
@@ -606,7 +612,7 @@ pub fn step(
             if b.age >= 11 {
                 if b.hit.len() >= 2 || (!b.hit.is_empty() && room.socket(b.origin, b.end).is_some())
                 {
-                    s.seal(&mut level.voyage, Relic::Lens);
+                    s.seal(&mut level, Relic::Lens);
                 }
                 if shroud.is_released && stage == Stage::InvertedHarbor && !s.used_echo {
                     s.used_echo = true;
@@ -677,11 +683,13 @@ fn advance_clock(s: &mut Tide, level: &mut SkyLevelRuntime, released: bool) {
         );
         s.say("Mirror run complete   /   Esc then R to return");
     }
-    level.voyage.lamps[index] = Some(
-        level
-            .checkpoint_id
-            .max(level.voyage.lamps[index].unwrap_or(0)),
-    );
+    if !level.boss_practice {
+        level.voyage.lamps[index] = Some(
+            level
+                .checkpoint_id
+                .max(level.voyage.lamps[index].unwrap_or(0)),
+        );
+    }
     let hurt = std::mem::take(&mut s.struck);
     if hurt {
         s.wall = None;
@@ -736,7 +744,7 @@ fn delayed_hits(room: &mut Room, s: &mut Tide, level: &mut SkyLevelRuntime, p: V
                     room.strike(target, damage);
                     cue(&mut room.commands, 11, at, 0.);
                     if contact(a, b, Rect::from_center_size(p, Vec2::splat(50.)), 0.).is_none() {
-                        s.seal(&mut level.voyage, Relic::Glass);
+                        s.seal(level, Relic::Glass);
                     }
                 }
             }
@@ -756,7 +764,7 @@ fn visit_points(
     let stage = level.stage;
     let index = stage.number() - 1;
     let mut rail = None;
-    if s.clock == 24 {
+    if !level.boss_practice && s.clock == 24 {
         s.say(match stage {
             Stage::DuskCoast => "Throw at the gold ring. Move, then recall.",
             Stage::TidalStation => "Wheel pierces two foes   /   Hold Down for the reserve",
@@ -779,7 +787,7 @@ fn visit_points(
         let at = point(*c);
         let delta = p - at;
         match kind {
-            TidePoint::Relic if delta.length() < 54. => {
+            TidePoint::Relic if !level.boss_practice && delta.length() < 54. => {
                 let r = Relic::ALL[index];
                 if level.voyage.found.insert(r) {
                     if level.voyage.worn.len() < level.voyage.slots() {
@@ -790,7 +798,8 @@ fn visit_points(
                 }
             }
             TidePoint::High | TidePoint::Low
-                if level.visiting.is_none()
+                if !level.boss_practice
+                    && level.visiting.is_none()
                     && level.voyage.boon.is_none()
                     && room.arenas.completed_arenas.contains(&2)
                     && delta.length() < 44. =>

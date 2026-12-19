@@ -237,3 +237,60 @@ fn pickups_are_unique_and_revisits_keep_the_original_route() {
         assert_eq!(l.voyage.worn, [Relic::ALL[stage.number() - 1]]);
     }
 }
+
+#[test]
+fn practice_allows_coast_chase_without_faking_cleared_arenas() {
+    let (mut app, hero) = game(Stage::DuskCoast, Tool::Dart);
+    app.world_mut()
+        .resource_mut::<SkyLevelRuntime>()
+        .boss_practice = true;
+    let target = foe(&mut app, 340., 318., 30);
+    advance(&mut app, 24, Some(0));
+    advance(&mut app, 22, Some(1));
+    assert_eq!(app.world().get::<EnemyState>(target).unwrap().health, 21);
+    assert!(app.world().get::<Transform>(hero).unwrap().translation.x > 290.);
+    assert!(
+        app.world()
+            .resource::<SkyEncounterState>()
+            .completed_arenas
+            .is_empty()
+    );
+    assert_eq!(
+        app.world().resource::<SkyLevelRuntime>().voyage.lamps,
+        [None; 6]
+    );
+}
+
+#[test]
+fn practice_rematches_keep_gear_but_discard_pending_echoes_and_marks() {
+    use crate::systems::sky_level::clear_combat_effects;
+    use bevy::ecs::system::RunSystemOnce;
+    let (mut app, hero) = game(Stage::InvertedHarbor, Tool::Dart);
+    let mut kit = Voyage::practice(Stage::InvertedHarbor);
+    kit.equip(Tool::Dart, false);
+    kit.wear(Relic::Glass);
+    let mut level = app.world_mut().resource_mut::<SkyLevelRuntime>();
+    level.boss_practice = true;
+    level.voyage = kit.clone();
+    let id = foe(&mut app, 311., 318., 100);
+    for retry in 0..2 {
+        app.world_mut()
+            .get_mut::<ShroudState>(hero)
+            .unwrap()
+            .enable_release();
+        advance(&mut app, 25, Some(0));
+        assert!(app.world().resource::<Tide>().shot.is_some());
+        if retry == 0 {
+            advance(&mut app, 12, Some(0));
+            assert_eq!(app.world().resource::<Tide>().echo.unwrap().2, 24);
+        }
+        app.world_mut()
+            .run_system_once(clear_combat_effects)
+            .unwrap();
+        assert!(app.world().resource::<Tide>().shot.is_none());
+        assert!(app.world().resource::<Tide>().echo.is_none());
+        assert_eq!(app.world().resource::<SkyLevelRuntime>().voyage, kit);
+        advance(&mut app, 42, None);
+    }
+    assert_eq!(app.world().get::<EnemyState>(id).unwrap().health, 87);
+}

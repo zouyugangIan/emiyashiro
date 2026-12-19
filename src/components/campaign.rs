@@ -196,6 +196,17 @@ pub struct Voyage {
     pub best_ticks: Option<u32>,
 }
 impl Voyage {
+    /// Reproduce normal tool handoffs without reading a save or discovering
+    /// any travel destinations. Optional relics are available to try on.
+    pub fn practice(stage: Stage) -> Self {
+        let mut kit = Self::default();
+        for &stop in &Stage::ALL[..stage.number()] {
+            kit.arrive(stop);
+            kit.found.insert(Relic::ALL[stop.number() - 1]);
+        }
+        kit
+    }
+
     pub fn arrive(&mut self, stage: Stage) {
         let old = self.furthest;
         self.furthest = self.furthest.clamp(stage.number(), 6);

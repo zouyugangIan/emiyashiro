@@ -42,9 +42,13 @@ pub struct StageSelection(pub Stage);
 
 pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelRuntime>) {
     runtime.stage = choice.0;
-    runtime.voyage = Voyage {
-        id: chrono::Utc::now().timestamp_micros(),
-        ..default()
+    runtime.voyage = if runtime.boss_practice {
+        Voyage::practice(choice.0)
+    } else {
+        Voyage {
+            id: chrono::Utc::now().timestamp_micros(),
+            ..default()
+        }
     };
 }
 
@@ -888,14 +892,17 @@ type CombatEffect = Or<(
     With<ReferenceAttackModulePreview>,
     With<AudioTrigger>,
     With<super::bow::ArcFlash>,
+    With<super::tide::Cue>,
+    With<super::tide::Effect>,
 )>;
 
 pub fn clear_combat_effects(
     mut commands: Commands,
+    runtime: Res<SkyLevelRuntime>,
     effects: Query<Entity, CombatEffect>,
     players: Query<Entity, With<Player>>,
 ) {
-    commands.insert_resource(super::tide::Tide::default());
+    commands.insert_resource(super::tide::Tide::for_stage(runtime.stage));
     for player in &players {
         // A new animation component also resets the buffered combo on the next input tick.
         commands
@@ -923,7 +930,11 @@ pub fn cleanup_sky_level(
     }
     *runtime = SkyLevelRuntime {
         stage: runtime.stage,
-        voyage: std::mem::take(&mut runtime.voyage),
+        voyage: if runtime.boss_practice {
+            Voyage::default()
+        } else {
+            std::mem::take(&mut runtime.voyage)
+        },
         ..default()
     };
     *encounters = SkyEncounterState::default();

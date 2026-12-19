@@ -34,9 +34,6 @@ pub fn landmarks(
     fresh: Query<(), Added<SkyLevelWorld>>,
     server: Res<AssetServer>,
 ) {
-    if level.boss_practice {
-        return;
-    }
     if !fresh.is_empty() {
         for token in [Token::Bolt, Token::Ember] {
             commands.spawn((
@@ -79,6 +76,9 @@ pub fn landmarks(
             });
     }
     for (&kind, &cell) in &anchors {
+        if level.boss_practice && !matches!(kind, TidePoint::Rail(_) | TidePoint::Socket) {
+            continue;
+        }
         let at = point(cell);
         match kind {
             TidePoint::Rail(n) => {
@@ -400,11 +400,12 @@ pub fn hud(
         let spare = v
             .spare
             .map_or(String::new(), |w| format!("    Down + {key}  {}", w.name()));
-        format!(
-            "{key}  {}{spare}    /    {} of 6    Esc  Journal",
-            v.main.name(),
-            v.found.len()
-        )
+        let menu = if level.boss_practice {
+            "Esc  Practice gear".into()
+        } else {
+            format!("{} of 6    Esc  Journal", v.found.len())
+        };
+        format!("{key}  {}{spare}    /    {menu}", v.main.name())
     };
     for mut text in &mut texts {
         if text.as_str() != message {

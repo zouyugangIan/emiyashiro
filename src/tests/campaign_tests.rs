@@ -479,6 +479,7 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
 
     for stage in Stage::ALL {
         let mut app = test_app();
+        app.init_asset::<Font>();
         let (player, inside) = load_arena(&mut app, stage);
         let world = app.world_mut();
         world.init_resource::<GameStats>();
@@ -495,7 +496,17 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
             NextState::PendingIfNeq(GameState::Playing)
         ));
         world.insert_resource(NextState::<GameState>::Unchanged);
-        world.resource_mut::<SkyLevelRuntime>().level_ready = true;
+        world.insert_resource(sky_level::StageSelection(stage));
+        world.run_system_once(sky_level::begin_campaign).unwrap();
+        world
+            .run_system_once(sky_level::spawn_sky_level_world)
+            .unwrap();
+        let mut level = world.resource_mut::<SkyLevelRuntime>();
+        level.loading = LoadPhase::Ready;
+        level.level_ready = true;
+        assert_eq!(level.voyage.furthest, stage.number());
+        assert_eq!(level.voyage.found.len(), stage.number());
+        assert_eq!(level.voyage.spare.is_some(), stage.number() > 1);
         let expected_x = world.get::<Transform>(player).unwrap().translation.x;
         world.entity_mut(player).insert((
             Transform::default(),
@@ -521,6 +532,22 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
             !actions.contains(&ui::PauseAction::Save) && !actions.contains(&ui::PauseAction::Load)
         );
 
+        world.resource_mut::<PauseManager>().pause_game(default());
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyE);
+        keys.press(KeyCode::Digit1);
+        keys.press(KeyCode::KeyT);
+        keys.press(KeyCode::KeyR);
+        world
+            .run_system_once(crate::systems::tide::journal)
+            .unwrap();
+        let kit = &world.resource::<SkyLevelRuntime>().voyage;
+        assert_eq!(kit.main, Tool::Dart);
+        assert_eq!(kit.worn, [Relic::ALL[stage.number() - 1]]);
+        assert_eq!(kit.boon, Some(Blessing::High));
+        assert!(!world.resource::<LoadedGameState>().should_restore);
+        assert!(!world.run_system_once(save::autosave_due).unwrap());
+        world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
         world.get_mut::<Transform>(player).unwrap().translation.x = inside;
         world
             .run_system_once(sky_level::update_combat_gates)
@@ -557,6 +584,10 @@ fn boss_practice_uses_each_final_lantern_and_rematches_without_saves() {
         );
         world.run_system_once(sky_level::cleanup_sky_level).unwrap();
         assert!(!world.resource::<SkyLevelRuntime>().boss_practice);
+        assert_eq!(
+            world.resource::<SkyLevelRuntime>().voyage,
+            Voyage::default()
+        );
     }
 }
 

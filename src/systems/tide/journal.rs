@@ -55,6 +55,7 @@ pub enum Item {
     Gear(Tool),
     Find(usize),
     Travel,
+    CycleTide,
 }
 
 fn tile(
@@ -153,14 +154,20 @@ fn panel(
                 ..default()
             })
             .with_children(|header| {
-                header.spawn(label(&kit.serif, "The Lighthouse", 34., PAPER));
+                let (title, summary) = if level.boss_practice {
+                    (
+                        "Practice gear",
+                        format!("Stage {}   /   Kept on retry", level.stage.number()),
+                    )
+                } else {
+                    (
+                        "The Lighthouse",
+                        format!("{} / 6 relics     {} seals", v.found.len(), v.seals.len()),
+                    )
+                };
+                header.spawn(label(&kit.serif, title, 34., PAPER));
                 kit.divider(header, 48.);
-                header.spawn(label(
-                    &kit.body,
-                    format!("{} / 6 relics     {} seals", v.found.len(), v.seals.len()),
-                    16.,
-                    GOLD,
-                ));
+                header.spawn(label(&kit.body, summary, 16., GOLD));
             });
             let mode = if near {
                 "At lantern   /   1-4 primary     Shift + 1-4 reserve"
@@ -262,7 +269,9 @@ fn panel(
             ));
             p.spawn(label(
                 &kit.body,
-                if v.seals.contains(&picked) {
+                if level.boss_practice {
+                    "Practice only   /   Relics and seals in your campaign stay unchanged"
+                } else if v.seals.contains(&picked) {
                     MEMORIES[index]
                 } else {
                     GOALS[index]
@@ -280,7 +289,14 @@ fn panel(
                 14.,
                 MIST,
             ));
-            let travel = if level.visiting.is_some() {
+            let travel = if level.boss_practice {
+                if near {
+                    "T    Cycle tide    /    Faster aerial throw · Recall clears a bolt · Off"
+                        .to_string()
+                } else {
+                    "Return to the lantern to switch tides".to_string()
+                }
+            } else if level.visiting.is_some() {
                 "R    Return to campaign".to_string()
             } else if near && v.lamps[index].is_some() && index == 0 && v.found.len() == 6 {
                 format!(
@@ -298,7 +314,11 @@ fn panel(
             };
             p.spawn((
                 Button,
-                Item::Travel,
+                if level.boss_practice {
+                    Item::CycleTide
+                } else {
+                    Item::Travel
+                },
                 Node {
                     padding: UiRect::all(px(9)),
                     justify_content: JustifyContent::Center,
@@ -352,6 +372,7 @@ pub fn journal(
         .any(|c| point(*c).distance(p.translation.truncate()) <= 104.);
     let mut refresh = old.is_empty();
     let mut travel = keys.just_pressed(KeyCode::KeyR);
+    let mut cycle = keys.just_pressed(KeyCode::KeyT);
     let mut equip = keys.just_pressed(KeyCode::KeyE);
     let mut clicked = [
         KeyCode::Digit1,
@@ -374,6 +395,7 @@ pub fn journal(
                 refresh = true;
             }
             Item::Travel => travel = true,
+            Item::CycleTide => cycle = true,
         }
     }
     if keys.just_pressed(KeyCode::ArrowRight) {
@@ -396,6 +418,14 @@ pub fn journal(
         level.voyage.wear(Relic::ALL[i]);
         refresh = true;
     }
+    if near && cycle && level.boss_practice {
+        level.voyage.boon = match level.voyage.boon {
+            None => Some(Blessing::High),
+            Some(Blessing::High) => Some(Blessing::Low),
+            Some(Blessing::Low) => None,
+        };
+        refresh = true;
+    }
     if refresh {
         snapshot.voyage = Some(level.voyage.clone());
         for id in &old {
@@ -405,7 +435,10 @@ pub fn journal(
             .entity(parent)
             .with_children(|root| panel(root, &Kit::new(Some(&server)), &art, &level, i, near));
     }
-    if travel && (level.visiting.is_some() || (near && level.voyage.lamps[i].is_some())) {
+    if travel
+        && !level.boss_practice
+        && (level.visiting.is_some() || (near && level.voyage.lamps[i].is_some()))
+    {
         let mut state = snapshot.clone();
         if let Some(home) = &level.visiting {
             state.campaign = Some(home.clone());

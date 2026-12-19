@@ -139,7 +139,7 @@ mod flight;
 pub use flight::{Tide, move_body, step};
 
 fn enabled(level: &SkyLevelRuntime) -> bool {
-    level.active && level.ready() && !level.boss_practice
+    level.active && level.ready()
 }
 fn face(x: f32) -> FacingDirection {
     if x < 0. {
@@ -179,6 +179,7 @@ fn cue(commands: &mut Commands, index: usize, at: Vec2, angle: f32) {
     commands.spawn((Cue { index, at, angle }, SkyLevelOwned));
 }
 mod display;
+pub(super) use display::Effect;
 pub use display::{hud, landmarks, missile_art, visuals};
 mod journal;
 pub use journal::journal;
