@@ -48,7 +48,12 @@ fn resolve_save_target(
         }
         (None, None) => {
             let path = dir.join(format!("{name}.json"));
-            if path.exists() {
+            #[cfg(target_arch = "wasm32")]
+            let exists = super::web_storage::exists(&path)
+                .map_err(|e| SaveSystemError::FileWriteFailed(e.to_string()))?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let exists = path.exists();
+            if exists {
                 return Err(SaveSystemError::NameAlreadyExists(name));
             }
             Ok(path)

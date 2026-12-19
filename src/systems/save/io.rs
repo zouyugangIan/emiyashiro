@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,9 +11,16 @@ use crate::{
     systems::{error_handling::SaveSystemError, text_input::InputValidator},
 };
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::codec::{
     atomic_create_file, atomic_write_file, compress_data, decode_file_payload, is_compressed,
 };
+#[cfg(target_arch = "wasm32")]
+use super::web_storage::{self as fs, atomic_create_file, atomic_write_file, decode_file_payload};
+#[cfg(not(target_arch = "wasm32"))]
+use atomicwrites::move_atomic;
+#[cfg(target_arch = "wasm32")]
+use fs::move_atomic;
 
 pub(super) fn write_save_file(
     save_path: &Path,
@@ -102,21 +110,27 @@ pub(super) fn load_game_state(
 }
 
 fn scan_directory(dir: &Path, slots: &mut Vec<SaveSlot>) -> std::io::Result<()> {
+    #[cfg(target_arch = "wasm32")]
+    let entries = fs::list(dir)?.into_iter().map(Ok::<_, std::io::Error>);
+    #[cfg(not(target_arch = "wasm32"))]
     let entries = match fs::read_dir(dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        result => result?,
+        result => result?.map(|entry| entry.map(|entry| entry.path())),
     };
     let mut unreadable = None;
     for entry in entries {
-        let entry = match entry {
+        let path = match entry {
             Ok(entry) => entry,
             Err(error) => {
                 unreadable = Some(error);
                 continue;
             }
         };
-        let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != "json") || !entry.file_type()?.is_file() {
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if !fs::symlink_metadata(&path)?.is_file() {
             continue;
         }
         let bytes = match fs::read(&path) {
@@ -185,6 +199,7 @@ impl SaveFileManager {
         }
         id.read_checked()?;
         let trash = Path::new(&self.save_directory).join(".trash");
+        #[cfg(not(target_arch = "wasm32"))]
         fs::create_dir_all(&trash)?;
         let name = id
             .path
@@ -215,7 +230,7 @@ impl SaveFileManager {
             .and_then(|n| n.split_once('_'))
             .ok_or("Unknown trash file")?;
         let target = Path::new(&self.save_directory).join(original);
-        if self.save_files.iter().any(|s| s.name == slot.name) || target.try_exists()? {
+        if self.save_files.iter().any(|s| s.name == slot.name) || fs::exists(&target)? {
             return Err("Name in use. Rename the current save first.".into());
         }
         move_slot(&id.path, &target)?;
@@ -265,12 +280,12 @@ impl SaveFileManager {
         if target == id.path {
             atomic_write_file(&target, &updated)?;
         } else {
-            if backup(&target).try_exists()? {
+            if fs::exists(backup(&target))? {
                 return Err("A backup already exists under this name".into());
             }
             atomic_create_file(&target, &updated)?;
-            if backup(&id.path).try_exists()? {
-                atomicwrites::move_atomic(&backup(&id.path), &backup(&target))?;
+            if fs::exists(backup(&id.path))? {
+                move_atomic(&backup(&id.path), &backup(&target))?;
             }
             fs::remove_file(&id.path)?;
         }
@@ -287,22 +302,22 @@ fn renamed_payload(
     let mut data = decode_save(target, bytes)?;
     data.metadata.name = name.to_owned();
     let json = serde_json::to_vec_pretty(&SaveFileData::new(data.metadata, data.game_state))?;
-    Ok(if is_compressed(bytes) {
-        compress_data(&json, 3)?
-    } else {
-        json
-    })
+    #[cfg(not(target_arch = "wasm32"))]
+    if is_compressed(bytes) {
+        return Ok(compress_data(&json, 3)?);
+    }
+    Ok(json)
 }
 
 /// Never replace a newly created save or its backup during an undo.
 fn move_slot(from: &Path, to: &Path) -> std::io::Result<()> {
-    let has_backup = backup(from).try_exists()?;
+    let has_backup = fs::exists(backup(from))?;
     if has_backup {
-        atomicwrites::move_atomic(&backup(from), &backup(to))?;
+        move_atomic(&backup(from), &backup(to))?;
     }
-    if let Err(error) = atomicwrites::move_atomic(from, to) {
+    if let Err(error) = move_atomic(from, to) {
         if has_backup {
-            let _ = atomicwrites::move_atomic(&backup(to), &backup(from));
+            let _ = move_atomic(&backup(to), &backup(from));
         }
         return Err(error);
     }

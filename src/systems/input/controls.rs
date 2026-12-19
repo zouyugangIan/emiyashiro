@@ -55,12 +55,22 @@ impl CombatSettings {
     const FILE: &str = "saves/controls.ron";
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::FILE)
-            .ok()
+        #[cfg(target_arch = "wasm32")]
+        let data = crate::systems::save::web_storage::read_to_string(Self::FILE);
+        #[cfg(not(target_arch = "wasm32"))]
+        let data = std::fs::read_to_string(Self::FILE);
+        data.ok()
             .and_then(|s| ron::from_str(&s).ok())
             .unwrap_or_default()
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn save(&self) -> std::io::Result<()> {
+        let data = ron::to_string(self).map_err(std::io::Error::other)?;
+        crate::systems::save::web_storage::atomic_write_file(Self::FILE.as_ref(), data.as_bytes())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self) -> std::io::Result<()> {
         use std::io::Write;
         std::fs::create_dir_all("saves")?;

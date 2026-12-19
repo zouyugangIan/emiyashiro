@@ -2,6 +2,7 @@ use bevy::{asset::AssetPlugin, prelude::*, window::PresentMode};
 use emiyashiro::plugins::EmiyaShiroClientPlugin;
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn resolve_asset_dir() -> PathBuf {
     // 1) 显式覆盖（CI/发布/容器最稳）
     if let Ok(v) = std::env::var("EMIYASHIRO_ASSET_DIR") {
@@ -31,6 +32,9 @@ fn resolve_asset_dir() -> PathBuf {
 }
 
 fn main() {
+    #[cfg(target_arch = "wasm32")]
+    let asset_dir = PathBuf::from("assets");
+    #[cfg(not(target_arch = "wasm32"))]
     let asset_dir = resolve_asset_dir()
         .canonicalize()
         .unwrap_or_else(|_| resolve_asset_dir());
@@ -57,6 +61,9 @@ fn main() {
                     title: "EmiyaShiro (G-Engine)".into(),
                     resolution: (1920, 1024).into(),
                     resizable: true,
+                    #[cfg(target_arch = "wasm32")]
+                    fit_canvas_to_parent: true,
+                    #[cfg(not(target_arch = "wasm32"))]
                     resize_constraints: WindowResizeConstraints {
                         min_width: 960.0,
                         min_height: 540.0,

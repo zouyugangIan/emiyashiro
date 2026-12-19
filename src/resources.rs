@@ -1,6 +1,11 @@
 use crate::components::SpriteAnimationSheets;
 use bevy::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::ErrorKind;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 // Vec3 序列化支持
 mod vec3_serde {
@@ -74,6 +79,9 @@ impl GameplayTuning {
     pub const FILE_PATH: &'static str = "assets/config/gameplay_tuning.ron";
 
     pub fn load_from_disk() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let file_content = include_str!("../assets/config/gameplay_tuning.ron");
+        #[cfg(not(target_arch = "wasm32"))]
         let file_content = match std::fs::read_to_string(Self::FILE_PATH) {
             Ok(content) => content,
             Err(error) => {
@@ -680,7 +688,7 @@ pub struct SaveFileMetadata {
 pub struct PauseManager {
     pub is_paused: bool,
     pub preserved_state: Option<CompleteGameState>,
-    pub pause_timestamp: Option<std::time::Instant>,
+    pub pause_timestamp: Option<Instant>,
 }
 
 impl PauseManager {
@@ -695,7 +703,7 @@ impl PauseManager {
     pub fn pause_game(&mut self, state: CompleteGameState) {
         self.is_paused = true;
         self.preserved_state = Some(state);
-        self.pause_timestamp = Some(std::time::Instant::now());
+        self.pause_timestamp = Some(Instant::now());
     }
 
     pub fn clear_pause_state(&mut self) {
