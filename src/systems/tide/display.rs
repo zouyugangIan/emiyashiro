@@ -120,12 +120,42 @@ pub fn landmarks(
                     TidePoint::High => art.cell(2, 47.),
                     _ => art.cell(7, 37.),
                 };
-                commands.spawn((
+                let mut marker = commands.spawn((
                     Marker(kind),
+                    Visibility::Hidden,
                     visual,
                     Transform::from_translation(at.extend(0.45)),
                     SkyLevelOwned,
                 ));
+                if matches!(kind, TidePoint::High | TidePoint::Low) {
+                    let (boon, tint) = if kind == TidePoint::High {
+                        (Blessing::High, GOLD)
+                    } else {
+                        (Blessing::Low, Color::srgb_u8(157, 238, 247))
+                    };
+                    marker.with_children(|root| {
+                        root.spawn((
+                            Sprite::from_color(INK.with_alpha(0.92), Vec2::new(314., 36.)),
+                            Transform::from_xyz(196., 0., 0.01),
+                            children![
+                                (
+                                    Sprite::from_color(tint, Vec2::new(3., 36.)),
+                                    Transform::from_xyz(-156., 0., 0.01),
+                                ),
+                                (
+                                    Text2d::new(blessing_hint(boon, level.stage)),
+                                    TextFont {
+                                        font: server.load("fonts/Lato-Semibold.ttf").into(),
+                                        font_size: FontSize::Px(17.),
+                                        ..default()
+                                    },
+                                    TextColor(tint),
+                                    Transform::from_xyz(0., 0., 0.02),
+                                ),
+                            ],
+                        ));
+                    });
+                }
             }
         }
     }
@@ -224,11 +254,7 @@ pub fn visuals(
                 .found
                 .contains(&Relic::ALL[level.stage.number() - 1]),
             TidePoint::Socket => true,
-            _ => {
-                level.visiting.is_none()
-                    && level.voyage.boon.is_none()
-                    && arenas.completed_arenas.contains(&2)
-            }
+            _ => choice_open(&level, &arenas),
         };
         vis.set_if_neq(if show {
             Visibility::Visible
@@ -336,11 +362,11 @@ pub fn visuals(
 }
 
 pub fn hud(
-    level: Res<SkyLevelRuntime>,
+    (level, arenas): (Res<SkyLevelRuntime>, Res<SkyEncounterState>),
     tide: Res<Tide>,
     art: Res<Art>,
-    arenas: Res<SkyEncounterState>,
     (hero, settings): (Query<&Transform, With<Player>>, Res<CombatSettings>),
+    markers: Query<(&Marker, &Transform)>,
     mut icons: Query<(&Equipped, &mut ImageNode, &mut Node)>,
     mut texts: Query<&mut Text, With<Readout>>,
 ) {
@@ -376,6 +402,12 @@ pub fn hud(
             Phase::Recall => "Recall".to_owned(),
             Phase::Chase => "Chase".to_owned(),
         }
+    } else if choice_open(&level, &arenas)
+        && markers.iter().any(|(marker, at)| {
+            marker.0 == TidePoint::Low && (at.translation.x - p.x).abs() <= 850.
+        })
+    {
+        "Choose one tide for this stage   /   Jump up or run below".into()
     } else if let Some((msg, _)) = tide.notice {
         msg.into()
     } else if tide.ember.is_some() {

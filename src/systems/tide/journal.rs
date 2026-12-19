@@ -291,8 +291,12 @@ fn panel(
             ));
             let travel = if level.boss_practice {
                 if near {
-                    "T    Cycle tide    /    Faster aerial throw · Recall clears a bolt · Off"
-                        .to_string()
+                    let next = match v.boon {
+                        None => blessing_hint(Blessing::High, level.stage),
+                        Some(Blessing::High) => blessing_hint(Blessing::Low, level.stage),
+                        Some(Blessing::Low) => "No tide",
+                    };
+                    format!("T    Switch to    /    {next}")
                 } else {
                     "Return to the lantern to switch tides".to_string()
                 }

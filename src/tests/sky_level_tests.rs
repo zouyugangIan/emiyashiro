@@ -711,6 +711,114 @@ mod traversal {
     }
 
     #[test]
+    fn every_tide_fork_leaves_a_second_jump_or_a_clear_run_under_the_deck() {
+        use crate::{
+            components::{Blessing, ShroudState, TidePoint},
+            events::DamageEvent,
+            systems::{combat::HitStopState, tide},
+        };
+        for stage in Stage::ALL {
+            let (mut app, surfaces) = level_for(stage);
+            app.add_message::<DamageEvent>()
+                .init_resource::<HitStopState>()
+                .init_resource::<tide::Tide>()
+                .insert_resource(SkyEncounterState {
+                    completed_arenas: [1, 2].into(),
+                    ..default()
+                })
+                .add_systems(Update, tide::step.before(player_movement));
+            let mut level = app.world_mut().resource_mut::<SkyLevelRuntime>();
+            level.player_initialized = true;
+            level.voyage.arrive(stage);
+            let map = project_for(stage);
+            let gameplay = map["levels"][0]["layerInstances"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|layer| layer["__identifier"] == "Gameplay")
+                .unwrap();
+            let mut fork = None;
+            for entity in gameplay["entityInstances"].as_array().unwrap() {
+                if entity["__identifier"] != "TidePoint" {
+                    continue;
+                }
+                let kind = match field_value(entity, "role").as_str().unwrap() {
+                    "High" => TidePoint::High,
+                    "Low" => TidePoint::Low,
+                    _ => continue,
+                };
+                let grid = &entity["__grid"];
+                let cell = GridCoords::new(
+                    grid[0].as_i64().unwrap() as i32,
+                    47 - grid[1].as_i64().unwrap() as i32,
+                );
+                let x = cell.x as f32 * 32. + 16.;
+                assert_eq!(*fork.get_or_insert(x), x);
+                app.world_mut().spawn((kind, cell));
+            }
+            let x = fork.unwrap();
+            let bank = surfaces
+                .iter()
+                .find(|s| !s.can_drop && s.left < x && x < s.left + s.width)
+                .unwrap();
+            let approach = surfaces
+                .iter()
+                .rev()
+                .find(|s| !s.can_drop && s.width > 96. && s.left < bank.left)
+                .unwrap();
+            for choice in [Blessing::Low, Blessing::High] {
+                app.world_mut()
+                    .resource_mut::<SkyLevelRuntime>()
+                    .voyage
+                    .boon = None;
+                let id = place(&mut app, approach.left + approach.width - 30., approach.top);
+                app.world_mut()
+                    .entity_mut(id)
+                    .insert(ShroudState::default());
+                app.world_mut().get_mut::<Velocity>(id).unwrap().x = GameConfig::MOVE_SPEED;
+                let mut landed = false;
+                let mut jumped = false;
+                for tick in 0..170 {
+                    let pos = feet(&app, id);
+                    if !landed
+                        && pos.x > bank.left
+                        && app.world().get::<PlayerState>(id).unwrap().is_grounded
+                    {
+                        assert!(x - pos.x > 120., "{stage:?} runway {}", x - pos.x);
+                        assert!(
+                            app.world()
+                                .resource::<SkyLevelRuntime>()
+                                .voyage
+                                .boon
+                                .is_none()
+                        );
+                        landed = true;
+                    }
+                    let launch = landed && !jumped && choice == Blessing::High && x - pos.x <= 144.;
+                    jumped |= launch;
+                    *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                        move_right: true,
+                        jump: !landed || jumped,
+                        jump_pressed_this_frame: tick == 0 || launch,
+                        ..default()
+                    };
+                    app.update();
+                    if pos.x > x + 56. {
+                        break;
+                    }
+                }
+                assert!(landed);
+                assert_eq!(
+                    app.world().resource::<SkyLevelRuntime>().voyage.boon,
+                    Some(choice),
+                    "{stage:?} {choice:?}"
+                );
+                app.world_mut().despawn(id);
+            }
+        }
+    }
+
+    #[test]
     fn every_spiral_can_be_climbed_and_exited_with_basic_movement() {
         for stage in Stage::ALL {
             let (mut app, surfaces) = level_for(stage);

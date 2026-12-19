@@ -141,6 +141,22 @@ pub use flight::{Tide, move_body, step};
 fn enabled(level: &SkyLevelRuntime) -> bool {
     level.active && level.ready()
 }
+/// The same conditions control the signs, HUD prompt and actual pickup.
+fn choice_open(level: &SkyLevelRuntime, arenas: &SkyEncounterState) -> bool {
+    !level.boss_practice
+        && level.visiting.is_none()
+        && level.voyage.boon.is_none()
+        && arenas.completed_arenas.contains(&2)
+}
+
+fn blessing_hint(boon: Blessing, stage: Stage) -> &'static str {
+    match boon {
+        Blessing::High if stage.number() < 3 => "High   /   Throw faster after jumping",
+        Blessing::High => "High   /   Throw faster after a wall kick",
+        Blessing::Low => "Low   /   Recall clears one more bolt",
+    }
+}
+
 fn face(x: f32) -> FacingDirection {
     if x < 0. {
         FacingDirection::Left

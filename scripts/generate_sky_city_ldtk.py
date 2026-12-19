@@ -333,7 +333,7 @@ def windheart_plan() -> LevelPlan:
             (211, 220, 20),
             (230, 238, 14),
             (242, 251, 17),
-            (294, 302, 15),
+            (299, 303, 15),
             (306, 315, 18),
             (326, 334, 17),
             (338, 347, 20),
@@ -363,7 +363,7 @@ def windheart_plan() -> LevelPlan:
             (188, "HeroicSpirit", 0, 1.05), (201, "Familiar", 0, 1.25),
             (216, "Slime", 0, 1.35), (234, "Familiar", 0, 1.3),
             (248, "HeroicSpirit", 0, 1.15),
-            (297, "Familiar", 0, 1.4), (312, "HeroicSpirit", 0, 1.25),
+            (310, "Familiar", 0, 1.4), (315, "HeroicSpirit", 0, 1.25),
             (328, "Slime", 0, 1.5), (340, "Slime", 0, 1.45),
             (362, "Slime", 3, 2.4), (366, "HeroicSpirit", 3, 8.0),
         ],
@@ -626,11 +626,16 @@ def build_project(plan: LevelPlan) -> dict:
     for x, y, length in rails:
         point(x, y, "Rail", length)
 
-    # A route choice after arena two. High is reachable by a full jump.
-    fork = next(right for arena, _, right in plan.arenas if arena == 2) + 2
-    fork = next(max(fork, a+1) for a, b, _, _ in islands if b >= fork+1)
-    point(fork, road(fork)+1, "Low")
-    point(fork, road(fork)+5, "High")
+    # Clear the gap first. A running jump from the lip must land before
+    # either pickup, leaving room to jump again or walk under the balcony.
+    exit_x = next(right for arena, _, right in plan.arenas if arena == 2)
+    bank, end, lower, _ = next(island for island in islands if island[0] > exit_x)
+    fork = bank + 11
+    upper = next(y for a, b, y in plan.balconies if a < fork < b and lower < y <= lower + 4)
+    if fork + 4 > end or any(abs(x - fork) < 8 for x, *_ in plan.enemies):
+        raise ValueError(f"unsafe tide choice in {plan.identifier}")
+    point(fork, lower + 1, "Low")
+    point(fork, upper + 1, "High")
     for arena, a, b in plan.arenas:
         base = road(a)
         if arena != 3:

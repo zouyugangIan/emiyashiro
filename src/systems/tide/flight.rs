@@ -797,21 +797,19 @@ fn visit_points(
                     s.say(r.name());
                 }
             }
-            TidePoint::High | TidePoint::Low
-                if !level.boss_practice
-                    && level.visiting.is_none()
-                    && level.voyage.boon.is_none()
-                    && room.arenas.completed_arenas.contains(&2)
-                    && delta.length() < 44. =>
-            {
-                let high = *kind == TidePoint::High;
-                level.voyage.boon = Some(if high { Blessing::High } else { Blessing::Low });
-                cue(&mut room.commands, 9, at, 0.);
-                s.say(if high {
-                    "High tide   /   Faster aerial throw"
+            TidePoint::High | TidePoint::Low if choice_open(level, &room.arenas) => {
+                // A full jump can crest 48 px above a three-cell balcony mark.
+                // The two pickup radii never overlap, even on that shortest fork.
+                let (boon, radius) = if *kind == TidePoint::High {
+                    (Blessing::High, 52.)
                 } else {
-                    "Low tide   /   Recall clears a bolt"
-                });
+                    (Blessing::Low, 44.)
+                };
+                if delta.length() < radius {
+                    level.voyage.boon = Some(boon);
+                    cue(&mut room.commands, 9, at, 0.);
+                    s.say(blessing_hint(boon, stage));
+                }
             }
             TidePoint::Rail(n)
                 if level.voyage.furthest >= 3
