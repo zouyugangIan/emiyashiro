@@ -1177,6 +1177,83 @@ mod traversal {
     }
 
     #[test]
+    fn ledge_hold_waits_for_input_and_allows_immediate_or_late_kicks() {
+        for direction in [-1., 1.] {
+            for delay in [0, 3, 8] {
+                let (mut app, _) = level_for(Stage::DuskCoast);
+                let id = place(&mut app, 144., 288.);
+                let anchor = Vec2::new(144., 800.);
+                let world = app.world_mut();
+                world.get_mut::<LedgeTraversal>(id).unwrap().phase = LedgeTraversalPhase::Hanging {
+                    anchor,
+                    direction,
+                    elapsed_secs: 0.,
+                };
+                for _ in 0..90 {
+                    app.update();
+                }
+                assert!(app.world().get::<LedgeTraversal>(id).unwrap().is_hanging());
+                assert_eq!(feet(&app, id), anchor - Vec2::Y * 30.);
+                let away = GameInput {
+                    move_right: direction < 0.,
+                    move_left: direction > 0.,
+                    ..default()
+                };
+                *app.world_mut().resource_mut::<GameInput>() = away;
+                for _ in 0..delay {
+                    app.update();
+                }
+                let mut input = app.world_mut().resource_mut::<GameInput>();
+                input.jump = true;
+                input.jump_pressed_this_frame = true;
+                input.jump_buffer_seconds = 0.15;
+                app.update();
+                let velocity = app.world().get::<Velocity>(id).unwrap();
+                assert_eq!(velocity.y > 0., delay < 8);
+                assert!(velocity.x * direction < 0.);
+                assert!(!app.world().get::<LedgeTraversal>(id).unwrap().is_active());
+                assert_eq!(
+                    app.world().resource::<GameStats>().jump_count,
+                    u32::from(delay < 8)
+                );
+                if delay < 8 {
+                    app.world_mut().resource_mut::<GameInput>().jump = false;
+                    app.update();
+                    assert!(app.world().get::<Velocity>(id).unwrap().y <= 260.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_late_tap_can_buffer_a_jump_off_the_top_of_a_mantle() {
+        for tap in [1, 12] {
+            let (mut app, _) = level_for(Stage::DuskCoast);
+            let id = place(&mut app, 144., 288.);
+            app.world_mut().get_mut::<LedgeTraversal>(id).unwrap().phase =
+                LedgeTraversalPhase::Climbing {
+                    start: Vec2::new(102., 272.),
+                    target: Vec2::new(144., 318.),
+                    direction: 1.,
+                    elapsed_secs: 0.,
+                    duration_secs: 0.24,
+                };
+            for tick in 0..18 {
+                if tick == tap {
+                    let mut input = app.world_mut().resource_mut::<GameInput>();
+                    input.jump_pressed_this_frame = true;
+                    input.jump_buffer_seconds = 0.15;
+                }
+                app.update();
+            }
+            assert_eq!(
+                app.world().resource::<GameStats>().jump_count,
+                u32::from(tap == 12)
+            );
+        }
+    }
+
+    #[test]
     fn late_jump_works_once_after_walking_off_a_ledge() {
         let (mut app, _) = level();
         let id = place(&mut app, 1214., 288.);

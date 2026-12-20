@@ -364,9 +364,9 @@ pub fn visuals(
 
 pub fn hud(
     (level, arenas): (Res<SkyLevelRuntime>, Res<SkyEncounterState>),
-    tide: Res<Tide>,
-    art: Res<Art>,
-    (hero, settings): (Query<&Transform, With<Player>>, Res<CombatSettings>),
+    (tide, art): (Res<Tide>, Res<Art>),
+    hero: Query<(&Transform, &LedgeTraversal), With<Player>>,
+    settings: Res<CombatSettings>,
     markers: Query<(&Marker, &Transform)>,
     mut icons: Query<(&Equipped, &mut ImageNode, &mut Node)>,
     mut texts: Query<&mut Text, With<Readout>>,
@@ -374,7 +374,9 @@ pub fn hud(
     if !enabled(&level) {
         return;
     }
-    let Ok(player) = hero.single() else { return };
+    let Ok((player, ledge)) = hero.single() else {
+        return;
+    };
     let key = if settings.layout == Layout::Mirror {
         "V"
     } else {
@@ -393,7 +395,9 @@ pub fn hud(
             node.display = Display::None;
         }
     }
-    let message = if let Some(b) = &tide.shot {
+    let message = if ledge.is_hanging() {
+        "In or Jump  Climb    /    Away + Jump  Kick off    /    Down  Drop".into()
+    } else if let Some(b) = &tide.shot {
         match b.phase {
             Phase::Eye if tide.can_chase(p, b.at, &level, &arenas) => {
                 format!("{key}  Recall     /     Toward + {key}  Chase")

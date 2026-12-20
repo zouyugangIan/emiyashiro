@@ -10,6 +10,8 @@ const PLAYER_CROUCH_COLLISION_OFFSET_Y: f32 = -15.0;
 const LEDGE_GRAB_HORIZONTAL_RANGE: f32 = 38.0;
 const LEDGE_GRAB_VERTICAL_RANGE: f32 = 46.0;
 const LEDGE_HANG_COMMIT_SECS: f32 = 0.08;
+const JUMP_GRACE_SECS: f32 = 0.09;
+const SKY_JUMP_SPEED: f32 = 460.;
 const LEDGE_CLIMB_DURATION_SECS: f32 = 0.24;
 const LEDGE_CLIMB_HORIZONTAL_DISTANCE: f32 = 42.0;
 const LEDGE_CLIMB_VERTICAL_DISTANCE: f32 = 46.0;
@@ -35,6 +37,13 @@ type PlayerJumpItem<'a> = (
     Option<&'a mut AttackAnimationState>,
 );
 
+type LandingSurfaces<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Transform, &'static super::collision::CollisionBox),
+    (With<SkyMergedCollider>, Without<Player>),
+>;
+
 type PlayerLedgeTraversalItem<'a> = (
     &'a mut Transform,
     &'a mut Velocity,
@@ -42,6 +51,7 @@ type PlayerLedgeTraversalItem<'a> = (
     &'a mut LedgeTraversal,
     &'a mut AttackAnimationState,
     &'a mut FacingDirection,
+    Option<&'a mut SkyMotion>,
 );
 
 /// 玩家移动系统
@@ -261,7 +271,7 @@ pub fn player_jump(
         let mut can_jump = was_grounded || near_ground;
         if sky_level_active && let Some(motion) = motion.as_deref_mut() {
             motion.grace = if was_grounded {
-                0.09
+                JUMP_GRACE_SECS
             } else {
                 (motion.grace - delta_time).max(0.0)
             };
@@ -294,7 +304,7 @@ pub fn player_jump(
             }
             // 最高常规台阶为 4 格 (128 px)，满跳需要留出落点余量。
             velocity.y = if sky_level_active {
-                460.0
+                SKY_JUMP_SPEED
             } else {
                 GameConfig::JUMP_VELOCITY
             };
@@ -363,16 +373,16 @@ pub fn player_jump(
     }
 }
 
-/// Handles authored catch points as a short hang -> mantle sequence.
-///
-/// Catching is automatic only while descending near a marked anchor. Jump/up
-/// mantles onto the platform and down releases, keeping the interaction fast
-/// enough for an action-game route without turning every wall into a ladder.
+/// Neutral holds the ledge. Keep steering in for a running mantle, or
+/// jump away to cross back. Only a fresh press launches a kick.
 pub fn player_ledge_traversal(
     time: Res<Time<Fixed>>,
     mut game_input: ResMut<crate::systems::input::GameInput>,
     anchors: Query<(&SkyClimbAnchor, &bevy_ecs_ldtk::prelude::GridCoords)>,
     mut player_query: Query<PlayerLedgeTraversalItem, With<Player>>,
+    surfaces: LandingSurfaces,
+    mut commands: Commands,
+    stats: Option<ResMut<GameStats>>,
 ) {
     let Ok((
         mut transform,
@@ -381,6 +391,7 @@ pub fn player_ledge_traversal(
         mut traversal,
         mut attack_state,
         mut facing,
+        motion,
     )) = player_query.single_mut()
     else {
         return;
@@ -408,19 +419,44 @@ pub fn player_ledge_traversal(
                 FacingDirection::Right
             };
 
-            if game_input.crouch || game_input.get_horizontal_input() * direction < 0.0 {
+            let steer = game_input.get_horizontal_input() * direction;
+            if game_input.crouch || steer < 0. {
                 traversal.phase = LedgeTraversalPhase::Inactive;
                 traversal.regrab_cooldown_secs = 0.24;
-                transform.translation.y -= 8.0;
-                velocity.y = -90.0;
+                let kick = !game_input.crouch && game_input.jump_pressed_this_frame;
+                if kick {
+                    velocity.x = -direction * GameConfig::MOVE_SPEED;
+                    velocity.y = SKY_JUMP_SPEED;
+                    *facing = FacingDirection::from_horizontal_input(
+                        direction > 0.,
+                        direction < 0.,
+                        *facing,
+                    );
+                    if let Some(mut stats) = stats {
+                        stats.jump_count += 1;
+                    }
+                    commands.spawn(AudioTrigger::new(SoundType::Jump));
+                } else {
+                    transform.translation.y -= 8.;
+                    velocity.y = -90.;
+                }
+                if let Some(mut motion) = motion {
+                    motion.cutting_jump = kick;
+                    // Steering often reaches the fixed step just before Jump.
+                    // Use ordinary coyote time without granting a second kick.
+                    motion.grace = if !kick && !game_input.crouch {
+                        JUMP_GRACE_SECS
+                    } else {
+                        0.
+                    };
+                }
+                game_input.jump_pressed_this_frame = false;
+                game_input.jump_buffer_seconds = 0.;
                 return;
             }
 
             if elapsed_secs >= LEDGE_HANG_COMMIT_SECS
-                && (game_input.jump
-                    || game_input.jump_pressed_this_frame
-                    || elapsed_secs >= 0.20
-                    || game_input.get_horizontal_input() * direction > 0.0)
+                && (game_input.jump || game_input.jump_pressed_this_frame || steer > 0.)
             {
                 let target = anchor
                     + Vec2::new(
@@ -452,6 +488,10 @@ pub fn player_ledge_traversal(
             mut elapsed_secs,
             duration_secs,
         } => {
+            // player_jump yields to traversal. Age the landing buffer here
+            // so taps at the start of a mantle cannot fire a quarter second later.
+            game_input.jump_pressed_this_frame = false;
+            game_input.jump_buffer_seconds = (game_input.jump_buffer_seconds - delta_secs).max(0.);
             elapsed_secs += delta_secs;
             let progress = (elapsed_secs / duration_secs.max(f32::EPSILON)).clamp(0.0, 1.0);
             let eased = progress * progress * (3.0 - 2.0 * progress);
@@ -520,6 +560,24 @@ pub fn player_ledge_traversal(
         return;
     };
 
+    // A vertical jump out of a pit should settle onto the rescue shelf
+    // below it. Do not snap sideways to a bank on the way down.
+    if game_input.get_horizontal_input() == 0. && velocity.x.abs() < 1. {
+        let feet = player_position.y - GameConfig::PLAYER_SIZE.y * 0.5;
+        let previous = motion
+            .as_deref()
+            .and_then(|m| m.previous_feet)
+            .unwrap_or(feet);
+        if surfaces.iter().any(|(pose, body)| {
+            let platform = body.world_bounds(pose.translation);
+            platform.max.y <= previous + 0.5
+                && feet - platform.max.y <= 3. * SKY_LEVEL_GRID as f32
+                && player_position.x >= platform.min.x
+                && player_position.x <= platform.max.x
+        }) {
+            return;
+        }
+    }
     transform.translation.x = anchor.x;
     transform.translation.y = anchor.y;
     velocity.x = 0.0;
