@@ -1341,6 +1341,22 @@ pub fn player_knife_attack(
     let defaults = GameplayTuning::default();
     let knife = &tuning.as_deref().unwrap_or(&defaults).knife;
     let active = animation.is_active();
+    // Jump runs after combat and contact runs last. Carry the paired light
+    // through the first contact check. Only a confirmed jump can take it
+    // airborne; on a miss the ordinary recovery window is still closed.
+    if active
+        && state.is_grounded
+        && press.intent == Intent::Light
+        && (input.jump_pressed_this_frame || input.jump_buffer_seconds > 0.)
+        && previous.is_some_and(|a| {
+            a.style == GroundLightRow(5)
+                && (a.connected
+                    || animation.duration - animation.remaining < a.windup + time.delta_secs())
+        })
+    {
+        input.combat.queued = Some(BufferedAction::Attack(press));
+        return;
+    }
     let next = routes::resolve(press, state, previous, shroud.is_released, active);
     let style = next.style;
     let step = next.step.min(knife.max_combo_steps.max(1));
@@ -1657,6 +1673,8 @@ type StrikeTargets<'w, 's> = Query<
         &'static mut Velocity,
         &'static super::collision::CollisionBox,
         Option<&'static super::boss::Duel>,
+        Has<SkyEncounterEnemy>,
+        Has<super::boss::BossPart>,
     ),
     With<Enemy>,
 >;
@@ -1684,7 +1702,9 @@ pub fn knife_enemy_collision(
 ) {
     for (id, pose, slash, feedback, body, mut trail) in &mut slashes {
         let area = body.world_bounds(pose.translation);
-        for (target, enemy_pose, mut state, mut velocity, hurtbox, duel) in &mut enemies {
+        for (target, enemy_pose, mut state, mut velocity, hurtbox, duel, authored, boss) in
+            &mut enemies
+        {
             if !state.is_alive || trail.as_ref().is_some_and(|t| t.targets.contains(&target)) {
                 continue;
             }
@@ -1706,9 +1726,18 @@ pub fn knife_enemy_collision(
                 }
                 continue;
             }
-            if duel.is_none() {
+            if duel.is_none() && !boss {
+                use AttackAnimationStyle::*;
                 velocity.x = slash.knockback_x;
-                velocity.y = slash.knockback_y;
+                velocity.y = match trail.as_ref().map(|t| t.style) {
+                    Some(GroundLightRow(5)) if authored => {
+                        state.launched = true;
+                        slash.knockback_y
+                    }
+                    Some(AirComboRow(1 | 2)) if state.launched => velocity.y.max(180.),
+                    Some(AirComboRow(3 | 5)) if state.launched => -580.,
+                    _ => slash.knockback_y,
+                };
                 state.apply_hit_stun(0.12 + slash.hit_stop_secs * 3.);
             }
             damage_writer.write(DamageEvent {

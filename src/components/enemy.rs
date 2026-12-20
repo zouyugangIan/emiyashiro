@@ -43,6 +43,8 @@ pub struct EnemyState {
     pub pending_ranged_shot: bool,
     pub ranged_shot_direction: Vec2,
     pub hit_stun_timer: f32,
+    /// A launcher suspends patrol until the enemy returns to its own platform.
+    pub launched: bool,
     pub dash_charge_timer: f32,
     pub dash_active_timer: f32,
     pub dash_direction: f32,
@@ -70,6 +72,7 @@ impl Default for EnemyState {
             pending_ranged_shot: false,
             ranged_shot_direction: Vec2::ZERO,
             hit_stun_timer: 0.0,
+            launched: false,
             dash_charge_timer: 0.0,
             dash_active_timer: 0.0,
             dash_direction: 1.0,
@@ -122,7 +125,7 @@ impl EnemyState {
     pub fn phase(&self) -> EnemyPhase {
         if !self.is_alive {
             EnemyPhase::Defeated
-        } else if self.hit_stun_timer > 0. {
+        } else if self.launched || self.hit_stun_timer > 0. {
             EnemyPhase::Stagger
         } else if self.dash_charge_timer > 0. || self.pending_ranged_shot {
             EnemyPhase::Windup

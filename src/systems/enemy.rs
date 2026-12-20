@@ -248,9 +248,13 @@ pub fn enemy_patrol_ai(
             state.cancel_attack();
             state.move_direction = -1.;
             *velocity = Velocity::new(-state.base_speed.max(20.), 0.);
+        } else if state.launched {
+            // A full arc rises about 140 px, close to the player's held jump.
+            // Do not spring back toward the anchor while the chase is in flight.
+            velocity.y -= 1160. * dt;
+            velocity.x *= 0.85;
         } else if state.hit_stun_timer > 0. {
             if authored {
-                // Ease back to the platform rather than snapping after launch.
                 velocity.y += ((home - at.y) * 115. - 17. * velocity.y) * dt;
             }
             velocity.x *= 0.85;
@@ -329,7 +333,11 @@ pub fn enemy_patrol_ai(
         pose.translation.y += velocity.y * dt;
         if authored {
             pose.translation.x = pose.translation.x.clamp(left, right);
-            if *kind != EnemyType::Familiar {
+            if state.launched && velocity.y <= 0. && pose.translation.y <= home {
+                pose.translation.y = home;
+                state.launched = false;
+                velocity.y = 0.;
+            } else if *kind != EnemyType::Familiar {
                 pose.translation.y = pose.translation.y.max(home);
             }
         }
@@ -371,7 +379,7 @@ pub fn enemy_ranged_attack(
             continue;
         }
 
-        if enemy_state.hit_stun_timer > 0.0 {
+        if enemy_state.phase() == EnemyPhase::Stagger {
             enemy_state.pending_ranged_shot = false;
             enemy_state.ranged_windup_timer = 0.0;
             continue;

@@ -1,3 +1,4 @@
+pub mod air_combat_tests;
 pub mod animation_tests;
 pub mod camera_tests;
 pub mod campaign_tests;

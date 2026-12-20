@@ -300,7 +300,11 @@ pub fn player_jump(
         if wants_jump && can_jump && !player_state.is_crouching {
             if jump_cancel && let Some(ref mut attack) = animation {
                 attack.remaining = 0.;
-                game_input.combat.queued = None;
+                use super::input::controls::{BufferedAction, Intent};
+                if !matches!(game_input.combat.queued, Some(BufferedAction::Attack(p)) if p.intent == Intent::Light)
+                {
+                    game_input.combat.queued = None;
+                }
             }
             // 最高常规台阶为 4 格 (128 px)，满跳需要留出落点余量。
             velocity.y = if sky_level_active {
