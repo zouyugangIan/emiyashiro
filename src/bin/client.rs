@@ -81,9 +81,10 @@ fn main() {
                 }),
                 ..default()
             }),
-    )
-    .add_plugins(EmiyaShiroClientPlugin)
-    .run();
+    );
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(bevy::diagnostic::SystemInformationDiagnosticsPlugin);
+    app.add_plugins(EmiyaShiroClientPlugin).run();
 }
 
 /// Keep the browser tab useful while the canvas is loading or paused. No

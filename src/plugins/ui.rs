@@ -1,4 +1,7 @@
-use crate::systems::{menu, ui::theme};
+use crate::systems::{
+    menu,
+    ui::{performance, theme},
+};
 use bevy::prelude::*;
 
 use crate::{
@@ -75,11 +78,15 @@ impl Plugin for UiPlugin {
                     systems::audio::stop_menu_music,
                 ),
             )
-            .add_systems(OnEnter(GameState::Playing), systems::ui::setup_game_hud)
+            .add_systems(
+                OnEnter(GameState::Playing),
+                (systems::ui::setup_game_hud, performance::spawn),
+            )
             .add_systems(
                 Update,
                 (
                     systems::ui::update_game_hud,
+                    performance::update,
                     systems::ui::update_boss_hud,
                     (
                         systems::ui::route::setup_route

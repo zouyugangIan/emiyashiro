@@ -69,6 +69,8 @@
 
 使用 Rust 1.95+ 和 Bevy 0.19，在仓库根目录运行 `cargo run --bin client`。
 
+**F2 切换性能面板。** 主线和首领练习默认在右下角显示帧率、P95 与最长帧间隔、相机物理视口和内存。原生 RSS 表示进程常驻内存，Web 的 Wasm 表示线性内存容量。两者均不代表显存。宽高达到 3840 × 2160 时显示 `4K+`，仅表示输出分辨率。测性能请用 `cargo run --release --bin client`，详见[测量记录和复测方法](docs/release-plan.md#五实测和-4k-的含义)。
+
 | 操作 | 按键 |
 | --- | --- |
 | 移动、蹲下 | `A/D` 或 `←/→` 移动，`S` 或 `↓` 蹲下 |
@@ -85,3 +87,5 @@ Settings 左侧可分别调整总音量、音乐和音效。点击任一喇叭�
 在主菜单或暂停菜单的 Settings 里点击右侧动作，再按新键即可启用 Custom。重复的键会自动交换，Esc 取消本次改键。可随时切回标准、经典或镜像预设，也可独立调节震屏强度。详见[战斗操作与连段](docs/combat-controls.md)。
 
 [开发与关卡维护](docs/development.md) · [稳定性改进优先级](docs/stability-priorities.md) · [角色动画、招式与素材](docs/animation-system.md) · [存储选型与体验改进建议](docs/storage-and-player-experience.md)
+
+下一版提案 · [关卡、技能与收集品需求](docs/campaign-redesign.md) · [独立站收费与三端发行评估](docs/release-plan.md)
