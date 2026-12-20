@@ -437,7 +437,7 @@ struct Navigation<'w> {
 
 fn interact(
     mut buttons: Query<(&Interaction, &Action, &mut BackgroundColor), Changed<Interaction>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::systems::input::MenuInput,
     mut screen: ScreenState,
     mut nav: Navigation,
 ) {
@@ -455,9 +455,9 @@ fn interact(
             pressed = Some(action.clone());
         }
     }
-    if keys.just_pressed(KeyCode::Escape) {
+    if input.edge(KeyCode::Escape, GamepadButton::East) {
         pressed = Some(Action::Back);
-    } else if keys.just_pressed(KeyCode::Enter)
+    } else if input.key(KeyCode::Enter)
         && (screen.input.is_active || screen.browser.pending.is_some())
     {
         pressed = Some(Action::Submit);

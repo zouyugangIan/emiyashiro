@@ -248,3 +248,72 @@ pub fn clear_input(mut input: ResMut<GameInput>, tide: Option<ResMut<super::tide
         tide.clear_followups();
     }
 }
+
+/// Keep the player's last active input device across pauses. Connecting an
+/// idle gamepad must not hide a custom keyboard layout during play.
+#[derive(Resource, Default, PartialEq)]
+pub struct PadPrompts(pub bool);
+
+pub fn choose_prompts(
+    keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
+    mut prompts: ResMut<PadPrompts>,
+) {
+    if keys.get_just_pressed().next().is_some() || pads.is_empty() {
+        prompts.set_if_neq(PadPrompts(false));
+    } else if pads.iter().next().is_some_and(|p| {
+        p.get_just_pressed().next().is_some() || p.left_stick().length_squared() > 0.25
+    }) {
+        prompts.set_if_neq(PadPrompts(true));
+    }
+}
+
+/// Menu input is edge-only and scoped to the current screen. Never synthesize
+/// keyboard events, which could leak into name entry or the next combat step.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct MenuInput<'w, 's> {
+    keys: Option<Res<'w, ButtonInput<KeyCode>>>,
+    pads: Query<'w, 's, &'static Gamepad>,
+    prompts: Option<Res<'w, PadPrompts>>,
+}
+
+impl MenuInput<'_, '_> {
+    pub fn pad_prompts(&self) -> bool {
+        self.prompts
+            .as_ref()
+            .map_or_else(|| !self.pads.is_empty(), |p| p.0)
+    }
+
+    pub fn button(&self, button: GamepadButton) -> bool {
+        self.pads
+            .iter()
+            .next()
+            .is_some_and(|pad| pad.just_pressed(button))
+    }
+
+    pub fn key(&self, key: KeyCode) -> bool {
+        self.keys
+            .as_ref()
+            .is_some_and(|keys| keys.just_pressed(key))
+    }
+
+    pub fn edge(&self, key: KeyCode, button: GamepadButton) -> bool {
+        self.key(key) || self.button(button)
+    }
+
+    pub fn shift(&self) -> bool {
+        self.keys
+            .as_ref()
+            .is_some_and(|k| k.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]))
+    }
+
+    pub fn horizontal(&self) -> i32 {
+        i32::from(self.edge(KeyCode::ArrowRight, GamepadButton::DPadRight))
+            - i32::from(self.edge(KeyCode::ArrowLeft, GamepadButton::DPadLeft))
+    }
+
+    pub fn vertical(&self) -> i32 {
+        i32::from(self.edge(KeyCode::ArrowUp, GamepadButton::DPadUp))
+            - i32::from(self.edge(KeyCode::ArrowDown, GamepadButton::DPadDown))
+    }
+}

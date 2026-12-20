@@ -1011,3 +1011,131 @@ fn journal_travel_uses_discovered_lamps_and_keeps_home_gates_and_mirror_times() 
         }
     }
 }
+
+#[test]
+fn controller_can_choose_a_fight_change_gear_switch_phase_and_rematch() {
+    use crate::{
+        CharacterSelection, CharacterType, GameStats, PauseManager,
+        systems::{menu, settings_ui, tide, ui},
+    };
+    use GamepadButton::*;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = test_app();
+    app.init_asset::<Font>()
+        .init_resource::<sky_level::StageSelection>()
+        .init_resource::<PauseManager>()
+        .init_resource::<CharacterSelection>()
+        .init_resource::<GameStats>()
+        .init_resource::<ui::SaveLoadUiState>();
+    let w = app.world_mut();
+    let pad = w.spawn(Gamepad::default()).id();
+    let tap = |w: &mut World, button| {
+        let mut gamepad = w.get_mut::<Gamepad>(pad).unwrap();
+        gamepad.digital_mut().reset_all();
+        gamepad.digital_mut().press(button);
+    };
+    w.run_system_once(menu::setup_menu).unwrap();
+    let overlay = w.spawn(settings_ui::SettingsOverlayRoot).id();
+    tap(w, DPadRight);
+    w.run_system_once(menu::select_stage).unwrap();
+    assert_eq!(
+        w.resource::<sky_level::StageSelection>().0,
+        Stage::DuskCoast
+    );
+    w.despawn(overlay);
+    w.run_system_once(menu::select_stage).unwrap();
+    assert_eq!(
+        w.resource::<sky_level::StageSelection>().0,
+        Stage::TidalStation
+    );
+    tap(w, North);
+    w.run_system_once(menu::handle_character_select).unwrap();
+    assert_eq!(
+        w.resource::<CharacterSelection>().selected_character,
+        CharacterType::Sakura
+    );
+    // There is no Continue row in this fixture.
+    for key in [DPadDown, DPadDown, South] {
+        tap(w, key);
+        w.run_system_once(ui::theme::navigate).unwrap();
+    }
+    w.run_system_once(menu::handle_start_button).unwrap();
+    assert_eq!(
+        w.resource::<SkyLevelRuntime>().boss_practice,
+        Some(PracticeStart::Full)
+    );
+    w.insert_resource(NextState::<GameState>::Unchanged);
+    w.run_system_once(sky_level::begin_campaign).unwrap();
+    w.run_system_once(sky_level::spawn_sky_level_world).unwrap();
+    let mut level = w.resource_mut::<SkyLevelRuntime>();
+    level.level_ready = true;
+    level.loading = LoadPhase::Ready;
+    level.player_initialized = true;
+    w.spawn((Player, Transform::from_xyz(144., 318., 1.)));
+    w.spawn((SkyCheckpoint { id: 1 }, GridCoords::new(4, 9)));
+    w.spawn(ui::PauseMenuRoot);
+    w.resource_mut::<PauseManager>().pause_game(default());
+    for key in [LeftTrigger, South, East] {
+        tap(w, key);
+        w.run_system_once(tide::journal).unwrap();
+    }
+    let voyage = &w.resource::<SkyLevelRuntime>().voyage;
+    assert_eq!((voyage.main, voyage.spare), (Tool::Dart, Some(Tool::Wheel)));
+    assert_eq!(voyage.boon, Some(Blessing::High));
+    assert_eq!(voyage.worn, [Relic::Turbine]);
+    tap(w, West);
+    w.run_system_once(ui::handle_pause_menu_interactions)
+        .unwrap();
+    assert_eq!(
+        w.resource::<SkyLevelRuntime>().boss_practice,
+        Some(PracticeStart::PhaseTwo)
+    );
+    assert!(matches!(
+        w.resource::<NextState<GameState>>(),
+        NextState::PendingIfNeq(GameState::Reviving)
+    ));
+    w.insert_resource(NextState::<GameState>::Unchanged);
+    tap(w, South);
+    w.run_system_once(sky_level::handle_victory_input).unwrap();
+    assert!(matches!(
+        w.resource::<NextState<GameState>>(),
+        NextState::PendingIfNeq(GameState::Reviving)
+    ));
+    tap(w, Select);
+    w.run_system_once(sky_level::handle_victory_input).unwrap();
+    assert!(matches!(
+        w.resource::<NextState<GameState>>(),
+        NextState::PendingIfNeq(GameState::Menu)
+    ));
+}
+
+#[test]
+fn active_device_controls_prompts_without_hiding_custom_keys_for_an_idle_pad() {
+    use crate::systems::input::{PadPrompts, choose_prompts};
+    let mut app = App::new();
+    app.init_resource::<PadPrompts>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, choose_prompts);
+    let id = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    assert!(!app.world().resource::<PadPrompts>().0);
+    app.world_mut()
+        .get_mut::<Gamepad>(id)
+        .unwrap()
+        .digital_mut()
+        .press(GamepadButton::Start);
+    app.update();
+    assert!(app.world().resource::<PadPrompts>().0);
+    app.world_mut()
+        .get_mut::<Gamepad>(id)
+        .unwrap()
+        .digital_mut()
+        .clear();
+    app.update();
+    assert!(app.world().resource::<PadPrompts>().0);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyJ);
+    app.update();
+    assert!(!app.world().resource::<PadPrompts>().0);
+}

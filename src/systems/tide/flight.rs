@@ -754,7 +754,7 @@ fn advance_clock(s: &mut Tide, level: &mut SkyLevelRuntime, released: bool) {
                 .unwrap_or(u32::MAX)
                 .min(level.elapsed_ticks),
         );
-        s.say("Mirror run complete   /   Esc then R to return");
+        s.say("Mirror run complete   /   Pause to return");
     }
     if level.boss_practice.is_none() {
         level.voyage.lamps[index] = Some(

@@ -366,7 +366,7 @@ pub fn hud(
     (level, arenas): (Res<SkyLevelRuntime>, Res<SkyEncounterState>),
     (tide, art): (Res<Tide>, Res<Art>),
     hero: Query<(&Transform, &LedgeTraversal), With<Player>>,
-    settings: Res<CombatSettings>,
+    (settings, input): (Res<CombatSettings>, crate::systems::input::MenuInput),
     markers: Query<(&Marker, &Transform)>,
     mut icons: Query<(&Equipped, &mut ImageNode, &mut Node)>,
     mut texts: Query<&mut Text, With<Readout>>,
@@ -377,7 +377,12 @@ pub fn hud(
     let Ok((player, ledge)) = hero.single() else {
         return;
     };
-    let key = settings.keymap().label(Binding::Throw);
+    let key = if input.pad_prompts() {
+        "LT"
+    } else {
+        settings.keymap().label(Binding::Throw)
+    };
+    let pause = if input.pad_prompts() { "Start" } else { "Esc" };
     let p = player.translation.truncate();
     let v = &level.voyage;
     for (slot, mut image, mut node) in &mut icons {
@@ -420,13 +425,21 @@ pub fn hud(
             "Mirror run   {:.2} s    /    {}",
             tide.finish.unwrap_or(level.elapsed_ticks) as f32 / 60.,
             if tide.finish.is_some() {
-                "Esc + R   Return"
+                if input.pad_prompts() {
+                    "Start then North   Return"
+                } else {
+                    "Esc + R   Return"
+                }
             } else {
                 "Reach lantern 2"
             }
         )
     } else if level.visiting.is_some() {
-        "Revisit    /    Esc then R to return".into()
+        if input.pad_prompts() {
+            "Revisit    /    Start then North to return".into()
+        } else {
+            "Revisit    /    Esc then R to return".into()
+        }
     } else if tide.lock > 0 {
         format!("Recovering   {:.1} s", tide.lock as f32 / 60.)
     } else {
@@ -434,9 +447,9 @@ pub fn hud(
             .spare
             .map_or(String::new(), |w| format!("    Down + {key}  {}", w.name()));
         let menu = if level.boss_practice.is_some() {
-            "Esc  Practice gear".into()
+            format!("{pause}  Practice gear")
         } else {
-            format!("{} of 6    Esc  Journal", v.found.len())
+            format!("{} of 6    {pause}  Journal", v.found.len())
         };
         format!("{key}  {}{spare}    /    {menu}", v.main.name())
     };

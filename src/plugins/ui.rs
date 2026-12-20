@@ -11,7 +11,12 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (theme::viewport, theme::turn_dial))
+        app.init_resource::<systems::input::PadPrompts>()
+            .add_systems(
+                PreUpdate,
+                systems::input::choose_prompts.after(bevy::input::InputSystems),
+            )
+            .add_systems(Update, (theme::viewport, theme::turn_dial))
             .add_systems(
                 Update,
                 theme::navigate

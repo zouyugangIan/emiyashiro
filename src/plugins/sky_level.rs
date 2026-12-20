@@ -131,6 +131,7 @@ impl Plugin for SkyLevelPlugin {
             .add_systems(
                 Update,
                 systems::tide::journal
+                    .before(systems::settings_ui::close_settings_overlay_on_escape)
                     .in_set(GameSystemSet::UI)
                     .run_if(in_state(GameState::Paused))
                     .run_if(not(resource_exists::<systems::network::OnlineRun>)),

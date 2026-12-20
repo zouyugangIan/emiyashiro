@@ -54,6 +54,7 @@ pub enum ChapterText {
     Title,
     Line,
     Records,
+    Pad,
 }
 #[derive(Component)]
 pub enum SelectStage {
@@ -91,12 +92,11 @@ pub fn select_stage(
         Option<Res<super::boss::practice::Records>>,
     ),
     mut marks: Query<(&StageMark, &mut ImageNode, &mut UiTransform)>,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::systems::input::MenuInput,
     settings: Query<(), With<SettingsOverlayRoot>>,
 ) {
     if settings.is_empty() {
-        let step = i32::from(keys.just_pressed(KeyCode::ArrowRight))
-            - i32::from(keys.just_pressed(KeyCode::ArrowLeft));
+        let step = input.horizontal();
         let key_action = SelectStage::Step(step);
         let action = steps
             .iter()
@@ -117,9 +117,14 @@ pub fn select_stage(
     for (kind, mut label) in &mut labels {
         if choice.is_changed()
             || label.is_added()
+            || (matches!(kind, ChapterText::Pad) && label.is_empty() == input.pad_prompts())
             || character.as_ref().is_some_and(|c| c.is_changed())
         {
             **label = match kind {
+                ChapterText::Pad if input.pad_prompts() => {
+                    "D-pad   Choose     South   Confirm     North   Character".into()
+                }
+                ChapterText::Pad => String::new(),
                 ChapterText::Number => chapter_title(choice.0),
                 ChapterText::Title => choice.0.spec().title.into(),
                 ChapterText::Line => choice.0.opening().into(),
@@ -210,7 +215,7 @@ pub fn sparks(time: Res<Time<Real>>, mut motes: Query<(&Spark, &mut UiTransform,
 
 pub fn gallery(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::systems::input::MenuInput,
     settings: Query<(), With<SettingsOverlayRoot>>,
     buttons: Query<&Interaction, (With<GalleryButton>, Changed<Interaction>)>,
     mut panel: Single<&mut Node, With<GalleryPanel>>,
@@ -220,8 +225,8 @@ pub fn gallery(
     if !settings.is_empty() {
         return;
     }
-    if keys.just_pressed(KeyCode::KeyG)
-        || (opened.is_some() && keys.just_pressed(KeyCode::Escape))
+    if input.key(KeyCode::KeyG)
+        || (opened.is_some() && input.edge(KeyCode::Escape, GamepadButton::East))
         || buttons.iter().any(|i| *i == Interaction::Pressed)
     {
         if opened.is_some() {
@@ -373,6 +378,7 @@ fn chapter(root: &mut ChildSpawnerCommands, kit: &Kit) {
                 track.spawn(arrow(1));
             });
         chapter.spawn((ChapterText::Records, label(&kit.body, "", 16., GOLD)));
+        chapter.spawn((ChapterText::Pad, label(&kit.body, "", 15., PAPER)));
     });
 }
 
@@ -804,7 +810,7 @@ pub fn handle_load_button(
 
 /// 处理角色选择按钮
 pub fn handle_character_select(
-    keys: Option<Res<ButtonInput<KeyCode>>>,
+    input: crate::systems::input::MenuInput,
     settings: Query<(), With<SettingsOverlayRoot>>,
     changed: Query<(&Interaction, &CharacterSelectButton), Changed<Interaction>>,
     mut buttons: Query<(
@@ -818,7 +824,7 @@ pub fn handle_character_select(
     if !settings.is_empty() {
         return;
     }
-    if keys.is_some_and(|k| k.just_pressed(KeyCode::Tab)) {
+    if input.edge(KeyCode::Tab, GamepadButton::North) {
         selection.selected_character = match selection.selected_character {
             CharacterType::Shirou => CharacterType::Sakura,
             CharacterType::Sakura => CharacterType::Shirou,

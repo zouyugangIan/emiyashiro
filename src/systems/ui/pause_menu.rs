@@ -27,11 +27,13 @@ const ACTIVE: Color = Color::srgb_u8(37, 66, 81);
 
 pub fn setup_pause_menu(
     mut commands: Commands,
+    input: crate::systems::input::MenuInput,
     assets: Option<Res<GameAssets>>,
     level: Option<Res<SkyLevelRuntime>>,
     online: Option<Res<crate::systems::network::OnlineRun>>,
     mut ui: Option<ResMut<SaveLoadUiState>>,
 ) {
+    let pad = input.pad_prompts();
     let practice = level.as_ref().is_some_and(|l| l.boss_practice.is_some());
     let font = |size| TextFont {
         font: assets
@@ -110,17 +112,33 @@ pub fn setup_pause_menu(
                         children![(Text::new(label), font(18.), TextColor(Color::WHITE))],
                     ));
                 };
-                button(PauseAction::Resume, "Esc   /   Resume");
+                button(
+                    PauseAction::Resume,
+                    if pad {
+                        "Start   /   Resume"
+                    } else {
+                        "Esc   /   Resume"
+                    },
+                );
                 if practice {
                     if let Some(start) = level
                         .as_ref()
                         .filter(|l| l.ready())
                         .and_then(|l| l.boss_practice)
                     {
-                        button(PauseAction::Restart, "R   /   Restart fight");
+                        button(
+                            PauseAction::Restart,
+                            if pad {
+                                "North   /   Restart fight"
+                            } else {
+                                "R   /   Restart fight"
+                            },
+                        );
                         button(
                             PauseAction::SwitchPracticePhase,
                             match start {
+                                PracticeStart::Full if pad => "West   /   Start at Phase II",
+                                PracticeStart::PhaseTwo if pad => "West   /   Start full fight",
                                 PracticeStart::Full => "P   /   Start at Phase II",
                                 PracticeStart::PhaseTwo => "P   /   Start full fight",
                             },
@@ -136,9 +154,17 @@ pub fn setup_pause_menu(
                 button(
                     PauseAction::Menu,
                     if online.is_some() {
-                        "Q   /   Disconnect to Menu"
+                        if pad {
+                            "Select   /   Disconnect"
+                        } else {
+                            "Q   /   Disconnect to Menu"
+                        }
                     } else {
-                        "Q   /   Main Menu"
+                        if pad {
+                            "Select   /   Main Menu"
+                        } else {
+                            "Q   /   Main Menu"
+                        }
                     },
                 );
             });
@@ -153,6 +179,7 @@ pub fn cleanup_pause_menu(mut commands: Commands, roots: Query<Entity, With<Paus
 
 #[derive(SystemParam)]
 pub struct SettingsOverlayResourceParams<'w, 's> {
+    input: crate::systems::input::MenuInput<'w, 's>,
     game_assets: Option<Res<'w, GameAssets>>,
     audio_settings: Option<Res<'w, AudioSettings>>,
     existing_settings: Query<'w, 's, (), With<settings_ui::SettingsOverlayRoot>>,
@@ -165,15 +192,12 @@ pub fn handle_pause_menu_interactions(
     mut pause: ResMut<PauseManager>,
     (mut loaded, mut ui): (ResMut<LoadedGameState>, ResMut<SaveLoadUiState>),
     overlay: SettingsOverlayResourceParams,
-    (keys, mut level): (
-        Option<Res<ButtonInput<KeyCode>>>,
-        Option<ResMut<SkyLevelRuntime>>,
-    ),
+    mut level: Option<ResMut<SkyLevelRuntime>>,
 ) {
     if !overlay.existing_settings.is_empty() || !matches!(*next, NextState::Unchanged) {
         return;
     }
-    let mut switch = keys.is_some_and(|keys| keys.just_pressed(KeyCode::KeyP));
+    let mut switch = overlay.input.edge(KeyCode::KeyP, GamepadButton::West);
     for (interaction, action, mut color) in &mut buttons {
         color.0 = if *interaction == Interaction::None {
             PANEL

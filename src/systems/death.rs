@@ -59,6 +59,7 @@ pub fn setup_game_over_ui(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     game_assets: Option<Res<GameAssets>>,
+    input: crate::systems::input::MenuInput,
 ) {
     let font = game_assets
         .as_ref()
@@ -92,7 +93,11 @@ pub fn setup_game_over_ui(
                 TextColor(Color::srgb(0.95, 0.2, 0.2)),
             ));
             parent.spawn((
-                Text::new("R   /   Revive now"),
+                Text::new(if input.pad_prompts() {
+                    "R or South   /   Revive now"
+                } else {
+                    "R   /   Revive now"
+                }),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(28.0),
@@ -101,7 +106,11 @@ pub fn setup_game_over_ui(
                 TextColor(Color::WHITE),
             ));
             parent.spawn((
-                Text::new("Press M for Menu"),
+                Text::new(if input.pad_prompts() {
+                    "M or Select   /   Menu"
+                } else {
+                    "Press M for Menu"
+                }),
                 TextFont {
                     font: font.into(),
                     font_size: FontSize::Px(24.0),
@@ -116,12 +125,12 @@ pub fn setup_game_over_ui(
 pub fn handle_game_over_input(
     time: Res<Time>,
     mut delays: Query<&mut RespawnDelay>,
-    keyboard: Res<ButtonInput<KeyCode>>,
+    input: crate::systems::input::MenuInput,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::KeyM) {
+    if input.edge(KeyCode::KeyM, GamepadButton::Select) {
         next_state.set(GameState::Menu);
-    } else if keyboard.just_pressed(KeyCode::KeyR)
+    } else if input.edge(KeyCode::KeyR, GamepadButton::South)
         || delays
             .iter_mut()
             .any(|mut delay| delay.0.tick(time.delta()).is_finished())

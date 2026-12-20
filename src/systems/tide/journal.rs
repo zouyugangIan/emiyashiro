@@ -174,6 +174,7 @@ fn panel(
     level: &SkyLevelRuntime,
     tide: &Tide,
     near: bool,
+    pad: bool,
 ) {
     let index = tide.cursor;
     let v = &level.voyage;
@@ -216,7 +217,9 @@ fn panel(
                 kit.divider(header, 48.);
                 header.spawn(label(&kit.body, summary, 16., GOLD));
             });
-            let mode = if near {
+            let mode = if near && pad {
+                "At lantern   /   LB   Cycle primary      RB   Cycle reserve"
+            } else if near {
                 "At lantern   /   1-4 primary     Shift + 1-4 reserve"
             } else {
                 "Inspect only   /   Return to a lantern to change gear"
@@ -329,7 +332,13 @@ fn panel(
             p.spawn(label(
                 &kit.body,
                 format!(
-                    "Left / Right   Inspect       E   Equip or remove     {} / {} worn",
+                    "{}   Inspect       {}   Equip or remove     {} / {} worn",
+                    if pad {
+                        "D-pad Left / Right"
+                    } else {
+                        "Left / Right"
+                    },
+                    if pad { "South" } else { "E" },
                     v.worn.len(),
                     v.slots()
                 ),
@@ -340,6 +349,7 @@ fn panel(
             if let Some(last) = destination {
                 lamps(p, kit, tide.destination, last);
             }
+            let travel_key = if pad { "North" } else { "R" };
             let travel = if level.boss_practice.is_some() {
                 if near {
                     let next = match v.boon {
@@ -347,25 +357,28 @@ fn panel(
                         Some(Blessing::High) => blessing_hint(Blessing::Low, level.stage),
                         Some(Blessing::Low) => "No tide",
                     };
-                    format!("T    Switch to    /    {next}")
+                    format!(
+                        "{}    Switch to    /    {next}",
+                        if pad { "East" } else { "T" }
+                    )
                 } else {
                     "Return to the lantern to switch tides".to_string()
                 }
             } else if level.visiting.is_some() {
-                "R    Return to campaign".to_string()
+                format!("{travel_key}    Return to campaign")
             } else if destination.is_some()
                 && tide.destination == 0
                 && index == 0
                 && v.found.len() == 6
             {
                 format!(
-                    "R    Mirror run   /   Best  {}",
+                    "{travel_key}    Mirror run   /   Best  {}",
                     v.best_ticks
                         .map_or("--".to_string(), |t| format!("{:.2} s", t as f32 / 60.))
                 )
             } else if destination.is_some() {
                 format!(
-                    "R    Revisit {}    /    Lantern {}",
+                    "{travel_key}    Revisit {}    /    Lantern {}",
                     Stage::ALL[index].spec().title,
                     tide.destination + 1
                 )
@@ -414,8 +427,9 @@ pub fn journal(
         ResMut<NextState<GameState>>,
     ),
     (root, old, overlay): Panels,
-    (buttons, keys): (Clicks, Res<ButtonInput<KeyCode>>),
+    (buttons, input): (Clicks, crate::systems::input::MenuInput),
     (player, lamps): Camp,
+    mut was_pad: Local<bool>,
 ) {
     if !enabled(&level) || !overlay.is_empty() || !matches!(*next, NextState::Unchanged) {
         return;
@@ -430,12 +444,13 @@ pub fn journal(
     let near = lamps
         .iter()
         .any(|c| point(*c).distance(p.translation.truncate()) <= 104.);
-    let mut refresh = old.is_empty();
+    let mut refresh = old.is_empty() || *was_pad != input.pad_prompts();
+    *was_pad = input.pad_prompts();
     let old_index = tide.cursor;
     let mut selected = None;
-    let mut travel = keys.just_pressed(KeyCode::KeyR);
-    let mut cycle = keys.just_pressed(KeyCode::KeyT);
-    let mut equip = keys.just_pressed(KeyCode::KeyE);
+    let mut travel = input.edge(KeyCode::KeyR, GamepadButton::North);
+    let mut cycle = input.edge(KeyCode::KeyT, GamepadButton::East);
+    let mut equip = input.edge(KeyCode::KeyE, GamepadButton::South);
     let mut clicked = [
         KeyCode::Digit1,
         KeyCode::Digit2,
@@ -443,7 +458,7 @@ pub fn journal(
         KeyCode::Digit4,
     ]
     .iter()
-    .position(|k| keys.just_pressed(*k))
+    .position(|k| input.key(*k))
     .map(|i| Tool::ALL[i]);
     for (item, action) in &buttons {
         if *action != Interaction::Pressed {
@@ -461,11 +476,11 @@ pub fn journal(
             Item::CycleTide => cycle = true,
         }
     }
-    if keys.just_pressed(KeyCode::ArrowRight) {
+    if input.horizontal() > 0 {
         tide.cursor = (tide.cursor + 1) % 6;
         refresh = true;
     }
-    if keys.just_pressed(KeyCode::ArrowLeft) {
+    if input.horizontal() < 0 {
         tide.cursor = (tide.cursor + 5) % 6;
         refresh = true;
     }
@@ -474,19 +489,31 @@ pub fn journal(
     if old_index != i {
         tide.destination = 0;
     } else if let Some(last) = destination {
-        let delta = keys.just_pressed(KeyCode::ArrowUp) as i32
-            - keys.just_pressed(KeyCode::ArrowDown) as i32;
+        let delta = input.vertical();
         let lamp = selected
             .unwrap_or(tide.destination + delta)
             .rem_euclid(last + 1);
         refresh |= lamp != tide.destination;
         tide.destination = lamp;
     }
+    let reserve = input.button(GamepadButton::RightTrigger);
+    if near && (reserve || input.button(GamepadButton::LeftTrigger)) {
+        let voyage = &level.voyage;
+        let current = if reserve {
+            voyage.spare.unwrap_or(voyage.main)
+        } else {
+            voyage.main
+        };
+        let count = Tool::ALL
+            .iter()
+            .filter(|tool| tool.stage() <= voyage.furthest)
+            .count();
+        if count > 1 {
+            clicked = Some(Tool::ALL[(current as usize + 1) % count]);
+        }
+    }
     if near && let Some(w) = clicked {
-        level.voyage.equip(
-            w,
-            keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
-        );
+        level.voyage.equip(w, reserve || input.shift());
         refresh = true;
     }
     if near && equip {
@@ -506,9 +533,17 @@ pub fn journal(
         for id in &old {
             commands.entity(id).despawn();
         }
-        commands
-            .entity(parent)
-            .with_children(|root| panel(root, &Kit::new(Some(&server)), &art, &level, &tide, near));
+        commands.entity(parent).with_children(|root| {
+            panel(
+                root,
+                &Kit::new(Some(&server)),
+                &art,
+                &level,
+                &tide,
+                near,
+                input.pad_prompts(),
+            )
+        });
     }
     if travel
         && level.boss_practice.is_none()

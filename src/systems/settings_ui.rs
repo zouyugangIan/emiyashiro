@@ -223,11 +223,16 @@ pub fn cleanup_settings_overlay(
 
 pub fn close_settings_overlay_on_escape(
     editors: Query<&keyboard::Editor>,
+    pads: Query<&Gamepad>,
     mut keyboard_input: ResMut<ButtonInput<KeyCode>>,
     mut commands: Commands,
     overlay_query: Query<Entity, With<SettingsOverlayRoot>>,
 ) {
-    if keyboard_input.just_pressed(KeyCode::Escape)
+    if (keyboard_input.just_pressed(KeyCode::Escape)
+        || pads
+            .iter()
+            .next()
+            .is_some_and(|p| p.just_pressed(GamepadButton::East)))
         && !overlay_query.is_empty()
         && !editors.iter().any(|e| e.listening.is_some())
     {

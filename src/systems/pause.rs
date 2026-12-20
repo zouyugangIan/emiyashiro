@@ -125,7 +125,9 @@ pub fn handle_pause_input(
         || pads
             .iter()
             .any(|pad| pad.just_pressed(GamepadButton::Start));
-    let quit_just_pressed = keyboard_input.just_pressed(KeyCode::KeyQ);
+    let button = |key| pads.iter().next().is_some_and(|pad| pad.just_pressed(key));
+    let quit_just_pressed =
+        keyboard_input.just_pressed(KeyCode::KeyQ) || button(GamepadButton::Select);
     *last_escape_state = escape_pressed;
 
     if !settings_overlay_query.is_empty() || !matches!(*next_state, NextState::Unchanged) {
@@ -157,7 +159,7 @@ pub fn handle_pause_input(
             NextState::set_if_neq(&mut next_state, GameState::Playing);
         }
         GameState::Paused
-            if keyboard_input.just_pressed(KeyCode::KeyR)
+            if (keyboard_input.just_pressed(KeyCode::KeyR) || button(GamepadButton::North))
                 && snapshot
                     .level
                     .as_ref()

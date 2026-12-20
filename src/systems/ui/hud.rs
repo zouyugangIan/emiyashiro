@@ -286,7 +286,10 @@ pub fn update_game_hud(
         Option<Res<crate::systems::boss::practice::Attempt>>,
     ),
     (sky, encounters): (Option<Res<SkyLevelRuntime>>, Option<Res<SkyEncounterState>>),
-    duels: Query<(&Duel, &EnemyState)>,
+    (duels, device): (
+        Query<(&Duel, &EnemyState)>,
+        crate::systems::input::MenuInput,
+    ),
     (online, net): (
         Option<Res<crate::systems::network::OnlineRun>>,
         Option<Res<crate::systems::network::NetworkResource>>,
@@ -302,13 +305,15 @@ pub fn update_game_hud(
         .is_some_and(|e| e.completed_arenas.contains(&BOSS_ARENA));
     for (mut visibility, mut text) in &mut hints {
         let custom;
-        let tutorial =
-            if layout == Layout::Custom && sky.as_ref().is_none_or(|l| l.elapsed_ticks <= 210) {
-                custom = controls.custom.hint();
-                custom.as_str()
-            } else {
-                layout.hint()
-            };
+        let pad = device.pad_prompts();
+        let tutorial = if pad {
+            "South Jump   West Light   North Heavy   East Ranged   RB Step   LB Release   RT Ultimate"
+        } else if layout == Layout::Custom && sky.as_ref().is_none_or(|l| l.elapsed_ticks <= 210) {
+            custom = controls.custom.hint();
+            custom.as_str()
+        } else {
+            layout.hint()
+        };
         let hint = if sky
             .as_deref()
             .is_some_and(|l| l.loading == LoadPhase::Failed)
@@ -320,6 +325,12 @@ pub fn update_game_hud(
             ""
         } else if let Some(start) = sky.as_ref().and_then(|l| l.boss_practice) {
             match start {
+                PracticeStart::Full if pad => {
+                    "Full fight   /   Move right to begin   ·   Start then West for Phase II"
+                }
+                PracticeStart::PhaseTwo if pad => {
+                    "Phase II   /   Half HP   ·   Move right to begin   ·   Start then West for full fight"
+                }
                 PracticeStart::Full => {
                     "Full fight   /   Move right to begin   ·   Esc then P for Phase II"
                 }
@@ -432,7 +443,9 @@ pub fn update_game_hud(
                 "   Overedge {:.1}s",
                 s.overedge_timer.remaining_secs()
             ));
-            if !s.ultimate_used && layout != Layout::Classic {
+            if !s.ultimate_used && device.pad_prompts() {
+                caption.push_str("   RT");
+            } else if !s.ultimate_used && layout != Layout::Classic {
                 caption.push_str("   ");
                 caption.push_str(controls.keymap().label(Binding::Ultimate));
             }

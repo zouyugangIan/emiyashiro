@@ -812,8 +812,14 @@ pub fn setup_victory_ui(
     runtime: Res<SkyLevelRuntime>,
     stats: Res<crate::GameStats>,
     attempt: Option<Res<super::boss::practice::Attempt>>,
+    input: crate::systems::input::MenuInput,
 ) {
     let stage = runtime.stage;
+    let (accept, menu, retry) = if input.pad_prompts() {
+        ("South", "Select", "South")
+    } else {
+        ("Enter", "M", "Enter or R")
+    };
     let (heading, prompt) = match (runtime.boss_practice, stage.next()) {
         (Some(start), _) => (
             if start == PracticeStart::PhaseTwo {
@@ -821,18 +827,18 @@ pub fn setup_victory_ui(
             } else {
                 "PRACTICE CLEAR"
             },
-            "Enter or R   /   Rematch        M   /   Menu".to_string(),
+            format!("{retry}   /   Rematch        {menu}   /   Menu"),
         ),
         (None, Some(next)) => (
             "STAGE CLEAR",
             format!(
-                "Enter   /   Next   ·   {}        M   /   Menu",
+                "{accept}   /   Next   ·   {}        {menu}   /   Menu",
                 next.spec().title
             ),
         ),
         (None, None) => (
             "CAMPAIGN COMPLETE",
-            "Enter or M   /   Return to menu".to_string(),
+            format!("{accept} or {menu}   /   Return to menu"),
         ),
     };
     let font = asset_server.load("fonts/FiraSans-Bold.ttf");
@@ -910,15 +916,15 @@ pub fn setup_victory_ui(
 
 pub fn handle_victory_input(
     runtime: Res<SkyLevelRuntime>,
-    keyboard: Res<ButtonInput<KeyCode>>,
+    input: crate::systems::input::MenuInput,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if runtime.boss_practice.is_some() && keyboard.any_just_pressed([KeyCode::Enter, KeyCode::KeyR])
-    {
+    let confirm = input.edge(KeyCode::Enter, GamepadButton::South);
+    if runtime.boss_practice.is_some() && (confirm || input.key(KeyCode::KeyR)) {
         NextState::set_if_neq(&mut next_state, GameState::Reviving);
-    } else if keyboard.just_pressed(KeyCode::Enter) && runtime.stage.next().is_some() {
+    } else if confirm && runtime.stage.next().is_some() {
         NextState::set_if_neq(&mut next_state, GameState::Playing);
-    } else if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::KeyM) {
+    } else if confirm || input.edge(KeyCode::KeyM, GamepadButton::Select) {
         NextState::set_if_neq(&mut next_state, GameState::Menu);
     }
 }

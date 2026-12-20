@@ -243,10 +243,10 @@ pub(crate) struct NavItem {
     selected: bool,
 }
 
-/// One focus ring for mouse and keyboard. Route Return through the same
+/// One focus ring for mouse, keyboard and D-pad. Route Return through the same
 /// Interaction as a click so the state transitions have a single owner.
 pub(crate) fn navigate(
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::systems::input::MenuInput,
     mut items: Query<(&mut NavItem, &mut Interaction)>,
     overlay: Query<(), With<SettingsOverlayRoot>>,
 ) {
@@ -263,9 +263,9 @@ pub(crate) fn navigate(
             pointer = Some(item.index);
         }
     }
-    let step = i32::from(keys.just_pressed(KeyCode::ArrowDown))
-        - i32::from(keys.just_pressed(KeyCode::ArrowUp));
-    if step == 0 && pointer.is_none() && !keys.just_pressed(KeyCode::Enter) {
+    let step = -input.vertical();
+    let confirm = input.edge(KeyCode::Enter, GamepadButton::South);
+    if step == 0 && pointer.is_none() && !confirm {
         return;
     }
     let index =
@@ -275,7 +275,7 @@ pub(crate) fn navigate(
         if item.selected != active {
             item.selected = active;
         }
-        if active && keys.just_pressed(KeyCode::Enter) {
+        if active && confirm {
             *interaction = Interaction::Pressed;
         }
     }

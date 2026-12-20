@@ -86,6 +86,7 @@ pub(super) fn panel(root: &mut ChildSpawnerCommands, font: Handle<Font>) {
 
 pub fn edit(
     keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
     mut settings: ResMut<CombatSettings>,
     mut editors: Query<&mut Editor>,
     mut buttons: Query<(&KeyButton, Ref<Interaction>, &mut BackgroundColor)>,
@@ -108,7 +109,12 @@ pub fn edit(
         }
     }
     if let Some(action) = editor.listening {
-        if keys.just_pressed(KeyCode::Escape) {
+        if keys.just_pressed(KeyCode::Escape)
+            || pads
+                .iter()
+                .next()
+                .is_some_and(|p| p.just_pressed(GamepadButton::East))
+        {
             editor.listening = None;
         } else if let Some(&key) = keys.get_just_pressed().next() {
             let mut map = settings.custom;
