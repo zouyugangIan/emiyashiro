@@ -1,5 +1,6 @@
 //! Cinder Rise shares the campaign's collision surfaces and actions. The climb
 //! advances by standing on a landing, never by crossing its horizontal column.
+pub mod gifts;
 use super::grid_translation;
 use crate::{GameState, components::*, systems::collision::CollisionBox};
 use bevy::prelude::*;
@@ -25,14 +26,18 @@ pub struct Lava;
 impl Ascent {
     pub fn summary(&self) -> String {
         format!(
-            "Cinder Rise    /    {SUMMIT} tiles    /    {:.2} s    /    {} retries",
+            "Cinder Rise    /    {SUMMIT} tiles    /    {:.2} s    /    {} retries    /    {} pts",
             self.ticks as f32 / 60.,
-            self.retries
+            self.retries,
+            self.points()
         )
     }
 
     pub fn hint(&self, leg: i32) -> &'static str {
         if self.leg_ticks == 0 {
+            if self.gifts.get(leg as usize).is_some_and(Option::is_none) {
+                return "Walk to one shrine to take its gift    /    Jump to skip";
+            }
             match leg {
                 0 => "Hold jump to climb   /   First jump starts the lava",
                 1 => "Draft on the right   /   Hold jump without steering to ride it",
@@ -46,14 +51,23 @@ impl Ascent {
     }
 
     fn surface(&self, leg: i32) -> f32 {
-        let speed = [0.70, 0.90, 1.12][(leg as usize).min(PATHS.len() - 1)];
+        let multiplier = if self.has(Gift::Overheat) {
+            1.4
+        } else if self.has(Gift::Shelter) {
+            0.6
+        } else {
+            1.
+        };
+        let speed = multiplier * [0.70, 0.90, 1.12][(leg as usize).min(PATHS.len() - 1)];
         let base = (BASE + RISE * leg - 5) as f32;
         (base + self.leg_ticks.saturating_sub(WARNING) as f32 * speed / 60.) * CELL
     }
 
     pub fn status(&self, leg: i32) -> String {
         let margin = (BASE + self.height) as f32 - self.surface(leg) / CELL;
-        let state = if self.leg_ticks == 0 {
+        let state = if self.freeze_ticks > 0 {
+            format!("Frozen {:.1}s", self.freeze_ticks as f32 / 60.)
+        } else if self.leg_ticks == 0 {
             "Safe".to_owned()
         } else if self.leg_ticks < WARNING {
             format!("Rise in {}", (WARNING - self.leg_ticks).div_ceil(60))
@@ -156,14 +170,14 @@ pub fn build(commands: &mut Commands, level: &mut SkyLevelRuntime) {
 
 pub fn tick(
     mut level: ResMut<SkyLevelRuntime>,
-    player: Query<(&Transform, &PlayerState, &CollisionBox), With<Player>>,
+    mut player: Query<(&Transform, &mut PlayerState, &CollisionBox, &mut Velocity), With<Player>>,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
     if level.ascent.is_none() || !matches!(*next, NextState::Unchanged) {
         return;
     }
-    let Ok((pose, state, body)) = player.single() else {
+    let Ok((pose, mut state, body, mut velocity)) = player.single_mut() else {
         return;
     };
     let feet = body.world_bounds(pose.translation).min.y;
@@ -172,17 +186,40 @@ pub fn tick(
     let run = level.ascent.as_mut().unwrap();
     run.height = ((feet / CELL).floor() as i32 - BASE).clamp(0, SUMMIT);
     // Jumping past a lamp cannot light it until landing on the safe deck.
-    if run.leg_ticks > 0 || feet > floor + 2. {
+    if state.is_grounded {
+        run.spent_jump = false;
+    }
+    let position = Vec2::new(pose.translation.x, feet);
+    if state.is_grounded && run.leg_ticks == 0 {
+        run.offer(leg, position, &mut commands);
+    }
+    if run.freeze_ticks > 0 {
+        run.freeze_ticks -= 1;
+    } else if run.leg_ticks > 0 || feet > floor + 2. {
         run.leg_ticks += 1;
     }
     if run.leg_ticks > 0 || leg > 0 || run.retries > 0 {
         run.ticks += 1;
     }
-    if feet <= run.surface(leg) {
-        commands.spawn(AudioTrigger::new(SoundType::Smash));
-        next.set(GameState::Reviving);
+    if feet <= run.surface(leg) && run.boost_ticks == 0 {
+        if run.has(Gift::Backdraft) && !run.spent_rescue {
+            run.spent_rescue = true;
+            run.boost_ticks = 45;
+            run.freeze_ticks = 120;
+            crate::systems::tide::cue(&mut commands, 7, position, 0.);
+        } else {
+            commands.spawn(AudioTrigger::new(SoundType::Smash));
+            next.set(GameState::Reviving);
+            return;
+        }
+    }
+    run.collect(leg, position, &mut commands);
+    if run.boost_ticks > 0 {
+        run.boost_ticks -= 1;
+        state.is_grounded = false;
+        velocity.y = velocity.y.max(420.);
     } else if state.is_grounded && feet >= floor + RISE as f32 * CELL - 0.5 {
-        run.leg_ticks = 0;
+        run.reset_chamber();
         level.checkpoint_id += 1;
         level.checkpoint_position =
             level.start_position + Vec3::Y * (level.checkpoint_id * RISE) as f32 * CELL;
@@ -351,6 +388,105 @@ mod tests {
             app.world().resource::<NextState<GameState>>(),
             NextState::Pending(GameState::Victory)
         ));
+    }
+
+    #[test]
+    fn walking_through_both_altars_takes_only_the_first_then_a_second_jump_costs_one_charge() {
+        let (mut app, id) = course();
+        for x in [8.5, 32.5] {
+            app.world_mut()
+                .get_mut::<Transform>(id)
+                .unwrap()
+                .translation
+                .x = x * CELL;
+            app.update();
+        }
+        assert_eq!(
+            app.world()
+                .resource::<SkyLevelRuntime>()
+                .ascent
+                .as_ref()
+                .unwrap()
+                .gifts,
+            [Some(Gift::Cloudstep), None, None]
+        );
+        for frame in 0..40 {
+            *app.world_mut().resource_mut::<GameInput>() = GameInput {
+                jump: true,
+                jump_pressed_this_frame: matches!(frame, 0 | 18 | 30),
+                ..default()
+            };
+            app.update();
+        }
+        assert_eq!(app.world().resource::<GameStats>().jump_count, 2);
+        assert!(
+            app.world()
+                .resource::<SkyLevelRuntime>()
+                .ascent
+                .as_ref()
+                .unwrap()
+                .spent_jump
+        );
+        for _ in 0..75 {
+            app.update();
+        }
+        assert!(
+            !app.world()
+                .resource::<SkyLevelRuntime>()
+                .ascent
+                .as_ref()
+                .unwrap()
+                .spent_jump
+        );
+    }
+
+    #[test]
+    fn rescue_expires_and_retry_keeps_picks_but_discards_unbanked_points() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut app, id) = course();
+        let mut level = app.world_mut().resource_mut::<SkyLevelRuntime>();
+        let run = level.ascent.as_mut().unwrap();
+        run.gifts[0] = Some(Gift::Backdraft);
+        run.leg_ticks = WARNING + 428;
+        app.update();
+        let run = app
+            .world()
+            .resource::<SkyLevelRuntime>()
+            .ascent
+            .as_ref()
+            .unwrap();
+        assert!(run.spent_rescue && run.freeze_ticks > 0);
+        assert!(app.world().get::<Velocity>(id).unwrap().y > 0.);
+        assert!(matches!(
+            app.world().resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        ));
+        let mut level = app.world_mut().resource_mut::<SkyLevelRuntime>();
+        let run = level.ascent.as_mut().unwrap();
+        run.boost_ticks = 0;
+        run.leg_ticks += 100;
+        app.update();
+        assert!(matches!(
+            app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Reviving)
+        ));
+        let mut level = app.world_mut().resource_mut::<SkyLevelRuntime>();
+        level.checkpoint_id = 1;
+        level.ascent.as_mut().unwrap().embers = 0b101_111;
+        app.world_mut()
+            .run_system_once(super::super::clear_combat_effects)
+            .unwrap();
+        let run = app
+            .world()
+            .resource::<SkyLevelRuntime>()
+            .ascent
+            .as_ref()
+            .unwrap();
+        assert!(run.has(Gift::Backdraft) && !run.spent_rescue);
+        assert_eq!(
+            (run.embers, run.points(), run.freeze_ticks, run.retries),
+            (7, 300, 0, 1)
+        );
     }
 
     #[test]

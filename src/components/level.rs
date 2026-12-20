@@ -19,6 +19,16 @@ pub enum PracticeStart {
     PhaseTwo,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gift {
+    Cloudstep,
+    Backdraft,
+    Upwelling,
+    Frost,
+    Overheat,
+    Shelter,
+}
+
 /// Local to one ascent. Never written to a campaign slot.
 #[derive(Debug, Clone, Default)]
 pub struct Ascent {
@@ -26,6 +36,12 @@ pub struct Ascent {
     pub leg_ticks: u32,
     pub retries: u32,
     pub height: i32,
+    pub gifts: [Option<Gift>; 3],
+    pub embers: u16,
+    pub spent_jump: bool,
+    pub spent_rescue: bool,
+    pub freeze_ticks: u32,
+    pub boost_ticks: u32,
 }
 
 /// Runtime facts shared by physics, camera, death and checkpoint systems.

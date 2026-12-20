@@ -135,6 +135,7 @@ pub fn spawn_sky_level_world(
     ));
     if runtime.ascent.is_some() {
         ascent::build(&mut commands, &mut runtime);
+        ascent::gifts::build(&mut commands, &asset_server);
         return;
     }
     commands.spawn((
@@ -919,6 +920,17 @@ pub fn setup_victory_ui(
                 },
                 TextColor(Color::srgb(1.0, 0.82, 0.42)),
             ));
+            if let Some(run) = runtime.ascent.as_ref() {
+                parent.spawn((
+                    Text::new(run.kit()),
+                    TextFont {
+                        font: font.clone().into(),
+                        font_size: FontSize::Px(20.),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.72, 0.94, 0.90)),
+                ));
+            }
             if let Some(summary) = practice.and_then(|run| run.summary.as_deref()) {
                 parent.spawn((
                     Text::new(summary),
@@ -991,11 +1003,14 @@ pub fn clear_combat_effects(
 ) {
     commands.insert_resource(super::boss::practice::Attempt::default());
     commands.insert_resource(super::tide::Tide::for_stage(runtime.stage));
+    let leg = runtime.checkpoint_id;
     if let Some(run) = &mut runtime.ascent {
         if run.ticks != 0 {
             run.retries += 1;
         }
-        run.leg_ticks = 0;
+        run.reset_chamber();
+        // Drop the current chamber’s rewards. Earlier landings are banked.
+        run.embers &= (1 << (leg * 3)) - 1;
     }
     for player in &players {
         // A new animation component also resets the buffered combo on the next input tick.

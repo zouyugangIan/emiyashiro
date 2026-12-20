@@ -225,7 +225,7 @@ pub fn player_jump(
     mut player_query: Query<PlayerJumpItem, With<Player>>,
     time: Res<Time<Fixed>>,
     mut game_stats: ResMut<GameStats>,
-    sky_level: Option<Res<crate::components::SkyLevelRuntime>>,
+    mut sky_level: Option<ResMut<crate::components::SkyLevelRuntime>>,
 ) {
     if sky_level
         .as_deref()
@@ -263,8 +263,8 @@ pub fn player_jump(
                 && s.is_active()
         });
         let jump_cancel = launcher.is_some_and(|(a, _)| a.connected);
-        let wants_jump = (game_input.jump_pressed_this_frame
-            || game_input.jump_buffer_seconds > 0.)
+        let fresh_jump = game_input.jump_pressed_this_frame;
+        let wants_jump = (fresh_jump || game_input.jump_buffer_seconds > 0.)
             && (launcher.is_none() || jump_cancel);
         game_input.jump_buffer_seconds = (game_input.jump_buffer_seconds - delta_time).max(0.);
         game_input.jump_pressed_this_frame = false;
@@ -297,6 +297,26 @@ pub fn player_jump(
             }
         }
 
+        if wants_jump
+            && !can_jump
+            && fresh_jump
+            && !game_input.crouch
+            && !player_state.is_crouching
+            && let Some(run) = sky_level
+                .as_deref_mut()
+                .and_then(|level| level.ascent.as_mut())
+            && run.has(Gift::Cloudstep)
+            && !run.spent_jump
+        {
+            run.spent_jump = true;
+            can_jump = true;
+            super::tide::cue(
+                &mut commands,
+                7,
+                transform.translation.truncate() - Vec2::Y * 30.,
+                0.,
+            );
+        }
         if wants_jump && can_jump && !player_state.is_crouching {
             if jump_cancel && let Some(ref mut attack) = animation {
                 attack.remaining = 0.;

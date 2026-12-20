@@ -105,6 +105,7 @@ impl Plugin for SkyLevelPlugin {
                     systems::boss::coast::animate,
                     systems::hazards::draw_vents,
                     ascent::draw,
+                    ascent::gifts::show,
                     animate_lanterns,
                 )
                     .in_set(GameSystemSet::Animation)

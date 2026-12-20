@@ -201,7 +201,7 @@ pub struct Cue {
     index: usize,
     angle: f32,
 }
-fn cue(commands: &mut Commands, index: usize, at: Vec2, angle: f32) {
+pub(crate) fn cue(commands: &mut Commands, index: usize, at: Vec2, angle: f32) {
     commands.spawn((Cue { index, at, angle }, SkyLevelOwned));
 }
 mod display;
