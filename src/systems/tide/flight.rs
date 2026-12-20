@@ -98,6 +98,7 @@ pub struct Tide {
     pub(crate) struck: bool,
     last_hit: Option<u32>,
     pub(super) cursor: usize,
+    pub(super) destination: i32,
     pub(super) finish: Option<u32>,
 }
 impl Tide {
@@ -744,12 +745,7 @@ fn advance_clock(s: &mut Tide, level: &mut SkyLevelRuntime, released: bool) {
     }
     let stage = level.stage;
     let index = stage.number() - 1;
-    if level.visiting.is_some()
-        && stage == Stage::DuskCoast
-        && level.voyage.found.len() == 6
-        && level.checkpoint_id >= 1
-        && s.finish.is_none()
-    {
+    if level.mirror_run && level.checkpoint_id >= 1 && s.finish.is_none() {
         s.finish = Some(level.elapsed_ticks);
         level.voyage.best_ticks = Some(
             level

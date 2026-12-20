@@ -907,3 +907,107 @@ fn practice_switches_between_full_duels_and_unlinked_phase_two_on_all_maps() {
         }
     }
 }
+
+#[test]
+fn journal_travel_uses_discovered_lamps_and_keeps_home_gates_and_mirror_times() {
+    use crate::{
+        PauseManager,
+        systems::{tide, ui},
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    for stage in Stage::ALL {
+        for destination in [0, 4] {
+            let mut app = test_app();
+            app.init_asset::<Font>();
+            let (hero, _) = load_arena(&mut app, stage);
+            let w = app.world_mut();
+            w.init_resource::<PauseManager>();
+            w.init_resource::<ButtonInput<KeyCode>>();
+            w.run_system_once(sky_level::spawn_sky_level_world).unwrap();
+            let mut level = w.resource_mut::<SkyLevelRuntime>();
+            level.loading = LoadPhase::Ready;
+            level.player_initialized = true;
+            level.level_ready = true;
+            level.voyage.lamps[stage.number() - 1] = Some(4);
+            level.voyage.found.extend(Relic::ALL);
+            level.voyage.best_ticks = Some(300);
+            let home = CampaignProgress {
+                stage,
+                checkpoint_id: 7,
+                completed_arenas: [1, 2, 4, 5].into(),
+            };
+            let saved = CompleteGameState {
+                campaign: Some(home.clone()),
+                voyage: Some(level.voyage.clone()),
+                ..default()
+            };
+            w.resource_mut::<PauseManager>().pause_game(saved);
+            w.spawn(ui::PauseMenuRoot);
+            let lamp = |w: &mut World, id| {
+                let cell = w
+                    .query::<(&SkyCheckpoint, &GridCoords)>()
+                    .iter(w)
+                    .find(|(l, _)| l.id == id)
+                    .unwrap()
+                    .1;
+                Vec3::new(cell.x as f32 * 32. + 16., cell.y as f32 * 32. + 30., 1.)
+            };
+            let door = lamp(w, 7);
+            w.entity_mut(hero).insert((
+                Transform::from_translation(door),
+                Velocity::default(),
+                PlayerState::default(),
+            ));
+            let mut keys = w.resource_mut::<ButtonInput<KeyCode>>();
+            if destination == 4 {
+                // Cycling back from the start wraps at the last discovery, not the boss.
+                keys.press(KeyCode::ArrowDown);
+            }
+            keys.press(KeyCode::KeyR);
+            w.run_system_once(tide::journal).unwrap();
+            assert!(w.resource::<LoadedGameState>().should_restore);
+            w.run_system_once(sky_level::cleanup_sky_level).unwrap();
+            w.run_system_once(sky_level::spawn_sky_level_world).unwrap();
+            let mut level = w.resource_mut::<SkyLevelRuntime>();
+            level.loading = LoadPhase::Ready;
+            level.level_ready = true;
+            w.run_system_once(sky_level::initialize_player_from_ldtk)
+                .unwrap();
+            let expected = lamp(w, destination);
+            let level = w.resource::<SkyLevelRuntime>();
+            assert_eq!(level.checkpoint_position, expected);
+            assert_eq!(
+                level.mirror_run,
+                stage == Stage::DuskCoast && destination == 0
+            );
+            assert_eq!(level.progress(w.resource::<SkyEncounterState>()), home);
+            assert!(
+                w.resource::<SkyEncounterState>()
+                    .completed_arenas
+                    .is_empty()
+            );
+            w.init_resource::<combat::HitStopState>();
+            w.init_resource::<crate::systems::input::GameInput>();
+            w.entity_mut(hero).insert((
+                ShroudState::default(),
+                AttackAnimationState::default(),
+                LedgeTraversal::default(),
+                SkyMotion::default(),
+                FacingDirection::Right,
+            ));
+            w.run_system_once(tide::step).unwrap();
+            assert_eq!(w.resource::<SkyLevelRuntime>().voyage.best_ticks, Some(300));
+            // Return is always available, even away from a lamp.
+            w.get_mut::<Transform>(hero).unwrap().translation = Vec3::ZERO;
+            w.insert_resource(NextState::<GameState>::Unchanged);
+            w.resource_mut::<PauseManager>().pause_game(default());
+            w.run_system_once(tide::journal).unwrap();
+            let loaded = w.resource::<LoadedGameState>();
+            assert_eq!(loaded.visit, None);
+            assert_eq!(
+                loaded.state.as_ref().unwrap().campaign.as_ref(),
+                Some(&home)
+            );
+        }
+    }
+}

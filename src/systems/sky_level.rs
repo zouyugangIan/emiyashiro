@@ -101,6 +101,10 @@ pub fn spawn_sky_level_world(
     }
     let stage = runtime.stage;
     runtime.voyage.arrive(stage);
+    runtime.mirror_run = runtime.visiting.is_some()
+        && runtime.resume_checkpoint == Some(0)
+        && stage == Stage::DuskCoast
+        && runtime.voyage.found.len() == Relic::ALL.len();
     let spec = stage.spec();
     runtime.loading = LoadPhase::Waiting;
     commands.insert_resource(super::tide::Tide::for_stage(stage));

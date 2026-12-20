@@ -419,7 +419,7 @@ pub fn hud(
         "Jump near the ember   /   Rebound".into()
     } else if tide.wall.is_some() {
         format!("Climb    /    Jump off    /    {key}  Throw")
-    } else if level.visiting.is_some() && v.found.len() == 6 && level.stage == Stage::DuskCoast {
+    } else if level.mirror_run {
         format!(
             "Mirror run   {:.2} s    /    {}",
             tide.finish.unwrap_or(level.elapsed_ticks) as f32 / 60.,

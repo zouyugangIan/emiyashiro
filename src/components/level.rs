@@ -25,6 +25,8 @@ pub struct SkyLevelRuntime {
     pub stage: Stage,
     pub voyage: super::Voyage,
     pub visiting: Option<CampaignProgress>,
+    /// Decided on entry. A later pickup or a shortcut cannot start a timed run.
+    pub mirror_run: bool,
     /// Exists only for this world. Never serialized as campaign progress.
     pub boss_practice: Option<PracticeStart>,
     pub active: bool,
@@ -47,6 +49,7 @@ impl Default for SkyLevelRuntime {
             stage: Stage::default(),
             voyage: default(),
             visiting: None,
+            mirror_run: false,
             active: true,
             boss_practice: None,
             resume_checkpoint: None,

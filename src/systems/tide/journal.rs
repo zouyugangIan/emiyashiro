@@ -54,6 +54,7 @@ pub struct Page;
 pub enum Item {
     Gear(Tool),
     Find(usize),
+    SelectLamp(i32),
     Travel,
     CycleTide,
 }
@@ -121,14 +122,60 @@ fn tile(
         });
 }
 
+/// Lamps are numbered along a linear route. Old saves already remember the
+/// furthest one. Never infer a visit from the stage selection or gear unlocks.
+fn last_lamp(level: &SkyLevelRuntime, index: usize) -> Option<i32> {
+    if level.boss_practice.is_some() || level.visiting.is_some() {
+        return None;
+    }
+    level.voyage.lamps[index].filter(|id| (0..8).contains(id))
+}
+
+fn lamps(parent: &mut ChildSpawnerCommands, kit: &Kit, selected: i32, last: i32) {
+    parent
+        .spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: px(8),
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn(label(&kit.body, "Up / Down    Lantern", 15., MIST));
+            for id in 0..8 {
+                let active = id == selected;
+                let color = if active {
+                    INK
+                } else if id <= last {
+                    GOLD
+                } else {
+                    MIST.with_alpha(0.4)
+                };
+                let mut tile = row.spawn((
+                    Node {
+                        width: px(44),
+                        height: px(32),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    BackgroundColor(if active { GOLD } else { MIST.with_alpha(0.08) }),
+                    children![label(&kit.body, (id + 1).to_string(), 16., color)],
+                ));
+                if id <= last {
+                    tile.insert((Button, Item::SelectLamp(id)));
+                }
+            }
+        });
+}
+
 fn panel(
     parent: &mut ChildSpawnerCommands,
     kit: &Kit,
     art: &Art,
     level: &SkyLevelRuntime,
-    index: usize,
+    tide: &Tide,
     near: bool,
 ) {
+    let index = tide.cursor;
     let v = &level.voyage;
     let picked = Relic::ALL[index];
     let found = v.found.contains(&picked);
@@ -289,6 +336,10 @@ fn panel(
                 14.,
                 MIST,
             ));
+            let destination = last_lamp(level, index).filter(|_| near);
+            if let Some(last) = destination {
+                lamps(p, kit, tide.destination, last);
+            }
             let travel = if level.boss_practice.is_some() {
                 if near {
                     let next = match v.boon {
@@ -302,16 +353,21 @@ fn panel(
                 }
             } else if level.visiting.is_some() {
                 "R    Return to campaign".to_string()
-            } else if near && v.lamps[index].is_some() && index == 0 && v.found.len() == 6 {
+            } else if destination.is_some()
+                && tide.destination == 0
+                && index == 0
+                && v.found.len() == 6
+            {
                 format!(
                     "R    Mirror run   /   Best  {}",
                     v.best_ticks
                         .map_or("--".to_string(), |t| format!("{:.2} s", t as f32 / 60.))
                 )
-            } else if near && v.lamps[index].is_some() {
+            } else if destination.is_some() {
                 format!(
-                    "R    Revisit {} from the start",
-                    Stage::ALL[index].spec().title
+                    "R    Revisit {}    /    Lantern {}",
+                    Stage::ALL[index].spec().title,
+                    tide.destination + 1
                 )
             } else {
                 "Revisit discovered areas from a lantern".to_string()
@@ -375,6 +431,8 @@ pub fn journal(
         .iter()
         .any(|c| point(*c).distance(p.translation.truncate()) <= 104.);
     let mut refresh = old.is_empty();
+    let old_index = tide.cursor;
+    let mut selected = None;
     let mut travel = keys.just_pressed(KeyCode::KeyR);
     let mut cycle = keys.just_pressed(KeyCode::KeyT);
     let mut equip = keys.just_pressed(KeyCode::KeyE);
@@ -398,6 +456,7 @@ pub fn journal(
                 tide.cursor = i;
                 refresh = true;
             }
+            Item::SelectLamp(id) => selected = Some(id),
             Item::Travel => travel = true,
             Item::CycleTide => cycle = true,
         }
@@ -411,6 +470,18 @@ pub fn journal(
         refresh = true;
     }
     let i = tide.cursor;
+    let destination = last_lamp(&level, i).filter(|_| near);
+    if old_index != i {
+        tide.destination = 0;
+    } else if let Some(last) = destination {
+        let delta = keys.just_pressed(KeyCode::ArrowUp) as i32
+            - keys.just_pressed(KeyCode::ArrowDown) as i32;
+        let lamp = selected
+            .unwrap_or(tide.destination + delta)
+            .rem_euclid(last + 1);
+        refresh |= lamp != tide.destination;
+        tide.destination = lamp;
+    }
     if near && let Some(w) = clicked {
         level.voyage.equip(
             w,
@@ -437,21 +508,24 @@ pub fn journal(
         }
         commands
             .entity(parent)
-            .with_children(|root| panel(root, &Kit::new(Some(&server)), &art, &level, i, near));
+            .with_children(|root| panel(root, &Kit::new(Some(&server)), &art, &level, &tide, near));
     }
     if travel
         && level.boss_practice.is_none()
-        && (level.visiting.is_some() || (near && level.voyage.lamps[i].is_some()))
+        && (level.visiting.is_some() || destination.is_some())
     {
         let mut state = snapshot.clone();
         if let Some(home) = &level.visiting {
             state.campaign = Some(home.clone());
             loaded.visit = None;
         } else {
-            loaded.visit = state.campaign.take();
+            let Some(home) = state.campaign.take() else {
+                return;
+            };
+            loaded.visit = Some(home);
             state.campaign = Some(CampaignProgress {
                 stage: Stage::ALL[i],
-                checkpoint_id: 0,
+                checkpoint_id: tide.destination,
                 completed_arenas: default(),
             });
         }
