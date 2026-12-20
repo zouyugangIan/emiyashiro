@@ -3,7 +3,7 @@ use super::{flight::Phase, *};
 use crate::{
     AudioSettings,
     systems::{
-        input::controls::{CombatSettings, Layout},
+        input::{bindings::Binding, controls::CombatSettings},
         ui::theme::*,
     },
 };
@@ -377,11 +377,7 @@ pub fn hud(
     let Ok((player, ledge)) = hero.single() else {
         return;
     };
-    let key = if settings.layout == Layout::Mirror {
-        "V"
-    } else {
-        "H"
-    };
+    let key = settings.keymap().label(Binding::Throw);
     let p = player.translation.truncate();
     let v = &level.voyage;
     for (slot, mut image, mut node) in &mut icons {

@@ -1,5 +1,6 @@
 //! Physical controls end here. A press retains its modifiers until a simulation
 //! step consumes it, even if the player releases the keys between renders.
+use super::bindings::{Binding, KeyMap};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,7 @@ pub enum Layout {
     Standard,
     Mirror,
     Classic,
+    Custom,
 }
 
 impl Layout {
@@ -20,18 +22,10 @@ impl Layout {
             Self::Mirror => {
                 "Arrows Move   Space Jump   Z Light   X Heavy   C Ranged   Shift Step   F Release   G Ultimate"
             }
+            Self::Custom => "Custom keyboard",
             Self::Classic => {
                 "A/D Move   Space Jump   J/Z/L Light   K Heavy   X Ranged   Down + K Ultimate   Ctrl + V Release"
             }
-        }
-    }
-
-    fn keys(self) -> [KeyCode; 5] {
-        use KeyCode::*;
-        match self {
-            Self::Standard => [KeyJ, KeyK, KeyL, KeyU, KeyI],
-            Self::Mirror => [KeyZ, KeyX, KeyC, KeyF, KeyG],
-            Self::Classic => [KeyJ, KeyK, KeyX, KeyV, KeyI],
         }
     }
 }
@@ -49,6 +43,7 @@ pub enum Shake {
 pub struct CombatSettings {
     pub layout: Layout,
     pub shake: Shake,
+    pub custom: KeyMap,
 }
 
 impl CombatSettings {
@@ -135,6 +130,7 @@ impl CombatInput {
 pub struct Controls<'a> {
     pub keys: &'a ButtonInput<KeyCode>,
     pub pad: Option<&'a Gamepad>,
+    pub map: KeyMap,
     pub layout: Layout,
 }
 
@@ -148,22 +144,31 @@ impl Controls<'_> {
     }
 
     pub fn light(&self) -> bool {
-        self.keys.pressed(self.layout.keys()[0])
+        self.keys.pressed(self.map.key(Binding::Light))
             || (self.layout == Layout::Classic
                 && self.keys.any_pressed([KeyCode::KeyZ, KeyCode::KeyL]))
             || self.held(GamepadButton::West)
     }
 
     pub fn ranged(&self) -> bool {
-        self.keys.pressed(self.layout.keys()[2]) || self.held(GamepadButton::East)
+        self.keys.pressed(self.map.key(Binding::Ranged)) || self.held(GamepadButton::East)
     }
 
     pub fn attack(&self, horizontal: i8, down: bool) -> Option<Press> {
         use GamepadButton as Pad;
         use KeyCode::*;
-        let [light, heavy, ranged, release, ultimate] = self.layout.keys();
+        let [light, heavy, ranged, release, ultimate] = [
+            Binding::Light,
+            Binding::Heavy,
+            Binding::Ranged,
+            Binding::Release,
+            Binding::Ultimate,
+        ]
+        .map(|b| self.map.key(b));
         let keys = self.keys;
-        let shift = keys.any_pressed([ShiftLeft, ShiftRight]);
+        let step = self.map.key(Binding::Step);
+        let shift =
+            keys.pressed(step) || (self.layout != Layout::Custom && keys.pressed(ShiftRight));
         let classic = self.layout == Layout::Classic;
         let row = [KeyY, KeyU, KeyI, KeyO, KeyP]
             .into_iter()
@@ -201,7 +206,10 @@ impl Controls<'_> {
             Intent::Ranged
         } else if keys.just_pressed(light) || (classic && keys.any_just_pressed([KeyZ, KeyL])) {
             Intent::Light
-        } else if !classic && keys.any_just_pressed([ShiftLeft, ShiftRight]) {
+        } else if !classic
+            && (keys.just_pressed(step)
+                || (self.layout != Layout::Custom && keys.just_pressed(ShiftRight)))
+        {
             Intent::Step
         } else {
             return None;

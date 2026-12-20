@@ -78,6 +78,6 @@
 | 解放、奥义 | `U` 消耗 5 HP 开启 10 秒 Overedge，期间可用一次 `I`，左右或下方向选择变招 |
 | 暂停与重试 | `Esc` 暂停，失败后 `R` 复活或 `M` 返回菜单 |
 
-设置中可切换经典键位、镜像键位和震屏强度。详见[战斗操作与连段](docs/combat-controls.md)。
+在主菜单或暂停菜单的 Settings 里点击右侧动作，再按新键即可启用 Custom。重复的键会自动交换，Esc 取消本次改键。可随时切回标准、经典或镜像预设，也可独立调节震屏强度。详见[战斗操作与连段](docs/combat-controls.md)。
 
 [开发与关卡维护](docs/development.md) · [稳定性改进优先级](docs/stability-priorities.md) · [角色动画、招式与素材](docs/animation-system.md) · [存储选型与体验改进建议](docs/storage-and-player-experience.md)

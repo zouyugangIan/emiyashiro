@@ -2,6 +2,7 @@
 //!
 //! 包含游戏输入的捕获、状态管理与网络同步。
 
+pub mod bindings;
 pub mod controls;
 use bevy::prelude::*;
 use controls::{CombatInput, CombatSettings, Controls, Intent};
@@ -74,16 +75,24 @@ pub fn update_game_input(
     const JUMP_BUFFER_DURATION: f32 = 0.15;
 
     let current_time = time.elapsed_secs();
+    use bindings::Binding;
+    let defaults = CombatSettings::default();
+    let settings = settings.as_deref().unwrap_or(&defaults);
+    let map = settings.keymap();
+    let custom = settings.layout == controls::Layout::Custom;
     let controls = Controls {
+        map,
         keys: &keyboard_input,
         pad: pads.iter().next(),
-        layout: settings.as_deref().map(|s| s.layout).unwrap_or_default(),
+        layout: settings.layout,
     };
     let stick = controls.pad.map(Gamepad::left_stick).unwrap_or_default();
-    let new_move_left = keyboard_input.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])
+    let new_move_left = keyboard_input.pressed(map.key(Binding::Left))
+        || (!custom && keyboard_input.any_pressed([KeyCode::KeyA, KeyCode::ArrowLeft]))
         || controls.held(GamepadButton::DPadLeft)
         || stick.x < -0.4;
-    let new_move_right = keyboard_input.any_pressed([KeyCode::KeyD, KeyCode::ArrowRight])
+    let new_move_right = keyboard_input.pressed(map.key(Binding::Right))
+        || (!custom && keyboard_input.any_pressed([KeyCode::KeyD, KeyCode::ArrowRight]))
         || controls.held(GamepadButton::DPadRight)
         || stick.x > 0.4;
     let jumps = [
@@ -92,10 +101,14 @@ pub fn update_game_input(
         KeyCode::Space,
         KeyCode::Numpad8,
     ];
-    let new_jump = keyboard_input.any_pressed(jumps) || controls.held(GamepadButton::South);
-    let new_jump_just_pressed =
-        keyboard_input.any_just_pressed(jumps) || controls.edge(GamepadButton::South);
-    let new_crouch = keyboard_input.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown])
+    let new_jump = keyboard_input.pressed(map.key(Binding::Jump))
+        || (!custom && keyboard_input.any_pressed(jumps))
+        || controls.held(GamepadButton::South);
+    let new_jump_just_pressed = keyboard_input.just_pressed(map.key(Binding::Jump))
+        || (!custom && keyboard_input.any_just_pressed(jumps))
+        || controls.edge(GamepadButton::South);
+    let new_crouch = keyboard_input.pressed(map.key(Binding::Down))
+        || (!custom && keyboard_input.any_pressed([KeyCode::KeyS, KeyCode::ArrowDown]))
         || controls.held(GamepadButton::DPadDown)
         || stick.y < -0.5;
 
@@ -148,11 +161,7 @@ pub fn update_game_input(
     game_input.cancel = new_cancel;
     game_input.pause = new_pause;
 
-    let tool = if controls.layout == controls::Layout::Mirror {
-        KeyCode::KeyV
-    } else {
-        KeyCode::KeyH
-    };
+    let tool = map.key(Binding::Throw);
     if online.is_none()
         && game_input.tide.is_none()
         && (keyboard_input.just_pressed(tool) || controls.edge(GamepadButton::LeftTrigger2))

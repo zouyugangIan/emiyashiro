@@ -1,5 +1,6 @@
 //! 设置界面（主菜单 / 暂停菜单共用的音频等选项）
 
+pub mod keyboard;
 use super::input::controls::{CombatSettings, Layout, Shake};
 use crate::resources::{AudioSettings, GameAssets};
 use crate::systems::text_constants::SettingsMenuText;
@@ -152,7 +153,7 @@ pub fn open_settings_overlay(
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Percent(90.0),
+                    width: Val::Px(460.0),
                     min_width: Val::Px(320.0),
                     max_width: Val::Px(460.0),
                     flex_direction: FlexDirection::Column,
@@ -250,7 +251,7 @@ pub fn open_settings_overlay(
                         btn.spawn((
                             Text::new(crate::systems::text_constants::SettingsMenuText::BACK),
                             TextFont {
-                                font: font.into(),
+                                font: font.clone().into(),
                                 font_size: FontSize::Px(18.0),
                                 ..default()
                             },
@@ -258,6 +259,7 @@ pub fn open_settings_overlay(
                         ));
                     });
             });
+            keyboard::panel(root, font);
         });
 }
 
@@ -275,11 +277,17 @@ pub fn cleanup_settings_overlay(
 }
 
 pub fn close_settings_overlay_on_escape(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
+    editors: Query<&keyboard::Editor>,
+    mut keyboard_input: ResMut<ButtonInput<KeyCode>>,
     mut commands: Commands,
     overlay_query: Query<Entity, With<SettingsOverlayRoot>>,
 ) {
-    if keyboard_input.just_pressed(KeyCode::Escape) {
+    if keyboard_input.just_pressed(KeyCode::Escape)
+        && !overlay_query.is_empty()
+        && !editors.iter().any(|e| e.listening.is_some())
+    {
+        // Pause input runs later in the same frame. Close only this layer.
+        keyboard_input.clear_just_pressed(KeyCode::Escape);
         despawn_settings_overlays(&mut commands, overlay_query.iter());
     }
 }
@@ -598,7 +606,8 @@ pub fn combat_options(
                         settings.layout = match settings.layout {
                             Layout::Standard => Layout::Mirror,
                             Layout::Mirror => Layout::Classic,
-                            Layout::Classic => Layout::Standard,
+                            Layout::Classic => Layout::Custom,
+                            Layout::Custom => Layout::Standard,
                         }
                     }
                     CombatOption::Shake => {
@@ -609,15 +618,13 @@ pub fn combat_options(
                         }
                     }
                 }
-                if let Err(err) = settings.save() {
-                    warn!("Failed to save controls: {err}");
-                }
             }
         }
         let label = match option {
             CombatOption::Keys => match settings.layout {
                 Layout::Standard => "Controls     Standard   /   J K L      >",
                 Layout::Mirror => "Controls     Mirror   /   Z X C      >",
+                Layout::Custom => "Controls     Custom      >",
                 Layout::Classic => "Controls     Classic   /   J K X      >",
             },
             CombatOption::Shake => match settings.shake {
@@ -640,6 +647,7 @@ pub fn combat_options(
             Layout::Mirror => {
                 "Z Light    X Heavy    C Ranged    Shift Step\nDown + X Launch / Dive    F Release    G Ultimate"
             }
+            Layout::Custom => "Down + Heavy   Launch / Dive\nStep + Ranged   Shadow Slash",
             Layout::Classic => {
                 "J / Z / L Light    K Heavy    X Ranged    Ctrl + V Release\nDown + K Ultimate    Y U I O P Select move"
             }

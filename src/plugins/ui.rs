@@ -89,11 +89,13 @@ impl Plugin for UiPlugin {
             .add_systems(
                 Update,
                 (
+                    systems::settings_ui::close_settings_overlay_on_escape,
+                    systems::settings_ui::keyboard::edit,
                     systems::settings_ui::combat_options,
+                    systems::settings_ui::keyboard::persist,
                     systems::settings_ui::handle_volume_control_interactions,
                     systems::settings_ui::update_volume_control_display,
                     systems::settings_ui::handle_settings_back_button,
-                    systems::settings_ui::close_settings_overlay_on_escape,
                 )
                     .chain()
                     .in_set(GameSystemSet::UI)

@@ -1,5 +1,6 @@
 use crate::systems::input::{
     GameInput,
+    bindings::Binding,
     controls::{CombatSettings, Layout},
 };
 use crate::{
@@ -292,12 +293,22 @@ pub fn update_game_hud(
     ),
 ) {
     use crate::systems::text_constants::GameHUDText;
-    let layout = controls.as_deref().map(|s| s.layout).unwrap_or_default();
+    let defaults = CombatSettings::default();
+    let controls = controls.as_deref().unwrap_or(&defaults);
+    let layout = controls.layout;
     let fight = duels.iter().find(|(_, enemy)| enemy.is_alive);
     let cleared = encounters
         .as_ref()
         .is_some_and(|e| e.completed_arenas.contains(&BOSS_ARENA));
     for (mut visibility, mut text) in &mut hints {
+        let custom;
+        let tutorial =
+            if layout == Layout::Custom && sky.as_ref().is_none_or(|l| l.elapsed_ticks <= 210) {
+                custom = controls.custom.hint();
+                custom.as_str()
+            } else {
+                layout.hint()
+            };
         let hint = if sky
             .as_deref()
             .is_some_and(|l| l.loading == LoadPhase::Failed)
@@ -327,12 +338,12 @@ pub fn update_game_hud(
             "Lantern lit   /   Respawn point updated"
         } else if let Some(level) = sky.as_ref() {
             match level.elapsed_ticks {
-                0..=210 if level.stage == Stage::DuskCoast => layout.hint(),
+                0..=210 if level.stage == Stage::DuskCoast => tutorial,
                 0..=600 => level.stage.spec().hint,
                 _ => "",
             }
         } else if game_stats.play_time < 8. {
-            layout.hint()
+            tutorial
         } else {
             ""
         };
@@ -422,11 +433,8 @@ pub fn update_game_hud(
                 s.overedge_timer.remaining_secs()
             ));
             if !s.ultimate_used && layout != Layout::Classic {
-                caption.push_str(if layout == Layout::Mirror {
-                    "   G"
-                } else {
-                    "   I"
-                });
+                caption.push_str("   ");
+                caption.push_str(controls.keymap().label(Binding::Ultimate));
             }
         }
         health_text.set_if_neq(Text::new(caption));
