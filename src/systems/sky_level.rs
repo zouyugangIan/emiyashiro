@@ -1,5 +1,7 @@
 //! Runtime bridge between the authored LDtk level and the existing action game.
 
+pub mod ascent;
+
 use std::collections::{BTreeMap, HashSet};
 
 use super::boss::{Arena, BossPart, Deployed, Duel};
@@ -41,6 +43,11 @@ pub(super) fn grid_translation(coords: GridCoords, z: f32) -> Vec3 {
 pub struct StageSelection(pub Stage);
 
 pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelRuntime>) {
+    if runtime.ascent.is_some() {
+        runtime.stage = Stage::RedCanyon;
+        runtime.voyage = Voyage::default();
+        return;
+    }
     runtime.stage = choice.0;
     runtime.voyage = if runtime.boss_practice.is_some() {
         Voyage::practice(choice.0)
@@ -109,7 +116,11 @@ pub fn spawn_sky_level_world(
     runtime.loading = LoadPhase::Waiting;
     commands.insert_resource(super::boss::practice::Attempt::default());
     commands.insert_resource(super::tide::Tide::for_stage(stage));
-    commands.insert_resource(super::tide::Art::load(&asset_server, stage));
+    commands.insert_resource(super::tide::Art::load(
+        &asset_server,
+        stage,
+        runtime.ascent.is_none(),
+    ));
     // Start the actual landing surfaces alongside the map, before large combat
     // atlases and music. Keep them alive until LDtk has emitted its wall cells.
     commands.insert_resource(PlatformArt {
@@ -122,6 +133,10 @@ pub fn spawn_sky_level_world(
         SkyVista,
         SkyLevelOwned,
     ));
+    if runtime.ascent.is_some() {
+        ascent::build(&mut commands, &mut runtime);
+        return;
+    }
     commands.spawn((
         LdtkWorldBundle {
             ldtk_handle: asset_server.load(spec.map).into(),
@@ -212,7 +227,11 @@ pub fn build_merged_sky_colliders(
         return;
     }
     let accent = runtime.stage.spec().accent;
-    for surface in sky_surfaces(&walls.iter().copied().collect()) {
+    for mut surface in sky_surfaces(&walls.iter().copied().collect()) {
+        if runtime.ascent.is_some() && surface.width == runtime.bounds.width() {
+            surface.viaduct = true;
+            surface.can_drop = false;
+        }
         let (image, unit, height) = if surface.viaduct {
             (&art.arch, 128., 126.)
         } else {
@@ -659,6 +678,9 @@ pub fn activate_checkpoints(
     checkpoints: Query<(&SkyCheckpoint, &GridCoords)>,
     mut runtime: ResMut<SkyLevelRuntime>,
 ) {
+    if runtime.ascent.is_some() {
+        return;
+    }
     let Ok((player, health)) = players.single_mut() else {
         return;
     };
@@ -711,7 +733,7 @@ pub fn animate_lanterns(
         .lantern_lit_at
         .map(|tick| level.elapsed_ticks.wrapping_sub(tick));
     let progress = elapsed.unwrap_or(72).min(72) as f32 / 72.;
-    let lit = level.checkpoint_position != level.start_position;
+    let lit = level.ascent.is_some() || level.checkpoint_position != level.start_position;
     for (lamp, mut sprite, mut pose) in &mut lamps {
         let current = lamp.0 == level.checkpoint_id && lit;
         sprite.color = if current || lamp.0 < level.checkpoint_id {
@@ -821,6 +843,10 @@ pub fn setup_victory_ui(
         ("Enter", "M", "Enter or R")
     };
     let (heading, prompt) = match (runtime.boss_practice, stage.next()) {
+        _ if runtime.ascent.is_some() => (
+            "SUMMIT REACHED",
+            format!("{retry}   /   Climb again       {menu}   /   Menu"),
+        ),
         (Some(start), _) => (
             if start == PracticeStart::PhaseTwo {
                 "PHASE II CLEAR"
@@ -870,7 +896,9 @@ pub fn setup_victory_ui(
             let practice = attempt
                 .as_deref()
                 .filter(|_| runtime.boss_practice.is_some());
-            let result = if let Some(run) = practice {
+            let result = if let Some(run) = &runtime.ascent {
+                run.summary()
+            } else if let Some(run) = practice {
                 format!("{}      ·      {}", stage.spec().boss, run.caption())
             } else {
                 format!(
@@ -915,12 +943,19 @@ pub fn setup_victory_ui(
 }
 
 pub fn handle_victory_input(
-    runtime: Res<SkyLevelRuntime>,
+    mut runtime: ResMut<SkyLevelRuntime>,
     input: crate::systems::input::MenuInput,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
     let confirm = input.edge(KeyCode::Enter, GamepadButton::South);
-    if runtime.boss_practice.is_some() && (confirm || input.key(KeyCode::KeyR)) {
+    if runtime.ascent.is_some() && (confirm || input.key(KeyCode::KeyR)) {
+        runtime.ascent = Some(default());
+        runtime.checkpoint_id = 0;
+        runtime.checkpoint_position = runtime.start_position;
+        runtime.elapsed_ticks = 0;
+        runtime.lantern_lit_at = None;
+        next_state.set(GameState::Reviving);
+    } else if runtime.boss_practice.is_some() && (confirm || input.key(KeyCode::KeyR)) {
         NextState::set_if_neq(&mut next_state, GameState::Reviving);
     } else if confirm && runtime.stage.next().is_some() {
         NextState::set_if_neq(&mut next_state, GameState::Playing);
@@ -950,12 +985,18 @@ type CombatEffect = Or<(
 
 pub fn clear_combat_effects(
     mut commands: Commands,
-    runtime: Res<SkyLevelRuntime>,
+    mut runtime: ResMut<SkyLevelRuntime>,
     effects: Query<Entity, CombatEffect>,
     players: Query<Entity, With<Player>>,
 ) {
     commands.insert_resource(super::boss::practice::Attempt::default());
     commands.insert_resource(super::tide::Tide::for_stage(runtime.stage));
+    if let Some(run) = &mut runtime.ascent {
+        if run.ticks != 0 {
+            run.retries += 1;
+        }
+        run.leg_ticks = 0;
+    }
     for player in &players {
         // A new animation component also resets the buffered combo on the next input tick.
         commands
@@ -983,7 +1024,7 @@ pub fn cleanup_sky_level(
     }
     *runtime = SkyLevelRuntime {
         stage: runtime.stage,
-        voyage: if runtime.boss_practice.is_some() {
+        voyage: if runtime.boss_practice.is_some() || runtime.ascent.is_some() {
             Voyage::default()
         } else {
             std::mem::take(&mut runtime.voyage)

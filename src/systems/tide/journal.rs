@@ -431,7 +431,11 @@ pub fn journal(
     (player, lamps): Camp,
     mut was_pad: Local<bool>,
 ) {
-    if !enabled(&level) || !overlay.is_empty() || !matches!(*next, NextState::Unchanged) {
+    if level.ascent.is_some()
+        || !enabled(&level)
+        || !overlay.is_empty()
+        || !matches!(*next, NextState::Unchanged)
+    {
         return;
     }
     let (Ok(parent), Ok(p), Some(snapshot)) = (

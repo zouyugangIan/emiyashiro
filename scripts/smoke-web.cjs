@@ -67,6 +67,20 @@ async function smoke() {
     assert(first.game_state.voyage.id)
     await page.reload()
     await state('Menu')
+    // Cinder Rise supplies its own vertical geometry and must not archive,
+    // overwrite or resume the campaign even on a mid-climb restart.
+    await press('c')
+    await state('Cinder Rise / Lantern 1')
+    await press('Space')
+    await press('Escape')
+    await state('Paused')
+    await press('r')
+    await state('Cinder Rise / Lantern 1')
+    await press('Escape')
+    await state('Paused')
+    await press('q')
+    await state('Menu')
+    assert.deepEqual(await save(),first)
     // The drill uses the same stage without ever touching the campaign slot.
     await press('b')
     await state('Dusk Coast / Boss practice')

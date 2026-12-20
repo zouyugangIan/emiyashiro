@@ -14,14 +14,14 @@ pub struct Art {
     fx: Handle<Image>,
     relics: Handle<Image>,
     weapons: Handle<Image>,
-    map: Handle<LdtkProject>,
+    map: Option<Handle<LdtkProject>>,
     required: Vec<Handle<Image>>,
     waiting: f32,
     retry: u8,
 }
 
 impl Art {
-    pub fn load(server: &AssetServer, stage: Stage) -> Self {
+    pub fn load(server: &AssetServer, stage: Stage, authored: bool) -> Self {
         let image = |path: &'static str| server.load::<Image>(path);
         let mut required = vec![
             stage.spec().vista,
@@ -51,7 +51,7 @@ impl Art {
             fx: image("images/return_tide/fx.png"),
             relics: image("images/return_tide/relics.png"),
             weapons: image("images/return_tide/weapons.png"),
-            map: server.load(stage.spec().map),
+            map: authored.then(|| server.load(stage.spec().map)),
             required: required.into_iter().map(image).collect(),
             waiting: 0.,
             retry: 0,
@@ -104,7 +104,9 @@ pub fn check_loading(
                     server.reload(path.clone());
                 }
             }
-            if !level.level_ready || !level.player_initialized || !server.is_loaded(art.map.id()) {
+            if let Some(map) = &art.map
+                && (!level.level_ready || !level.player_initialized || !server.is_loaded(map.id()))
+            {
                 server.reload(level.stage.spec().map);
             }
             art.waiting = 0.;
@@ -118,9 +120,9 @@ pub fn check_loading(
         art.retry -= 1;
         return;
     }
-    let state = server.load_state(art.map.id());
-    let mut complete = state.is_loaded() && actor.is_some();
-    let mut failed = state.is_failed();
+    let map = art.map.as_ref().map(|map| server.load_state(map.id()));
+    let mut complete = map.as_ref().is_none_or(|s| s.is_loaded()) && actor.is_some();
+    let mut failed = map.is_some_and(|s| s.is_failed());
     for handle in art.images().chain(actor) {
         let state = server.load_state(handle.id());
         complete &= state.is_loaded();
@@ -129,7 +131,15 @@ pub fn check_loading(
     if failed || art.waiting > 45. {
         level.loading = LoadPhase::Failed;
         warn!("Stage {:?} could not finish loading", level.stage);
-    } else if complete && level.level_ready && level.player_initialized && lamps.iter().count() == 8
+    } else if complete
+        && level.level_ready
+        && level.player_initialized
+        && lamps.iter().count()
+            == if level.ascent.is_some() {
+                super::sky_level::ascent::LAMPS
+            } else {
+                8
+            }
     {
         level.loading = LoadPhase::Ready;
     }

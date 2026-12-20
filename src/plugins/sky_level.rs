@@ -104,6 +104,7 @@ impl Plugin for SkyLevelPlugin {
                         .chain(),
                     systems::boss::coast::animate,
                     systems::hazards::draw_vents,
+                    ascent::draw,
                     animate_lanterns,
                 )
                     .in_set(GameSystemSet::Animation)

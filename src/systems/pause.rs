@@ -160,10 +160,9 @@ pub fn handle_pause_input(
         }
         GameState::Paused
             if (keyboard_input.just_pressed(KeyCode::KeyR) || button(GamepadButton::North))
-                && snapshot
-                    .level
-                    .as_ref()
-                    .is_some_and(|level| level.boss_practice.is_some() && level.ready()) =>
+                && snapshot.level.as_ref().is_some_and(|level| {
+                    (level.boss_practice.is_some() || level.ascent.is_some()) && level.ready()
+                }) =>
         {
             pause_manager.clear_pause_state();
             NextState::set_if_neq(&mut next_state, GameState::Reviving);

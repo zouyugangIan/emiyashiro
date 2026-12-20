@@ -446,7 +446,9 @@ pub fn hud(
         let spare = v
             .spare
             .map_or(String::new(), |w| format!("    Down + {key}  {}", w.name()));
-        let menu = if level.boss_practice.is_some() {
+        let menu = if level.ascent.is_some() {
+            format!("{pause}  Pause")
+        } else if level.boss_practice.is_some() {
             format!("{pause}  Practice gear")
         } else {
             format!("{} of 6    {pause}  Journal", v.found.len())

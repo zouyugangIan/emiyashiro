@@ -34,6 +34,7 @@ pub fn setup_pause_menu(
     mut ui: Option<ResMut<SaveLoadUiState>>,
 ) {
     let pad = input.pad_prompts();
+    let ascent = level.as_ref().is_some_and(|l| l.ascent.is_some());
     let practice = level.as_ref().is_some_and(|l| l.boss_practice.is_some());
     let font = |size| TextFont {
         font: assets
@@ -80,9 +81,11 @@ pub fn setup_pause_menu(
                         TextColor(GOLD),
                     ));
                 }
-                if practice || online.is_some() {
+                if ascent || practice || online.is_some() {
                     panel.spawn((
-                        Text::new(if practice {
+                        Text::new(if ascent {
+                            "Cinder Rise   /   Campaign unchanged"
+                        } else if practice {
                             "Practice   /   Campaign unchanged"
                         } else {
                             "Online preview   /   No saves"
@@ -120,7 +123,18 @@ pub fn setup_pause_menu(
                         "Esc   /   Resume"
                     },
                 );
-                if practice {
+                if ascent {
+                    if level.as_ref().is_some_and(|l| l.ready()) {
+                        button(
+                            PauseAction::Restart,
+                            if pad {
+                                "North   /   Retry section"
+                            } else {
+                                "R   /   Retry section"
+                            },
+                        );
+                    }
+                } else if practice {
                     if let Some(start) = level
                         .as_ref()
                         .filter(|l| l.ready())

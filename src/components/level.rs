@@ -19,6 +19,15 @@ pub enum PracticeStart {
     PhaseTwo,
 }
 
+/// Local to one ascent. Never written to a campaign slot.
+#[derive(Debug, Clone, Default)]
+pub struct Ascent {
+    pub ticks: u32,
+    pub leg_ticks: u32,
+    pub retries: u32,
+    pub height: i32,
+}
+
 /// Runtime facts shared by physics, camera, death and checkpoint systems.
 #[derive(Resource, Debug, Clone)]
 pub struct SkyLevelRuntime {
@@ -29,6 +38,7 @@ pub struct SkyLevelRuntime {
     pub mirror_run: bool,
     /// Exists only for this world. Never serialized as campaign progress.
     pub boss_practice: Option<PracticeStart>,
+    pub ascent: Option<Ascent>,
     pub active: bool,
     pub resume_checkpoint: Option<i32>,
     pub elapsed_ticks: u32,
@@ -50,6 +60,7 @@ impl Default for SkyLevelRuntime {
             voyage: default(),
             visiting: None,
             mirror_run: false,
+            ascent: None,
             active: true,
             boss_practice: None,
             resume_checkpoint: None,
@@ -112,7 +123,7 @@ impl SkyLevelRuntime {
             || (self.level_ready && self.player_initialized && self.loading == LoadPhase::Ready)
     }
     pub fn can_save(&self) -> bool {
-        self.ready() && self.boss_practice.is_none()
+        self.ready() && self.boss_practice.is_none() && self.ascent.is_none()
     }
 
     pub fn progress(&self, encounters: &SkyEncounterState) -> CampaignProgress {

@@ -23,10 +23,16 @@ type StartButtonInteractionQuery<'w, 's> = Query<
         &'static mut BackgroundColor,
         Has<PracticeButton>,
         Has<OnlineButton>,
+        Has<AscentButton>,
     ),
     (
         Changed<Interaction>,
-        Or<(With<StartButton>, With<PracticeButton>, With<OnlineButton>)>,
+        Or<(
+            With<StartButton>,
+            With<PracticeButton>,
+            With<OnlineButton>,
+            With<AscentButton>,
+        )>,
     ),
 >;
 type LoadButtonInteractionQuery<'w, 's> = Query<
@@ -46,6 +52,8 @@ type MenuSettingsButtonInteractionQuery<'w, 's> = Query<
 pub struct ContinueRun;
 #[derive(Component)]
 pub struct PracticeButton;
+#[derive(Component)]
+pub struct AscentButton;
 #[derive(Component)]
 pub struct OnlineButton;
 #[derive(Component)]
@@ -588,12 +596,16 @@ pub fn setup_menu(
                     kit.item(n + 1, Glyph::Duel, "Boss Practice", "B"),
                 ));
                 panel.spawn((
+                    AscentButton,
+                    kit.item(n + 2, Glyph::Beacon, "Cinder Rise", "C"),
+                ));
+                panel.spawn((
                     OnlineButton,
-                    kit.item(n + 2, Glyph::Orbit, "Online Preview", ""),
+                    kit.item(n + 3, Glyph::Orbit, "Online Preview", ""),
                 ));
                 panel.spawn((
                     MenuSettingsButton,
-                    kit.item(n + 3, Glyph::Settings, MainMenuText::SETTINGS, ""),
+                    kit.item(n + 4, Glyph::Settings, MainMenuText::SETTINGS, ""),
                 ));
                 characters(panel, &kit);
             });
@@ -705,19 +717,25 @@ pub fn handle_start_button(
     if !settings.is_empty() || !matches!(*next, NextState::Unchanged) {
         return;
     }
+    let mut ascent = keys
+        .as_ref()
+        .is_some_and(|keys| keys.just_pressed(KeyCode::KeyC));
     let mut online = false;
     let mut choice = keys.as_ref().and_then(|keys| {
-        if keys.just_pressed(KeyCode::KeyB) {
+        if ascent {
+            Some(false)
+        } else if keys.just_pressed(KeyCode::KeyB) {
             Some(true)
         } else {
             None
         }
     });
-    for (interaction, mut color, practice, is_online) in &mut buttons {
+    for (interaction, mut color, practice, is_online, is_ascent) in &mut buttons {
         color.0 = match *interaction {
             Interaction::Pressed => {
                 choice = Some(practice);
                 online = is_online;
+                ascent = is_ascent;
                 Color::srgba(0.1, 0.1, 0.1, 0.8)
             }
             Interaction::Hovered => Color::srgba(0.3, 0.3, 0.3, 0.8),
@@ -727,8 +745,9 @@ pub fn handle_start_button(
     }
     let Some(practice) = choice else { return };
     if let Some(level) = run.level.as_deref_mut() {
-        level.boss_practice = practice.then_some(crate::components::PracticeStart::Full);
-    } else if practice {
+        level.boss_practice = practice.then_some(PracticeStart::Full);
+        level.ascent = ascent.then(Ascent::default);
+    } else if practice || ascent {
         return;
     }
     if online {

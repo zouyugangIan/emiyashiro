@@ -99,6 +99,9 @@ fn browser_title(
     let caption = match state.get() {
         GameState::Playing if level.loading == LoadPhase::Failed => "Load failed".to_owned(),
         GameState::Playing if !level.ready() => "Loading".to_owned(),
+        GameState::Playing if level.ascent.is_some() => {
+            format!("Cinder Rise / Lantern {}", level.checkpoint_id + 1)
+        }
         GameState::Playing if let Some(start) = level.boss_practice => format!(
             "{} / {}",
             level.stage.spec().title,

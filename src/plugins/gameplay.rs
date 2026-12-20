@@ -106,6 +106,7 @@ impl Plugin for GameplayPlugin {
                         systems::combat::enemy_projectile_player_collision,
                         systems::combat::player_enemy_collision,
                         systems::hazards::tick_hazards,
+                        systems::sky_level::ascent::tick,
                         systems::death::check_player_fall_death,
                         systems::shirou::shroud_health_drain,
                         systems::combat::apply_damage_events,

@@ -319,6 +319,10 @@ pub fn update_game_hud(
             .is_some_and(|l| l.loading == LoadPhase::Failed)
         {
             "Could not load this area.    R   Retry        M   Main menu"
+        } else if let Some(level) = sky.as_deref()
+            && let Some(run) = &level.ascent
+        {
+            run.hint(level.checkpoint_id)
         } else if let Some((duel, _)) = fight {
             duel.hint()
         } else if cleared && sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
@@ -371,7 +375,13 @@ pub fn update_game_hud(
     // 更新分数显示
     if let Ok(mut score_text) = score_text_query.single_mut() {
         let score = (game_stats.distance_traveled * 10.0) as u32 + game_stats.jump_count * 50;
-        let caption = if sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
+        let caption = if let Some(run) = sky.as_ref().and_then(|l| l.ascent.as_ref()) {
+            format!(
+                "{:.1}s    /    {} retries",
+                run.ticks as f32 / 60.,
+                run.retries
+            )
+        } else if sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
             attempt
                 .as_deref()
                 .map_or_else(|| "Practice".into(), |run| run.caption())
@@ -392,7 +402,11 @@ pub fn update_game_hud(
     }
 
     if let Ok(mut label) = distance_text_query.single_mut() {
-        let caption = if let Some(level) = sky.as_deref().filter(|l| l.active) {
+        let caption = if let Some(level) = sky.as_deref().filter(|l| l.ready())
+            && let Some(run) = &level.ascent
+        {
+            run.status(level.checkpoint_id)
+        } else if let Some(level) = sky.as_deref().filter(|l| l.active) {
             let stage = level.stage;
             let status = match encounters.as_deref().and_then(|e| e.active_arena) {
                 Some(BOSS_ARENA) if fight.is_some_and(|(duel, _)| duel.is_flood_tide()) => {
