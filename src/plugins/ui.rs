@@ -95,6 +95,7 @@ impl Plugin for UiPlugin {
                     systems::settings_ui::keyboard::persist,
                     systems::settings_ui::handle_volume_control_interactions,
                     systems::settings_ui::update_volume_control_display,
+                    systems::settings_ui::mixer::persist,
                     systems::settings_ui::handle_settings_back_button,
                 )
                     .chain()

@@ -1,10 +1,17 @@
 //! 设置界面（主菜单 / 暂停菜单共用的音频等选项）
 
-pub mod keyboard;
 use super::input::controls::{CombatSettings, Layout, Shake};
 use crate::resources::{AudioSettings, GameAssets};
 use crate::systems::text_constants::SettingsMenuText;
 use bevy::prelude::*;
+
+pub mod keyboard;
+pub mod mixer;
+pub use mixer::{
+    VolumeBarFill, VolumeControlState, VolumeDownButton, VolumeIconButton, VolumeIconImage,
+    VolumePercentText, VolumeUpButton, handle_volume_control_interactions,
+    update_volume_control_display,
+};
 
 /// 设置浮层根节点（覆盖在当前界面上方）
 #[derive(Component)]
@@ -18,58 +25,6 @@ pub struct MenuSettingsButton;
 
 #[derive(Component)]
 pub struct SettingsPanelTitle;
-
-#[derive(Component)]
-pub struct VolumeIconButton;
-
-#[derive(Component)]
-pub struct VolumeIconImage;
-
-#[derive(Component)]
-pub struct VolumeDownButton;
-
-#[derive(Component)]
-pub struct VolumeUpButton;
-
-#[derive(Component)]
-pub struct VolumeBarFill;
-
-#[derive(Component)]
-pub struct VolumePercentText;
-
-#[derive(Resource)]
-pub struct VolumeControlState {
-    pub last_audible_volume: f32,
-}
-
-impl Default for VolumeControlState {
-    fn default() -> Self {
-        Self {
-            last_audible_volume: 0.5,
-        }
-    }
-}
-
-type VolumeControlInteractionQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Interaction,
-        &'static mut BackgroundColor,
-        Option<&'static VolumeIconButton>,
-        Option<&'static VolumeDownButton>,
-        Option<&'static VolumeUpButton>,
-    ),
-    (
-        Changed<Interaction>,
-        With<Button>,
-        Or<(
-            With<VolumeIconButton>,
-            With<VolumeDownButton>,
-            With<VolumeUpButton>,
-        )>,
-    ),
->;
 
 mod palette {
     use bevy::prelude::Color;
@@ -86,7 +41,6 @@ mod palette {
     pub const BTN_PRESS: Color = Color::srgba(0.35, 0.24, 0.16, 0.98);
     pub const BTN_BORDER_IDLE: Color = Color::srgba(0.72, 0.58, 0.36, 0.32);
     pub const TRACK: Color = Color::srgba(0.08, 0.09, 0.12, 0.95);
-    pub const TRACK_BORDER: Color = Color::srgba(0.48, 0.50, 0.58, 0.30);
     pub const FILL: Color = Color::srgba(0.95, 0.63, 0.24, 0.96);
     pub const PERCENT: Color = Color::srgba(0.91, 0.90, 0.94, 0.96);
     pub const BACK_IDLE: Color = Color::srgba(0.11, 0.12, 0.15, 0.92);
@@ -108,16 +62,15 @@ pub fn open_settings_overlay_from_resources(
     let volume_muted_icon = game_assets
         .map(|assets| assets.volume_muted_icon.clone())
         .unwrap_or_default();
-    let initial_volume = audio_settings
-        .map(|settings| settings.master_volume)
-        .unwrap_or(1.0);
+    let defaults = AudioSettings::default();
+    let mix = audio_settings.unwrap_or(&defaults);
 
     open_settings_overlay(
         commands,
         font,
         volume_icon,
         volume_muted_icon,
-        initial_volume,
+        mix,
         existing,
     );
 }
@@ -127,14 +80,12 @@ pub fn open_settings_overlay(
     font: Handle<Font>,
     volume_icon: Handle<Image>,
     volume_muted_icon: Handle<Image>,
-    initial_volume: f32,
+    mix: &AudioSettings,
     existing: &Query<(), With<SettingsOverlayRoot>>,
 ) {
     if !existing.is_empty() {
         return;
     }
-
-    let initial_volume = initial_volume.clamp(0.0, 1.0);
 
     commands
         .spawn((
@@ -168,7 +119,7 @@ pub fn open_settings_overlay(
             ))
             .with_children(|panel| {
                 panel.spawn((
-                    Text::new(crate::systems::text_constants::SettingsMenuText::TITLE),
+                    Text::new(SettingsMenuText::TITLE),
                     TextFont {
                         font: font.clone().into(),
                         font_size: FontSize::Px(30.0),
@@ -179,7 +130,7 @@ pub fn open_settings_overlay(
                 ));
 
                 panel.spawn((
-                    Text::new(crate::systems::text_constants::SettingsMenuText::AUDIO_SECTION),
+                    Text::new(SettingsMenuText::AUDIO_SECTION),
                     TextFont {
                         font: font.clone().into(),
                         font_size: FontSize::Px(14.0),
@@ -188,13 +139,7 @@ pub fn open_settings_overlay(
                     TextColor(palette::MUTED_LABEL),
                 ));
 
-                spawn_master_volume_control(
-                    panel,
-                    font.clone(),
-                    volume_icon,
-                    volume_muted_icon,
-                    initial_volume,
-                );
+                mixer::panel(panel, font.clone(), volume_icon, volume_muted_icon, mix);
 
                 for option in [CombatOption::Keys, CombatOption::Shake] {
                     panel.spawn((
@@ -249,7 +194,7 @@ pub fn open_settings_overlay(
                     ))
                     .with_children(|btn| {
                         btn.spawn((
-                            Text::new(crate::systems::text_constants::SettingsMenuText::BACK),
+                            Text::new(SettingsMenuText::BACK),
                             TextFont {
                                 font: font.clone().into(),
                                 font_size: FontSize::Px(18.0),
@@ -317,260 +262,6 @@ pub fn handle_settings_back_button(
             }
         }
     }
-}
-
-pub fn handle_volume_control_interactions(
-    mut interaction_query: VolumeControlInteractionQuery,
-    mut audio_settings: ResMut<AudioSettings>,
-    mut volume_state: ResMut<VolumeControlState>,
-) {
-    const VOLUME_STEP: f32 = 0.1;
-
-    for (interaction, mut color, icon_button, down_button, up_button) in &mut interaction_query {
-        match *interaction {
-            Interaction::Pressed => {
-                if audio_settings.master_volume > 0.0 {
-                    volume_state.last_audible_volume = audio_settings.master_volume.clamp(0.1, 1.0);
-                }
-
-                if icon_button.is_some() {
-                    audio_settings.master_volume = if audio_settings.master_volume > 0.0 {
-                        0.0
-                    } else {
-                        volume_state.last_audible_volume.clamp(VOLUME_STEP, 1.0)
-                    };
-                } else if down_button.is_some() {
-                    audio_settings.master_volume =
-                        (audio_settings.master_volume - VOLUME_STEP).clamp(0.0, 1.0);
-                } else if up_button.is_some() {
-                    audio_settings.master_volume =
-                        (audio_settings.master_volume + VOLUME_STEP).clamp(0.0, 1.0);
-                }
-
-                audio_settings.master_volume = (audio_settings.master_volume * 10.0).round() / 10.0;
-                if audio_settings.master_volume > 0.0 {
-                    volume_state.last_audible_volume = audio_settings.master_volume;
-                }
-                *color = BackgroundColor(palette::BTN_PRESS);
-            }
-            Interaction::Hovered => {
-                *color = BackgroundColor(palette::BACK_HOVER);
-            }
-            Interaction::None => {
-                *color = BackgroundColor(palette::BTN_IDLE);
-            }
-        }
-    }
-}
-
-pub fn update_volume_control_display(
-    audio_settings: Res<AudioSettings>,
-    game_assets: Option<Res<GameAssets>>,
-    mut fill_query: Query<&mut Node, With<VolumeBarFill>>,
-    mut text_query: Query<&mut Text, With<VolumePercentText>>,
-    mut icon_query: Query<&mut ImageNode, With<VolumeIconImage>>,
-) {
-    if !audio_settings.is_changed() {
-        return;
-    }
-
-    let volume = audio_settings.master_volume.clamp(0.0, 1.0);
-    let percent = volume * 100.0;
-
-    for mut node in fill_query.iter_mut() {
-        node.width = Val::Percent(percent);
-    }
-
-    for mut text in text_query.iter_mut() {
-        **text = format!("{percent:.0}%");
-    }
-
-    let Some(assets) = game_assets else {
-        return;
-    };
-    let icon = if volume <= 0.0 {
-        assets.volume_muted_icon.clone()
-    } else {
-        assets.volume_icon.clone()
-    };
-    for mut image in icon_query.iter_mut() {
-        image.image = icon.clone();
-    }
-}
-
-fn spawn_master_volume_control(
-    parent: &mut ChildSpawnerCommands<'_>,
-    font: Handle<Font>,
-    volume_icon: Handle<Image>,
-    volume_muted_icon: Handle<Image>,
-    initial_volume: f32,
-) {
-    let initial_icon = if initial_volume <= 0.0 {
-        volume_muted_icon
-    } else {
-        volume_icon
-    };
-
-    parent
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(14.0),
-                padding: UiRect::all(Val::Px(16.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BackgroundColor(palette::SECTION),
-            BorderColor::all(palette::SECTION_BORDER),
-        ))
-        .with_children(|section| {
-            section.spawn((
-                Text::new(SettingsMenuText::MASTER_VOLUME),
-                TextFont {
-                    font: font.clone().into(),
-                    font_size: FontSize::Px(17.0),
-                    ..default()
-                },
-                TextColor(palette::LABEL),
-            ));
-
-            section
-                .spawn((Node {
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(12.0),
-                    ..default()
-                },))
-                .with_children(|row| {
-                    row.spawn((
-                        Button,
-                        Node {
-                            width: Val::Px(48.0),
-                            height: Val::Px(48.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        BackgroundColor(palette::BTN_IDLE),
-                        BorderColor::all(palette::BTN_BORDER_IDLE),
-                        VolumeIconButton,
-                    ))
-                    .with_children(|btn| {
-                        btn.spawn((
-                            ImageNode::new(initial_icon),
-                            Node {
-                                width: Val::Px(24.0),
-                                height: Val::Px(24.0),
-                                ..default()
-                            },
-                            VolumeIconImage,
-                        ));
-                    });
-
-                    row.spawn((
-                        Node {
-                            flex_grow: 1.0,
-                            min_width: Val::Px(112.0),
-                            height: Val::Px(12.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            align_items: AlignItems::Stretch,
-                            overflow: Overflow::clip(),
-                            ..default()
-                        },
-                        BackgroundColor(palette::TRACK),
-                        BorderColor::all(palette::TRACK_BORDER),
-                    ))
-                    .with_children(|track| {
-                        track.spawn((
-                            Node {
-                                width: Val::Percent(initial_volume * 100.0),
-                                height: Val::Percent(100.0),
-                                ..default()
-                            },
-                            BackgroundColor(palette::FILL),
-                            VolumeBarFill,
-                        ));
-                    });
-
-                    row.spawn((
-                        Text::new(format!("{:.0}%", initial_volume * 100.0)),
-                        TextFont {
-                            font: font.clone().into(),
-                            font_size: FontSize::Px(16.0),
-                            ..default()
-                        },
-                        TextColor(palette::PERCENT),
-                        Node {
-                            width: Val::Px(46.0),
-                            ..default()
-                        },
-                        VolumePercentText,
-                    ));
-
-                    row.spawn((
-                        Button,
-                        Node {
-                            width: Val::Px(48.0),
-                            height: Val::Px(48.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        BackgroundColor(palette::BTN_IDLE),
-                        BorderColor::all(palette::BTN_BORDER_IDLE),
-                        VolumeDownButton,
-                    ))
-                    .with_children(|btn| {
-                        btn.spawn((
-                            Text::new(SettingsMenuText::VOLUME_DOWN),
-                            TextFont {
-                                font: font.clone().into(),
-                                font_size: FontSize::Px(24.0),
-                                ..default()
-                            },
-                            TextColor(palette::TITLE),
-                        ));
-                    });
-
-                    row.spawn((
-                        Button,
-                        Node {
-                            width: Val::Px(48.0),
-                            height: Val::Px(48.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        BackgroundColor(palette::BTN_IDLE),
-                        BorderColor::all(palette::BTN_BORDER_IDLE),
-                        VolumeUpButton,
-                    ))
-                    .with_children(|btn| {
-                        btn.spawn((
-                            Text::new(SettingsMenuText::VOLUME_UP),
-                            TextFont {
-                                font: font.clone().into(),
-                                font_size: FontSize::Px(24.0),
-                                ..default()
-                            },
-                            TextColor(palette::TITLE),
-                        ));
-                    });
-                });
-
-            section.spawn((
-                Text::new(SettingsMenuText::VOLUME_HINT),
-                TextFont {
-                    font: font.into(),
-                    font_size: FontSize::Px(12.0),
-                    ..default()
-                },
-                TextColor(palette::MUTED_LABEL),
-            ));
-        });
 }
 
 #[derive(Component)]

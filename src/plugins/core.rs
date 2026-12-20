@@ -6,8 +6,7 @@ use crate::{
     events::{CameraImpulseEvent, DamageEvent},
     events::{StartLoadGame, StartSaveGame},
     resources::{
-        AudioSettings, AudioStateManager, GameAssets, GameStats, PauseManager, SaveFileManager,
-        SaveManager,
+        AudioStateManager, GameAssets, GameStats, PauseManager, SaveFileManager, SaveManager,
     },
     states::{CharacterSelection, CharacterType, GameState},
     systems,
@@ -19,6 +18,7 @@ pub struct CorePlugin;
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
         systems::interfaces::configure_system_sets(app);
+        systems::settings_ui::mixer::install(app);
         app.init_state::<GameState>()
             .insert_resource(Time::<Fixed>::from_hz(60.0))
             .add_message::<StartSaveGame>()
@@ -27,8 +27,6 @@ impl Plugin for CorePlugin {
             .add_message::<CameraImpulseEvent>()
             .init_resource::<CharacterSelection>()
             .init_resource::<GameStats>()
-            .init_resource::<AudioSettings>()
-            .init_resource::<systems::settings_ui::VolumeControlState>()
             .init_resource::<systems::audio::AudioManager>()
             .init_resource::<SaveManager>()
             .init_resource::<SaveFileManager>()

@@ -141,35 +141,35 @@ mod property_tests {
                 .query_filtered::<Entity, With<VolumeIconButton>>()
                 .iter(app.world())
                 .count(),
-            1
+            3
         );
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<VolumeDownButton>>()
                 .iter(app.world())
                 .count(),
-            1
+            3
         );
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<VolumeUpButton>>()
                 .iter(app.world())
                 .count(),
-            1
+            3
         );
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<VolumeBarFill>>()
                 .iter(app.world())
                 .count(),
-            1
+            3
         );
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<VolumePercentText>>()
                 .iter(app.world())
                 .count(),
-            1
+            3
         );
     }
 

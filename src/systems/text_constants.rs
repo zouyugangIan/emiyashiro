@@ -22,8 +22,7 @@ pub struct SettingsMenuText;
 impl SettingsMenuText {
     pub const TITLE: &'static str = "Settings";
     pub const AUDIO_SECTION: &'static str = "AUDIO";
-    pub const MASTER_VOLUME: &'static str = "Master Volume";
-    pub const VOLUME_HINT: &'static str = "Tap ± buttion to adjusts volume by 10% every step";
+    pub const VOLUME_HINT: &'static str = "Click a speaker to mute or restore that channel.";
     pub const VOLUME_DOWN: &'static str = "-";
     pub const VOLUME_UP: &'static str = "+";
     pub const BACK: &'static str = "Back";
