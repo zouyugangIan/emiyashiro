@@ -1318,13 +1318,15 @@ pub fn player_knife_attack(
     let previous = action
         .as_deref()
         .filter(|a| a.serial == animation.trigger_serial);
-    let press = match (input.combat.queued, press) {
-        (Some(BufferedAction::Throw { .. }), _) | (None, None) => return,
-        (Some(BufferedAction::Attack(first)), _) => {
-            input.combat.queued = None;
-            first
-        }
-        (None, Some(now)) => now,
+    let Some(press) = routes::take_press(
+        &mut input.combat.queued,
+        press,
+        previous,
+        &animation,
+        state,
+        shroud.is_released,
+    ) else {
+        return;
     };
     if press.intent == Intent::Ultimate {
         if !shroud.is_released {
@@ -1342,30 +1344,17 @@ pub fn player_knife_attack(
     let next = routes::resolve(press, state, previous, shroud.is_released, active);
     let style = next.style;
     let step = next.step.min(knife.max_combo_steps.max(1));
-    if active {
-        let elapsed = animation.duration - animation.remaining;
-        let cancel_at = previous.and_then(|a| match (a.style, style) {
-            (GroundLightRow(1 | 2), GroundLightRow(2 | 3) | HeavyRefRow(2 | 5))
-            | (AirComboRow(1 | 2 | 4), AirComboRow(2..=5))
-                if a.connected =>
-            {
-                Some(a.windup + 0.05)
-            }
-            (MobilityRefRow(1..=3), NinjutsuRefRow(4) | MobilityRefRow(4)) => Some(0.10),
-            _ => None,
-        });
-        if cancel_at.is_none_or(|start| elapsed + 1e-6 < start) {
-            let frames = match animation.style {
-                HeavyRefRow(_) | UltimateRefRow(_) | WeaponProjRefRow(_) | NinjutsuRefRow(_) => 8.,
-                _ => 6.,
-            };
-            if cancel_at.is_some()
-                || animation.remaining <= knife.combo_buffer_window_secs.min(frames / 60.) + 1e-6
-            {
-                input.combat.queued = Some(BufferedAction::Attack(press));
-            }
-            return;
-        }
+    if active
+        && !routes::ready(
+            &mut input.combat.queued,
+            press,
+            style,
+            previous,
+            &animation,
+            knife.combo_buffer_window_secs,
+        )
+    {
+        return;
     }
     if press.intent == Intent::Ultimate {
         shroud.ultimate_used = true;

@@ -571,3 +571,74 @@ fn one_blade_catches_only_the_nearest_bolt_and_never_grants_immunity() {
         assert_eq!(app.world().get::<Health>(hero).unwrap().current, 90.);
     }
 }
+
+#[test]
+fn early_followup_waits_for_contact_and_never_fires_on_a_miss_or_guard() {
+    use crate::systems::{
+        boss,
+        combat::action::Action,
+        input::controls::{Intent, Press},
+    };
+    use AttackAnimationStyle::*;
+    for (ground, intent, style, cancel) in [
+        (true, Intent::Light, GroundLightRow(2), 7),
+        (true, Intent::Heavy, HeavyRefRow(2), 7),
+        (true, Intent::Step, MobilityRefRow(1), 7),
+        (false, Intent::Heavy, AirComboRow(5), 8),
+        (false, Intent::Step, MobilityRefRow(1), 8),
+    ] {
+        for outcome in ["hit", "miss", "guard", "deflect"] {
+            let (mut app, hero) = parry_game(ground, 1);
+            app.add_systems(
+                Update,
+                combat::knife_enemy_collision
+                    .after(combat::deflect_bolt)
+                    .before(combat::cleanup_expired_knife_slashes),
+            );
+            if outcome == "deflect" {
+                bolt(&mut app, Vec2::new(84., 16.), Vec2::new(-240., 0.));
+            } else if outcome != "miss" {
+                let target = foe(&mut app, 208., 336., 50);
+                let mut enemy = app.world_mut().entity_mut(target);
+                enemy.insert(Velocity::default());
+                if outcome == "guard" {
+                    enemy.insert(boss::Duel::new(
+                        Stage::DuskCoast,
+                        boss::Arena {
+                            left: 0.,
+                            right: 800.,
+                            floor: 288.,
+                        },
+                        Vec2::new(208., 336.),
+                        Vec2::new(144., 318.),
+                    ));
+                }
+            }
+            // Earliest possible input for the six-tick window, before contact.
+            advance(&mut app, cancel - 6, None);
+            app.world_mut().resource_mut::<GameInput>().combat.pressed = Some(Press {
+                intent,
+                horizontal: -1,
+                down: false,
+                shift: false,
+                classic: false,
+            });
+            advance(&mut app, 1, None);
+            advance(&mut app, 5, Some(1));
+            assert_eq!(app.world().get::<Action>(hero).unwrap().serial, 1);
+            app.update();
+            let action = app.world().get::<Action>(hero).unwrap();
+            if matches!(outcome, "hit" | "deflect") {
+                assert_eq!(
+                    (action.serial, action.style, action.facing),
+                    (2, style, -1.)
+                );
+            } else {
+                advance(&mut app, 25, None);
+                assert_eq!(app.world().get::<Action>(hero).unwrap().serial, 1);
+            }
+            assert!(app.world().resource::<GameInput>().combat.queued.is_none());
+            assert!(app.world().resource::<Tide>().shot.is_none());
+        }
+    }
+}

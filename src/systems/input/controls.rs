@@ -107,6 +107,11 @@ pub struct Press {
 #[derive(Debug, Clone, Copy)]
 pub enum BufferedAction {
     Attack(Press),
+    /// An early cancel request is valid only for the attack about to hit.
+    OnHit {
+        press: Press,
+        serial: u32,
+    },
     Throw {
         direction: i8,
         reserve: bool,

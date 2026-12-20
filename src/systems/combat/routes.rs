@@ -1,8 +1,9 @@
 //! Resolve a single press against the preceding move. Never retain invisible
 //! per-family cursors when changing routes or timing out.
-use super::action::Action;
+use super::{BufferedAction, action::Action};
 use crate::{
     components::{
+        AttackAnimationState,
         AttackAnimationStyle::{self, *},
         PlayerState,
     },
@@ -105,4 +106,96 @@ pub(super) fn resolve(
         })),
         Release | Direct(_) => unreachable!("release and classic shortcuts are handled separately"),
     }
+}
+
+fn hit_cancel(action: &Action, next: AttackAnimationStyle) -> Option<f32> {
+    match (action.style, next) {
+        (GroundLightRow(1 | 2), GroundLightRow(2 | 3) | HeavyRefRow(2 | 5))
+        | (AirComboRow(1 | 2 | 4), AirComboRow(2..=5))
+        | (GroundLightRow(1 | 2) | AirComboRow(1 | 2), MobilityRefRow(1..=3)) => {
+            Some(action.windup + 0.05)
+        }
+        _ => None,
+    }
+}
+
+/// Collision runs after input. Keep an early press conditional until the
+/// cancel point, without letting a whiff leak into the recovery buffer.
+pub(super) fn take_press(
+    slot: &mut Option<BufferedAction>,
+    fresh: Option<Press>,
+    previous: Option<&Action>,
+    animation: &AttackAnimationState,
+    state: &PlayerState,
+    released: bool,
+) -> Option<Press> {
+    match *slot {
+        Some(BufferedAction::Throw { .. }) => None,
+        Some(BufferedAction::Attack(press)) => {
+            *slot = None;
+            Some(press)
+        }
+        Some(BufferedAction::OnHit { press, serial }) => {
+            if animation.is_active()
+                && let Some(a) = previous.filter(|a| a.serial == serial)
+                && let Some(at) =
+                    hit_cancel(a, resolve(press, state, previous, released, true).style)
+            {
+                if animation.duration - animation.remaining + 1e-6 < at {
+                    return None;
+                }
+                if a.connected {
+                    *slot = None;
+                    return Some(press);
+                }
+            }
+            *slot = None;
+            fresh
+        }
+        None => fresh,
+    }
+}
+
+pub(super) fn ready(
+    slot: &mut Option<BufferedAction>,
+    press: Press,
+    next: AttackAnimationStyle,
+    previous: Option<&Action>,
+    animation: &AttackAnimationState,
+    max_buffer: f32,
+) -> bool {
+    let elapsed = animation.duration - animation.remaining;
+    let frames = match animation.style {
+        HeavyRefRow(_) | UltimateRefRow(_) | WeaponProjRefRow(_) | NinjutsuRefRow(_) => 8.,
+        _ => 6.,
+    };
+    let window = max_buffer.min(frames / 60.) + 1e-6;
+    if let Some(a) = previous {
+        let hit = hit_cancel(a, next);
+        let cancel = match (a.style, next) {
+            (MobilityRefRow(1..=3), NinjutsuRefRow(4) | MobilityRefRow(4)) => Some(0.10),
+            _ if a.connected => hit,
+            _ => None,
+        };
+        if let Some(at) = cancel {
+            if elapsed + 1e-6 >= at {
+                return true;
+            }
+            *slot = Some(BufferedAction::Attack(press));
+            return false;
+        }
+        if animation.remaining > window
+            && hit.is_some_and(|at| elapsed < at && at - elapsed <= window)
+        {
+            *slot = Some(BufferedAction::OnHit {
+                press,
+                serial: a.serial,
+            });
+            return false;
+        }
+    }
+    if animation.remaining <= window {
+        *slot = Some(BufferedAction::Attack(press));
+    }
+    false
 }

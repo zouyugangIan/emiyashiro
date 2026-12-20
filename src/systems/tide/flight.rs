@@ -321,7 +321,7 @@ fn next_throw(
     action: Option<&Action>,
 ) -> Option<(f32, bool)> {
     let (direction, reserve, ticks) = match combat.queued {
-        Some(BufferedAction::Attack(_)) => return None,
+        Some(BufferedAction::Attack(_) | BufferedAction::OnHit { .. }) => return None,
         Some(BufferedAction::Throw {
             direction,
             reserve,
