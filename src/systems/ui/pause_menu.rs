@@ -81,7 +81,7 @@ pub fn setup_pause_menu(
                 if practice || online.is_some() {
                     panel.spawn((
                         Text::new(if practice {
-                            "Boss practice   /   No saves"
+                            "Practice   /   Campaign unchanged"
                         } else {
                             "Online preview   /   No saves"
                         }),

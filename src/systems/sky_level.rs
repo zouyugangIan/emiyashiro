@@ -107,6 +107,7 @@ pub fn spawn_sky_level_world(
         && runtime.voyage.found.len() == Relic::ALL.len();
     let spec = stage.spec();
     runtime.loading = LoadPhase::Waiting;
+    commands.insert_resource(super::boss::practice::Attempt::default());
     commands.insert_resource(super::tide::Tide::for_stage(stage));
     commands.insert_resource(super::tide::Art::load(&asset_server, stage));
     // Start the actual landing surfaces alongside the map, before large combat
@@ -810,6 +811,7 @@ pub fn setup_victory_ui(
     asset_server: Res<AssetServer>,
     runtime: Res<SkyLevelRuntime>,
     stats: Res<crate::GameStats>,
+    attempt: Option<Res<super::boss::practice::Attempt>>,
 ) {
     let stage = runtime.stage;
     let (heading, prompt) = match (runtime.boss_practice, stage.next()) {
@@ -859,15 +861,23 @@ pub fn setup_victory_ui(
                 },
                 TextColor(Color::srgb(0.80, 0.96, 1.0)),
             ));
-            parent.spawn((
-                Text::new(format!(
+            let practice = attempt
+                .as_deref()
+                .filter(|_| runtime.boss_practice.is_some());
+            let result = if let Some(run) = practice {
+                format!("{}      ·      {}", stage.spec().boss, run.caption())
+            } else {
+                format!(
                     "{:02}   /   {}      ·      {:02}m {:02}s      ·      {} jumps",
                     stage.number(),
                     stage.spec().title,
                     stats.play_time as u32 / 60,
                     stats.play_time as u32 % 60,
                     stats.jump_count
-                )),
+                )
+            };
+            parent.spawn((
+                Text::new(result),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(28.0),
@@ -875,6 +885,17 @@ pub fn setup_victory_ui(
                 },
                 TextColor(Color::srgb(1.0, 0.82, 0.42)),
             ));
+            if let Some(summary) = practice.and_then(|run| run.summary.as_deref()) {
+                parent.spawn((
+                    Text::new(summary),
+                    TextFont {
+                        font: font.clone().into(),
+                        font_size: FontSize::Px(20.),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.72, 0.94, 0.90)),
+                ));
+            }
             parent.spawn((
                 Text::new(prompt),
                 TextFont {
@@ -927,6 +948,7 @@ pub fn clear_combat_effects(
     effects: Query<Entity, CombatEffect>,
     players: Query<Entity, With<Player>>,
 ) {
+    commands.insert_resource(super::boss::practice::Attempt::default());
     commands.insert_resource(super::tide::Tide::for_stage(runtime.stage));
     for player in &players {
         // A new animation component also resets the buffered combo on the next input tick.

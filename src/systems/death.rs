@@ -171,7 +171,12 @@ pub fn revive_player(
         health.current = health.max;
         shroud.disable_release();
         if let Some(invulnerability) = invulnerability.as_deref_mut() {
-            *invulnerability = if is_sky_level {
+            // Practice rematches have the same opening as the first attempt.
+            *invulnerability = if is_sky_level
+                && sky_level
+                    .as_ref()
+                    .is_some_and(|l| l.boss_practice.is_none())
+            {
                 DamageInvulnerability::new(Protection::Revival)
             } else {
                 default()

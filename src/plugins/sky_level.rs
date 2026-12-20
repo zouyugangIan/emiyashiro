@@ -25,6 +25,8 @@ impl Plugin for SkyLevelPlugin {
             })
             .init_resource::<systems::tide::Tide>()
             .init_resource::<StageSelection>()
+            .init_resource::<systems::boss::practice::Attempt>()
+            .init_resource::<systems::boss::practice::Records>()
             .init_resource::<SkyLevelRuntime>()
             .init_resource::<SkyEncounterState>()
             .register_ldtk_int_cell::<SkyWallCellBundle>(1)
@@ -133,7 +135,10 @@ impl Plugin for SkyLevelPlugin {
                     .run_if(in_state(GameState::Paused))
                     .run_if(not(resource_exists::<systems::network::OnlineRun>)),
             )
-            .add_systems(OnEnter(GameState::Victory), setup_victory_ui)
+            .add_systems(
+                OnEnter(GameState::Victory),
+                (systems::boss::practice::complete, setup_victory_ui).chain(),
+            )
             .add_systems(
                 Update,
                 handle_victory_input.run_if(in_state(GameState::Victory)),

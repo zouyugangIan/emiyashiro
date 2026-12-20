@@ -12,7 +12,7 @@ pub const SKY_LEVEL_START: Vec3 = Vec3::new(144.0, 320.0, 1.0);
 pub const SKY_LEVEL_KILL_Y: f32 = -160.0;
 
 /// Only practice runs select an opening. Campaign saves always use the full duel.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PracticeStart {
     #[default]
     Full,

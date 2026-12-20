@@ -53,6 +53,7 @@ pub enum ChapterText {
     Number,
     Title,
     Line,
+    Records,
 }
 #[derive(Component)]
 pub enum SelectStage {
@@ -85,6 +86,10 @@ pub fn select_stage(
     mut choice: ResMut<StageSelection>,
     mut labels: Query<(&ChapterText, &mut Text)>,
     steps: Query<(&Interaction, &SelectStage), Changed<Interaction>>,
+    (character, records): (
+        Option<Res<CharacterSelection>>,
+        Option<Res<super::boss::practice::Records>>,
+    ),
     mut marks: Query<(&StageMark, &mut ImageNode, &mut UiTransform)>,
     keys: Res<ButtonInput<KeyCode>>,
     settings: Query<(), With<SettingsOverlayRoot>>,
@@ -110,11 +115,19 @@ pub fn select_stage(
         }
     }
     for (kind, mut label) in &mut labels {
-        if choice.is_changed() || label.is_added() {
+        if choice.is_changed()
+            || label.is_added()
+            || character.as_ref().is_some_and(|c| c.is_changed())
+        {
             **label = match kind {
                 ChapterText::Number => chapter_title(choice.0),
                 ChapterText::Title => choice.0.spec().title.into(),
                 ChapterText::Line => choice.0.opening().into(),
+                ChapterText::Records => records
+                    .as_ref()
+                    .zip(character.as_ref())
+                    .map(|(r, c)| r.caption(choice.0, &c.selected_character))
+                    .unwrap_or_default(),
             };
         }
     }
@@ -359,6 +372,7 @@ fn chapter(root: &mut ChildSpawnerCommands, kit: &Kit) {
                 }
                 track.spawn(arrow(1));
             });
+        chapter.spawn((ChapterText::Records, label(&kit.body, "", 16., GOLD)));
     });
 }
 

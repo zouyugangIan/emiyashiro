@@ -216,6 +216,10 @@ impl DamageInvulnerability {
         self.remaining > 0
     }
 
+    pub(crate) fn just_hit(&self) -> bool {
+        self.kind == Protection::Hit && self.remaining == Protection::Hit.ticks()
+    }
+
     pub fn visible_window(&self) -> Option<(Protection, f32)> {
         self.is_active().then(|| {
             (

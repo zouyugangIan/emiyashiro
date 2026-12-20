@@ -109,6 +109,8 @@ impl Plugin for GameplayPlugin {
                         systems::death::check_player_fall_death,
                         systems::shirou::shroud_health_drain,
                         systems::combat::apply_damage_events,
+                        systems::boss::practice::measure
+                            .run_if(resource_exists::<systems::boss::practice::Attempt>),
                     )
                         .chain(),
                 )

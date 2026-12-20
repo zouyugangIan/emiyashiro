@@ -8,6 +8,7 @@ use crate::events::{DamageEvent, DamageSource};
 use bevy::prelude::*;
 
 mod artwork;
+pub mod practice;
 pub use artwork::costume;
 pub mod coast;
 mod visuals;

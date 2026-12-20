@@ -16,11 +16,11 @@ pub(crate) mod web_storage;
 pub use autosave::{Autosaves, autosave_due, save_game};
 pub(crate) use autosave::{SaveStatus, flush_on_exit, poll_autosaves, resume_snapshot};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use codec::calculate_checksum;
+pub(crate) use codec::{atomic_write_file, calculate_checksum};
 pub use io::scan_save_files;
 pub(crate) use tasks::{handle_load_requests, handle_save_requests, poll_save_tasks};
 #[cfg(target_arch = "wasm32")]
-pub(crate) use web_storage::calculate_checksum;
+pub(crate) use web_storage::{atomic_write_file, calculate_checksum};
 
 use bevy::prelude::*;
 use std::path::PathBuf;

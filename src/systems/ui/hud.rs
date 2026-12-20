@@ -280,7 +280,10 @@ pub fn update_game_hud(
     ),
     player_health_query: Query<(&Health, Option<&ShroudState>), With<Player>>,
     (controls, input): (Option<Res<CombatSettings>>, Option<Res<GameInput>>),
-    game_stats: Res<GameStats>,
+    (game_stats, attempt): (
+        Res<GameStats>,
+        Option<Res<crate::systems::boss::practice::Attempt>>,
+    ),
     (sky, encounters): (Option<Res<SkyLevelRuntime>>, Option<Res<SkyEncounterState>>),
     duels: Query<(&Duel, &EnemyState)>,
     (online, net): (
@@ -302,6 +305,8 @@ pub fn update_game_hud(
             "Could not load this area.    R   Retry        M   Main menu"
         } else if let Some((duel, _)) = fight {
             duel.hint()
+        } else if cleared && sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
+            ""
         } else if let Some(start) = sky.as_ref().and_then(|l| l.boss_practice) {
             match start {
                 PracticeStart::Full => {
@@ -345,7 +350,9 @@ pub fn update_game_hud(
     if let Ok(mut score_text) = score_text_query.single_mut() {
         let score = (game_stats.distance_traveled * 10.0) as u32 + game_stats.jump_count * 50;
         let caption = if sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
-            format!("Practice   {:.1}s", game_stats.play_time)
+            attempt
+                .as_deref()
+                .map_or_else(|| "Practice".into(), |run| run.caption())
         } else if online.is_some()
             && let Some(net) = net
         {
