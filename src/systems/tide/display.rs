@@ -386,7 +386,13 @@ pub fn hud(
     let p = player.translation.truncate();
     let v = &level.voyage;
     for (slot, mut image, mut node) in &mut icons {
-        let tool = if slot.0 { v.spare } else { Some(v.main) };
+        let tool = if !v.knows(Skill::Dart) {
+            None
+        } else if slot.0 {
+            v.spare
+        } else {
+            Some(v.main)
+        };
         if let Some(tool) = tool {
             node.display = Display::Flex;
             image.image = art.weapons.clone();
@@ -414,6 +420,10 @@ pub fn hud(
         })
     {
         "Choose one tide for this stage   /   Jump up or run below".into()
+    } else if let Some((skill, _)) = tide.lesson {
+        lessons::prompt(skill, &settings, input.pad_prompts())
+    } else if !v.knows(Skill::Dart) {
+        "Pick up the gold scroll to learn Dart & recall".into()
     } else if let Some((msg, _)) = tide.notice {
         msg.into()
     } else if tide.ember.is_some() {

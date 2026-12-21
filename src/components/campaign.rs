@@ -181,6 +181,69 @@ pub enum Blessing {
     Low,
 }
 
+/// Serialized by name. Changing the route never changes a save's ability IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skill {
+    Dart,
+    Heavy,
+    Chase,
+    Rebound,
+    Ranged,
+    Projection,
+    Climb,
+    Release,
+    Ultimate,
+    Echo,
+}
+
+impl Skill {
+    pub const ALL: [Self; 10] = [
+        Self::Dart,
+        Self::Heavy,
+        Self::Chase,
+        Self::Rebound,
+        Self::Ranged,
+        Self::Projection,
+        Self::Climb,
+        Self::Release,
+        Self::Ultimate,
+        Self::Echo,
+    ];
+
+    /// Bottom-up tile on the authored surface. Visited maps keep the same kit.
+    pub fn site(self) -> (Stage, i32, i32) {
+        use Stage::*;
+        match self {
+            Self::Dart => (DuskCoast, 8, 9),
+            Self::Heavy => (DuskCoast, 54, 9),
+            Self::Chase => (DuskCoast, 173, 10),
+            Self::Rebound => (DuskCoast, 340, 10),
+            Self::Ranged => (TidalStation, 18, 12),
+            Self::Projection => (TidalStation, 517, 13),
+            Self::Climb => (RedCanyon, 31, 11),
+            Self::Release => (SkyCityOfWinds, 456, 17),
+            Self::Ultimate => (MoonCity, 340, 13),
+            Self::Echo => (InvertedHarbor, 54, 9),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dart => "Dart & recall",
+            Self::Heavy => "Heavy strike",
+            Self::Chase => "Chase",
+            Self::Rebound => "Rebound",
+            Self::Ranged => "Ranged attack",
+            Self::Projection => "Projection",
+            Self::Climb => "Wall climb",
+            Self::Release => "Overedge",
+            Self::Ultimate => "Ultimate",
+            Self::Echo => "Echo",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Voyage {
@@ -194,8 +257,22 @@ pub struct Voyage {
     pub lamps: [Option<i32>; 6],
     pub boon: Option<Blessing>,
     pub best_ticks: Option<u32>,
+    /// None preserves the original controls and serialized bytes of old saves.
+    /// Only a fresh campaign starts with an explicit, empty skill book.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub learned: Option<BTreeSet<Skill>>,
 }
 impl Voyage {
+    pub fn knows(&self, skill: Skill) -> bool {
+        self.learned
+            .as_ref()
+            .is_none_or(|book| book.contains(&skill))
+    }
+    pub fn next_skill(&self, stage: Stage) -> Option<Skill> {
+        Skill::ALL
+            .into_iter()
+            .find(|s| s.site().0 == stage && !self.knows(*s))
+    }
     /// Reproduce normal tool handoffs without reading a save or discovering
     /// any travel destinations. Optional relics are available to try on.
     pub fn practice(stage: Stage) -> Self {
@@ -208,6 +285,13 @@ impl Voyage {
     }
 
     pub fn arrive(&mut self, stage: Stage) {
+        if let Some(book) = self.learned.as_mut() {
+            book.extend(
+                Skill::ALL
+                    .into_iter()
+                    .filter(|s| s.site().0.number() < stage.number()),
+            );
+        }
         let old = self.furthest;
         self.furthest = self.furthest.clamp(stage.number(), 6);
         if self.furthest > old && self.furthest >= 2 {

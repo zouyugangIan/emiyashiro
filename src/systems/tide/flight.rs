@@ -75,6 +75,7 @@ pub struct Tide {
     pub(super) lock: u8,
     pub(super) echo: Option<(Vec2, Vec2, u8, f32)>,
     pub(super) trail: Option<(Vec2, Vec2, u8)>,
+    pub(super) lesson: Option<(Skill, u16)>,
     pub(super) notice: Option<(&'static str, u16)>,
     pub(super) clock: u32,
     explained_chase: bool,
@@ -126,6 +127,7 @@ impl Tide {
     ) -> bool {
         !self.spent_chase
             && p.distance(target) <= 352.
+            && level.voyage.knows(Skill::Chase)
             && (level.boss_practice.is_some()
                 || level.voyage.furthest >= 2
                 || arenas.completed_arenas.contains(&1))
@@ -401,6 +403,9 @@ pub fn step(
         input.combat.queued = None;
     }
     advance_clock(s, &mut level, shroud.is_released);
+    if !level.voyage.knows(Skill::Rebound) {
+        s.ember = None;
+    }
     delayed_hits(&mut room, s, &mut level, p);
     if state.is_grounded && !s.chase() && s.wall.is_none() {
         s.landed = s.landed.saturating_add(1);
@@ -692,7 +697,11 @@ pub fn step(
                 {
                     s.seal(&mut level, Relic::Lens);
                 }
-                if shroud.is_released && stage == Stage::InvertedHarbor && !s.used_echo {
+                if shroud.is_released
+                    && stage == Stage::InvertedHarbor
+                    && level.voyage.knows(Skill::Echo)
+                    && !s.used_echo
+                {
                     s.used_echo = true;
                     let wait = if level.voyage.worn.contains(&Relic::Glass) {
                         24
@@ -737,6 +746,9 @@ pub fn step(
 
 fn advance_clock(s: &mut Tide, level: &mut SkyLevelRuntime, released: bool) {
     s.clock = s.clock.wrapping_add(1);
+    if let Some((skill, ticks)) = s.lesson {
+        s.lesson = (ticks > 1).then(|| (skill, ticks - 1));
+    }
     if let Some((_, ticks)) = &mut s.notice {
         *ticks = ticks.saturating_sub(1);
         if *ticks == 0 {
@@ -837,7 +849,7 @@ fn visit_points(
     let stage = level.stage;
     let index = stage.number() - 1;
     let mut rail = None;
-    if level.boss_practice.is_none() && s.clock == 24 {
+    if level.boss_practice.is_none() && s.clock == 24 && level.voyage.next_skill(stage).is_none() {
         s.say(match stage {
             Stage::DuskCoast => "Throw at the gold ring. Move, then recall.",
             Stage::TidalStation => "Wheel pierces two foes   /   Hold Down for the reserve",
@@ -847,11 +859,19 @@ fn visit_points(
             Stage::InvertedHarbor => "Overedge   /   Your first recall echoes after 0.7s",
         });
     }
-    if stage == Stage::DuskCoast && s.clock < 1200 && p.x > 260. && p.x < 355. && s.notice.is_none()
+    if stage == Stage::DuskCoast
+        && level.voyage.knows(Skill::Dart)
+        && s.clock < 1200
+        && p.x > 260.
+        && p.x < 355.
+        && s.notice.is_none()
     {
         s.say("Throw at the ring, jump and recall");
     }
-    if stage == Stage::DuskCoast && room.arenas.completed_arenas.contains(&1) && !s.explained_chase
+    if level.voyage.learned.is_none()
+        && stage == Stage::DuskCoast
+        && room.arenas.completed_arenas.contains(&1)
+        && !s.explained_chase
     {
         s.explained_chase = true;
         s.say("Chase learned   /   Throw again toward a mark to rush in");
@@ -896,6 +916,7 @@ fn visit_points(
             }
             TidePoint::Rail(n)
                 if level.voyage.furthest >= 3
+                    && level.voyage.knows(Skill::Climb)
                     && !grounded
                     && s.wall_wait == 0
                     && s.wall_time < 72 =>

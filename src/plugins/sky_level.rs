@@ -121,6 +121,7 @@ impl Plugin for SkyLevelPlugin {
                 Update,
                 (
                     systems::tide::landmarks,
+                    systems::tide::lessons::animate,
                     systems::tide::missile_art,
                     systems::tide::visuals,
                     systems::tide::hud,

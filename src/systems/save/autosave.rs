@@ -129,13 +129,21 @@ pub fn autosave_due(
     clock.1 += time.delta_secs();
     let previous = resume_snapshot(&saves, Some(&queue)).and_then(|s| s.campaign.as_ref());
     let progress = level.progress(&encounters);
+    // A new voyage earns its first save on a real pickup, not when
+    // selecting a later chapter pre-fills the earlier chapters' abilities.
+    let discovered = !level.voyage.found.is_empty()
+        || level
+            .voyage
+            .learned
+            .as_ref()
+            .is_some_and(|book| book.iter().any(|s| s.site().0 == level.stage));
     let archive_changed = resume_snapshot(&saves, Some(&queue))
         .and_then(|s| s.voyage.as_ref())
-        .map_or(!level.voyage.found.is_empty(), |v| {
+        .map_or(discovered, |v| {
             if v.id == level.voyage.id {
                 v != &level.voyage
             } else {
-                !level.voyage.found.is_empty()
+                discovered
             }
         });
     let changed = previous.is_none_or(|p| *p != progress);

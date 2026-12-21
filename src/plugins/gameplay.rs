@@ -70,6 +70,9 @@ impl Plugin for GameplayPlugin {
                     (
                         systems::sprite_animation::tick_attack_animation_states,
                         systems::player::update_player_facing_from_input,
+                        systems::tide::lessons::learn_and_filter
+                            .run_if(resource_exists::<systems::tide::Tide>)
+                            .run_if(not(resource_exists::<systems::network::OnlineRun>)),
                         systems::shirou::handle_shroud_input,
                         systems::tide::step
                             .run_if(resource_exists::<systems::tide::Tide>)

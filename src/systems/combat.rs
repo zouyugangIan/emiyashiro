@@ -1272,6 +1272,7 @@ pub fn player_knife_attack(
     mut commands: Commands,
     mut player_query: Query<PlayerKnifeAttackItem, With<Player>>,
     reference_vfx_query: Query<(Entity, &AttackReferenceActionVfx)>,
+    level: Option<Res<crate::SkyLevelRuntime>>,
     mut input: ResMut<GameInput>,
     tuning: Option<Res<GameplayTuning>>,
     time: Res<Time>,
@@ -1359,6 +1360,17 @@ pub fn player_knife_attack(
     }
     let next = routes::resolve(press, state, previous, shroud.is_released, active);
     let style = next.style;
+    // A Classic light sequence can resolve to the launcher even without
+    // pressing the heavy key. Keep it on basic strikes until the scroll.
+    let style = if style == GroundLightRow(5)
+        && level
+            .as_deref()
+            .is_some_and(|l| !l.voyage.knows(crate::Skill::Heavy))
+    {
+        GroundLightRow(1)
+    } else {
+        style
+    };
     let step = next.step.min(knife.max_combo_steps.max(1));
     if active
         && !routes::ready(
@@ -1974,7 +1986,10 @@ pub fn apply_damage_events(
         Option<ResMut<super::tide::Tide>>,
         Query<&Transform, With<Player>>,
     ),
-    mut next_state: ResMut<NextState<GameState>>,
+    (mut next_state, level): (
+        ResMut<NextState<GameState>>,
+        Option<Res<crate::SkyLevelRuntime>>,
+    ),
     mut camera_impulse_writer: MessageWriter<CameraImpulseEvent>,
 ) {
     for event in damage_events.read() {
@@ -2027,6 +2042,9 @@ pub fn apply_damage_events(
             if !enemy_state.is_alive
                 && !boss
                 && event.source == DamageSource::Knife
+                && level
+                    .as_deref()
+                    .is_none_or(|l| l.voyage.knows(crate::Skill::Rebound))
                 && let (Some(tide), Some(t), Some(c), Ok(player)) =
                     (tide.as_deref_mut(), pose, body, hero.single())
             {

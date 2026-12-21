@@ -305,6 +305,7 @@ pub fn update_game_hud(
         .is_some_and(|e| e.completed_arenas.contains(&BOSS_ARENA));
     for (mut visibility, mut text) in &mut hints {
         let custom;
+        let basic;
         let pad = device.pad_prompts();
         let tutorial = if pad {
             "South Jump   West Light   North Heavy   East Ranged   RB Step   LB Release   RT Ultimate"
@@ -323,6 +324,11 @@ pub fn update_game_hud(
             && let Some(run) = &level.ascent
         {
             run.hint(level.checkpoint_id)
+        } else if sky.as_ref().is_some_and(|l| {
+            l.stage == Stage::DuskCoast && !l.voyage.knows(Skill::Heavy) && l.elapsed_ticks < 320
+        }) {
+            basic = crate::systems::tide::lessons::basics(controls, pad);
+            basic.as_str()
         } else if let Some((duel, _)) = fight {
             duel.hint()
         } else if cleared && sky.as_ref().is_some_and(|l| l.boss_practice.is_some()) {
@@ -457,9 +463,11 @@ pub fn update_game_hud(
                 "   Overedge {:.1}s",
                 s.overedge_timer.remaining_secs()
             ));
-            if !s.ultimate_used && device.pad_prompts() {
+            let ready =
+                !s.ultimate_used && sky.as_ref().is_none_or(|l| l.voyage.knows(Skill::Ultimate));
+            if ready && device.pad_prompts() {
                 caption.push_str("   RT");
-            } else if !s.ultimate_used && layout != Layout::Classic {
+            } else if ready && layout != Layout::Classic {
                 caption.push_str("   ");
                 caption.push_str(controls.keymap().label(Binding::Ultimate));
             }

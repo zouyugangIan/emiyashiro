@@ -217,6 +217,22 @@ fn panel(
                 kit.divider(header, 48.);
                 header.spawn(label(&kit.body, summary, 16., GOLD));
             });
+            if let Some(book) = &v.learned {
+                let next = v.next_skill(level.stage).map_or_else(
+                    || "All local scrolls found".to_owned(),
+                    |s| format!("Next   /   {}    ·    Tile {}", s.name(), s.site().1),
+                );
+                p.spawn(label(
+                    &kit.body,
+                    format!(
+                        "Techniques   {} / {}      {next}",
+                        book.len(),
+                        Skill::ALL.len()
+                    ),
+                    15.,
+                    GOLD,
+                ));
+            }
             let mode = if near && pad {
                 "At lantern   /   LB   Cycle primary      RB   Cycle reserve"
             } else if near {
@@ -239,7 +255,7 @@ fn panel(
                     } else {
                         ""
                     };
-                    let unlocked = t.stage() <= v.furthest;
+                    let unlocked = t.stage() <= v.furthest && v.knows(Skill::Dart);
                     tile(
                         row,
                         art.weapons.clone(),
@@ -250,7 +266,7 @@ fn panel(
                         } else {
                             format!("Stage {}", t.stage())
                         },
-                        (unlocked, !tag.is_empty()),
+                        (unlocked, unlocked && !tag.is_empty()),
                         kit,
                     );
                 }
@@ -260,7 +276,16 @@ fn panel(
                     ..default()
                 })
                 .with_children(|list| {
-                    list.spawn(label(&kit.body, TECH[v.main as usize], 15., PAPER));
+                    list.spawn(label(
+                        &kit.body,
+                        if v.knows(Skill::Dart) {
+                            TECH[v.main as usize]
+                        } else {
+                            "Find a gold scroll"
+                        },
+                        15.,
+                        PAPER,
+                    ));
                     if let Some(w) = v.spare {
                         list.spawn(label(&kit.body, TECH[w as usize], 15., MIST));
                     }

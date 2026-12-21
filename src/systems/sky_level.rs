@@ -42,7 +42,11 @@ pub(super) fn grid_translation(coords: GridCoords, z: f32) -> Vec3 {
 #[derive(Resource, Default)]
 pub struct StageSelection(pub Stage);
 
-pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelRuntime>) {
+pub fn begin_campaign(
+    choice: Res<StageSelection>,
+    mut runtime: ResMut<SkyLevelRuntime>,
+    online: Option<Res<super::network::OnlineRun>>,
+) {
     if runtime.ascent.is_some() {
         runtime.stage = Stage::RedCanyon;
         runtime.voyage = Voyage::default();
@@ -54,6 +58,7 @@ pub fn begin_campaign(choice: Res<StageSelection>, mut runtime: ResMut<SkyLevelR
     } else {
         Voyage {
             id: chrono::Utc::now().timestamp_micros(),
+            learned: online.is_none().then(default),
             ..default()
         }
     };
@@ -138,6 +143,7 @@ pub fn spawn_sky_level_world(
         ascent::gifts::build(&mut commands, &asset_server);
         return;
     }
+    super::tide::lessons::place(&mut commands, &runtime, &asset_server);
     commands.spawn((
         LdtkWorldBundle {
             ldtk_handle: asset_server.load(spec.map).into(),

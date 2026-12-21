@@ -60,11 +60,13 @@ async function smoke() {
     await press('Escape')
     await state('Dusk Coast / Lantern 1')
     assert(count>=2)
-    await page.keyboard.press('d',{delay:800})
-    await page.waitForFunction(key=>!!localStorage.getItem(key),slot,{timeout:70000})
+    await page.keyboard.down('d')
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.game_state.voyage.learned?.includes('dart'),slot,{timeout:15000})
+    await page.keyboard.up('d')
     const first = await save()
     assert.equal(first.game_state.campaign.stage,'dusk_coast')
     assert(first.game_state.voyage.id)
+    assert.deepEqual(first.game_state.voyage.learned,['dart'])
     await page.reload()
     await state('Menu')
     // Cinder Rise supplies its own vertical geometry and must not archive,
@@ -106,6 +108,7 @@ async function smoke() {
     const continued = await save()
     assert.equal(continued.game_state.voyage.id,first.game_state.voyage.id)
     assert(continued.game_state.play_time>first.game_state.play_time)
+    assert.deepEqual(continued.game_state.voyage.learned,first.game_state.voyage.learned)
     assert.deepEqual(errors,[])
     console.log('Resume verified with a newer snapshot of the same run.')
   } catch (error) {

@@ -146,6 +146,7 @@ pub fn check_loading(
 }
 
 mod flight;
+pub mod lessons;
 pub use flight::{Tide, move_body, step};
 
 fn enabled(level: &SkyLevelRuntime) -> bool {
