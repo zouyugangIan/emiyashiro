@@ -64,15 +64,26 @@ pub fn landmarks(
                 for spare in [false, true] {
                     p.spawn((
                         Node {
+                            display: if spare { Display::None } else { Display::Flex },
                             width: px(30),
                             height: px(30),
                             ..default()
                         },
-                        ImageNode::default(),
+                        ImageNode {
+                            image: art.emblems.clone(),
+                            rect: Some(Emblem::Chapter(level.stage).rect()),
+                            color: level.stage.spec().accent,
+                            ..default()
+                        },
                         Equipped(spare),
                     ));
                 }
-                p.spawn((Readout, label(&kit.body, "", 15., GOLD)));
+                let hint = if level.ascent.is_some() {
+                    "Cinder Rise   /   Climb above the lava"
+                } else {
+                    level.stage.spec().hint
+                };
+                p.spawn((Readout, label(&kit.body, hint, 15., GOLD)));
             });
     }
     for (&kind, &cell) in &anchors {
@@ -385,23 +396,10 @@ pub fn hud(
     let pause = if input.pad_prompts() { "Start" } else { "Esc" };
     let p = player.translation.truncate();
     let v = &level.voyage;
-    for (slot, mut image, mut node) in &mut icons {
-        let tool = if !v.knows(Skill::Dart) {
-            None
-        } else if slot.0 {
-            v.spare
-        } else {
-            Some(v.main)
-        };
-        if let Some(tool) = tool {
-            node.display = Display::Flex;
-            image.image = art.weapons.clone();
-            image.rect = Some(rect(WEAPONS[tool as usize]));
-            image.color = Color::WHITE.with_alpha(if tide.lock > 0 { 0.4 } else { 1. });
-        } else {
-            node.display = Display::None;
-        }
-    }
+    let upcoming = v
+        .next_skill(level.stage)
+        .map(|s| (s, (lessons::center(s).x - p.x) / SKY_LEVEL_GRID as f32));
+    let mut technique = None;
     let message = if ledge.is_hanging() {
         "In or Jump  Climb    /    Away + Jump  Kick off    /    Down  Drop".into()
     } else if let Some(b) = &tide.shot {
@@ -421,9 +419,8 @@ pub fn hud(
     {
         "Choose one tide for this stage   /   Jump up or run below".into()
     } else if let Some((skill, _)) = tide.lesson {
+        technique = Some(skill);
         lessons::prompt(skill, &settings, input.pad_prompts())
-    } else if !v.knows(Skill::Dart) {
-        "Pick up the gold scroll to learn Dart & recall".into()
     } else if let Some((msg, _)) = tide.notice {
         msg.into()
     } else if tide.ember.is_some() {
@@ -454,6 +451,13 @@ pub fn hud(
         run.kit()
     } else if tide.lock > 0 {
         format!("Recovering   {:.1} s", tide.lock as f32 / 60.)
+    } else if arenas.active_arena.is_none()
+        && let Some((skill, distance)) = upcoming.filter(|(_, d)| *d <= 22.)
+    {
+        technique = Some(skill);
+        let tiles = distance.ceil().max(1.) as u32;
+        let unit = if tiles == 1 { "tile" } else { "tiles" };
+        format!("{}   /   {tiles} {unit} ahead", skill.name())
     } else {
         let spare = v
             .spare
@@ -465,6 +469,25 @@ pub fn hud(
         };
         format!("{key}  {}{spare}    /    {menu}", v.main.name())
     };
+    for (slot, mut image, mut node) in &mut icons {
+        let tool = if slot.0 { v.spare } else { Some(v.main) };
+        if let Some(skill) = technique.filter(|_| !slot.0) {
+            node.display = Display::Flex;
+            image.image = art.emblems.clone();
+            image.rect = Some(Emblem::Technique(skill).rect());
+            image.color = GOLD;
+        } else if technique.is_none()
+            && v.knows(Skill::Dart)
+            && let Some(tool) = tool
+        {
+            node.display = Display::Flex;
+            image.image = art.weapons.clone();
+            image.rect = Some(rect(WEAPONS[tool as usize]));
+            image.color = Color::WHITE.with_alpha(if tide.lock > 0 { 0.4 } else { 1. });
+        } else {
+            node.display = Display::None;
+        }
+    }
     for mut text in &mut texts {
         if text.as_str() != message {
             **text = message.clone()

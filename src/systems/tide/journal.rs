@@ -11,9 +11,9 @@ use bevy_ecs_ldtk::prelude::GridCoords;
 
 const CLUES: [&str; 6] = [
     "Above the first diver",
-    "Above the first vent",
+    "On the catwalk past the second vent",
     "On the high shelf",
-    "Over the second wind shaft",
+    "High above the wind shaft at tile 192",
     "At the end of the sign",
     "Under the long gap",
 ];

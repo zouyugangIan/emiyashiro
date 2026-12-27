@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <!-- 32-unit cells. Stage::ALL followed by Skill::ALL. Tint at display time. -->
+  <g fill="none" stroke="white" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">
+    <g id="coast">
+      <path d="M9 10 16 4l7 6H9Zm3 0v6h8v-6M9 16h14m-10 0-2 8m8-8 2 8M3 13l5-1m16 0 5 1M3 26q3 3 7 0t6 0 7 0 6 0"/>
+      <path stroke="none" fill="white" d="m16 19-2 4h4Z"/>
+    </g>
+    <g id="pump" transform="translate(32 0)">
+      <circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="2"/>
+      <path d="M16 14q-6-5 0-10m2 12q5-6 10 0m-12 2q6 5 0 10m-2-12q-5 6-10 0M7 7 5 5m20 2 2-2M7 25l-2 2m20-2 2 2"/>
+    </g>
+    <g id="canyon" transform="translate(64 0)">
+      <circle cx="18" cy="10" r="5"/>
+      <path d="M3 26l7-14 8 14H3Zm12-6 5-1 3-4 6 11h-8M7 19l3 2 3-2M6 8l3 1m16-1 3-1"/>
+    </g>
+    <g id="wind" transform="translate(96 0)">
+      <path d="M14 8 16 4l2 4 3 11H11Zm-5 11h14M14 23q2 3 4 0M3 9l6 3m-5 3 4 2m21-8-6 3m5 3-4 2M16 27v2"/>
+    </g>
+    <g id="moon" transform="translate(0 32)">
+      <path d="M19 4a12 12 0 1 0 9 15A11 11 0 0 1 19 4ZM4 27h24m-16-1v-9h4v9m4 0v-5h4v5"/>
+      <path fill="white" stroke="none" d="m25 4 1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
+    </g>
+    <g id="harbor" transform="translate(32 32)">
+      <circle cx="16" cy="24" r="3.5"/>
+      <path d="M16 20V4M9 17h14M4 12Q6 6 16 4q10 2 12 8m-24 0 5-1m-5 1V7m24 5-5-1m5 1V7"/>
+    </g>
+    <g id="dart" transform="translate(64 32)">
+      <path d="m8 16 10-7 11 7-11 7-10-7Zm0 0h19M4 11l4 5-4 5M3 16h2"/>
+    </g>
+    <g id="heavy" transform="translate(96 32)">
+      <path d="M9 18 20 4h8v8L14 23ZM6 15l11 11m-6-5-6 6m-2-2 4 4"/>
+      <path d="m14 18 10-10" stroke-width="1.25"/>
+    </g>
+    <g id="chase" transform="translate(0 64)">
+      <path d="m6 7 9 9-9 9m10-18 9 9-9 9M3 16h5" stroke-width="2.75"/>
+    </g>
+    <g id="rebound" transform="translate(32 64)">
+      <path d="M5 23q5 4 11 4t11-4M16 21V4m-7 8 7-8 7 8M4 16l4 4m20-4-4 4"/>
+    </g>
+    <g id="ranged" transform="translate(64 64)">
+      <path d="M5 4q27 12 0 24L9 16ZM3 16h26m-5-5 5 5-5 5"/>
+    </g>
+    <g id="projection" transform="translate(96 64)">
+      <path d="M14 20V9l2-6 2 6v11m-7 0h10m-5 0v8M9 17 4 7l6 4m13 6 5-10-6 4M5 21l4 4m18-4-4 4"/>
+    </g>
+    <g id="climb" transform="translate(0 96)">
+      <path d="M22 28V4h6M12 26V6m-7 7 7-7 6 7M23 11h4m-4 6h4m-4 6h4"/>
+    </g>
+    <g id="release" transform="translate(32 96)">
+      <path d="M16 28C7 28 4 19 8 12l3 4Q10 9 17 3q-1 6 4 11l2-5c9 14-2 19-7 19Z"/>
+      <path fill="white" stroke="none" d="m16 16 4 7-4 4-4-4Z"/>
+    </g>
+    <g id="ultimate" transform="translate(64 96)">
+      <path d="M16 3 20 12 29 16 20 20 16 29 12 20 3 16 12 12ZM6 6l3 3m14 0 3-3M6 26l3-3m14 0 3 3"/>
+      <path fill="white" stroke="none" d="m16 11 3 5-3 5-3-5Z"/>
+    </g>
+    <g id="echo" transform="translate(96 96)">
+      <path d="M11 9 5 15l6 6M6 15h10a6 6 0 0 1 0 12h-3M16 5a10 10 0 0 1 10 15M3 8l4-4"/>
+    </g>
+  </g>
+</svg>

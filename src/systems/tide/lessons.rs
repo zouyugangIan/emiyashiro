@@ -8,23 +8,21 @@ use crate::systems::{
         bindings::Binding,
         controls::{BufferedAction, CombatSettings, Intent, Layout, Press},
     },
-    ui::theme::{GOLD, Glyph, INK, PAPER},
+    ui::theme::{Emblem, GOLD, INK, PAPER},
 };
 
 #[derive(Component)]
 pub struct Scroll(Skill);
 
-fn center(skill: Skill) -> Vec2 {
+pub(super) fn center(skill: Skill) -> Vec2 {
     let (_, x, y) = skill.site();
     point(GridCoords::new(x, y)) + Vec2::Y * 25.
 }
 
-pub fn place(commands: &mut Commands, level: &SkyLevelRuntime, server: &AssetServer) {
+pub fn place(commands: &mut Commands, level: &SkyLevelRuntime, server: &AssetServer, art: &Art) {
     if level.voyage.learned.is_none() {
         return;
     }
-    let glyph = Glyph::Book as u32;
-    let origin = Vec2::new((glyph % 4) as f32, (glyph / 4) as f32) * 128.;
     for skill in Skill::ALL {
         if skill.site().0 != level.stage || level.voyage.knows(skill) {
             continue;
@@ -37,10 +35,10 @@ pub fn place(commands: &mut Commands, level: &SkyLevelRuntime, server: &AssetSer
                 Transform::from_translation(pos.extend(0.55)),
                 Visibility::default(),
                 Sprite {
-                    image: server.load("images/ui/glyphs.png"),
+                    image: art.emblems.clone(),
                     color: GOLD,
                     custom_size: Some(Vec2::splat(35.)),
-                    rect: Some(Rect::from_corners(origin, origin + Vec2::splat(128.))),
+                    rect: Some(Emblem::Technique(skill).rect()),
                     ..default()
                 },
             ))
@@ -92,13 +90,13 @@ pub fn animate(
 
 pub(crate) fn basics(settings: &CombatSettings, pad: bool) -> String {
     if pad {
-        return "Stick   Move     South   Jump     West   Light     RB   Step".into();
+        return "Stick   Move     South   Jump     West   Light     RB   Dodge".into();
     }
     let key = |b| settings.keymap().label(b);
     let step = if settings.layout == Layout::Classic {
         String::new()
     } else {
-        format!("     {}   Step", key(Binding::Step))
+        format!("     {}   Dodge", key(Binding::Step))
     };
     format!(
         "{}/{}   Move     {}   Jump     {}   Light{step}",
@@ -216,9 +214,9 @@ pub fn learn_and_filter(
             continue;
         }
         let pos = center(skill);
-        // Leaping over a scroll never strands the run. The next lit
-        // lantern hands it over, including on a checkpoint restore.
-        if hero.distance(pos) <= 52. || level.checkpoint_position.x >= pos.x {
+        // Core techniques are mandatory. Jumping over one or taking a
+        // parallel lane grants it at the same column, before filtering input.
+        if hero.distance(pos) <= 52. || hero.x.max(level.checkpoint_position.x) >= pos.x {
             if let Some(book) = &mut level.voyage.learned {
                 book.insert(skill);
             }
@@ -298,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn first_pickup_grants_on_contact_then_a_lantern_recovers_missed_scrolls() {
+    fn contact_crossing_and_checkpoint_restore_all_teach_skills() {
         let (mut app, id) = player(Stage::DuskCoast);
         app.world_mut().resource_mut::<GameInput>().tide = Some((1, false));
         app.update();
@@ -316,6 +314,17 @@ mod tests {
                 .voyage
                 .next_skill(Stage::DuskCoast),
             Some(Skill::Heavy)
+        );
+        app.world_mut()
+            .get_mut::<Transform>(id)
+            .unwrap()
+            .translation = (center(Skill::Heavy) + Vec2::new(2., 128.)).extend(1.);
+        app.world_mut().resource_mut::<GameInput>().combat.pressed = Some(attack(Intent::Heavy));
+        app.update();
+        assert!(app.world().resource::<GameInput>().combat.pressed.is_some());
+        assert_eq!(
+            app.world().resource::<Tide>().lesson.unwrap().0,
+            Skill::Heavy
         );
         app.world_mut()
             .resource_mut::<SkyLevelRuntime>()

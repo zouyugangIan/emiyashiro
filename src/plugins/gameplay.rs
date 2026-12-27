@@ -69,6 +69,7 @@ impl Plugin for GameplayPlugin {
                 (
                     (
                         systems::sprite_animation::tick_attack_animation_states,
+                        systems::player::update_player_damage_invulnerability,
                         systems::player::update_player_facing_from_input,
                         systems::tide::lessons::learn_and_filter
                             .run_if(resource_exists::<systems::tide::Tide>)
@@ -83,7 +84,6 @@ impl Plugin for GameplayPlugin {
                         systems::sky_level::apply_wind_lifts,
                         systems::player::player_ledge_traversal,
                         systems::player::player_crouch,
-                        systems::player::update_player_damage_invulnerability,
                         systems::player::physics_update_system,
                         systems::tide::move_body
                             .run_if(resource_exists::<systems::tide::Tide>)

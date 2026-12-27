@@ -4,6 +4,7 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>EmiyaShiro</title>
+        <link rel="icon" type="image/svg+xml" href="assets/images/ui/crest.svg" />
         <style>
             html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0a0e1f; }
             canvas { display: block; position: relative; }
@@ -13,6 +14,10 @@
                 background: radial-gradient(ellipse at 50% 100%, #442838, transparent 65%);
             }
             #boot em { font: italic clamp(36px, 5vw, 86px) Georgia, serif; }
+            #boot svg { margin: 0 auto 1rem; width: 84px; height: 84px; }
+            #boot circle { transform-origin: center; animation: orbit 3s linear infinite; }
+            @keyframes orbit { to { transform: rotate(360deg); } }
+            @media (prefers-reduced-motion: reduce) { #boot circle { animation: none; } }
             #status { margin-top: 1.5rem; font: 14px system-ui; color: #fad391; letter-spacing: .12em; }
         </style>
         <link data-trunk rel="rust" data-bin="client" data-wasm-opt="z" data-initializer="boot.js"
@@ -20,12 +25,18 @@
         <link data-trunk rel="copy-dir" href="assets" />
         <!-- Bevy fetches these as bytes. Start the first panorama and menu type during WASM compilation. -->
         <link rel="preload" as="fetch" crossorigin href="assets/images/levels/dusk_coast.png" />
+        <link rel="preload" as="fetch" crossorigin href="assets/images/ui/voyage.png" />
         <link rel="preload" as="fetch" crossorigin href="assets/fonts/Lato-Semibold.ttf" />
         <link rel="preload" as="fetch" crossorigin href="assets/fonts/LiberationSerif-Regular.ttf" />
         <link rel="preload" as="fetch" crossorigin href="assets/fonts/LiberationSerif-Italic.ttf" />
     </head>
     <body>
         <div id="boot">
+            <svg viewBox="-10 -10 84 84" aria-hidden="true">
+                <use href="assets/images/ui/crest.svg#crest" />
+                <circle cx="32" cy="32" r="38" fill="none" stroke="#fad391"
+                        stroke-width="2" stroke-dasharray="58 9 8 44.38" />
+            </svg>
             <em>Heaven’s Feel</em>
             <div id="status" role="status">Loading…</div>
             <noscript>Enable JavaScript to run EmiyaShiro.</noscript>

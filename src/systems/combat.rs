@@ -94,6 +94,7 @@ type PlayerKnifeAttackItem<'a> = (
     &'a mut AttackAnimationState,
     Option<&'a mut action::Action>,
     Option<&'a LedgeTraversal>,
+    Option<&'a mut DamageInvulnerability>,
 );
 
 type PlayerProjectileItem<'a> = (
@@ -1301,6 +1302,7 @@ pub fn player_knife_attack(
         mut animation,
         mut action,
         traversal,
+        guard,
     )) = player_query.single_mut()
     else {
         input.combat.queued = None;
@@ -1411,6 +1413,13 @@ pub fn player_knife_attack(
         facing.copied().unwrap_or_default().sign()
     };
     animation.trigger_with_style(duration, stable_player_visual_style(style));
+    // Only an accepted step grants protection. The follow-up kick reuses
+    // the slide's animation, so check the actual move before remapping.
+    if matches!(style, MobilityRefRow(1..=3))
+        && let Some(mut guard) = guard
+    {
+        guard.begin_step();
+    }
     let serial = animation.trigger_serial;
     apply_attack_movement(&mut velocity, state, step, facing, style);
     if !press.classic
@@ -2005,6 +2014,11 @@ pub fn apply_damage_events(
 
             if is_hostile_damage && let Ok(mut guard) = player_guard_query.get_mut(event.target) {
                 if guard.is_active() {
+                    if guard.dodging()
+                        && let Some(tide) = tide.as_deref_mut()
+                    {
+                        tide.on_dodge();
+                    }
                     continue;
                 }
                 *guard = DamageInvulnerability::new(Protection::Hit);

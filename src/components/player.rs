@@ -183,6 +183,7 @@ pub enum Protection {
     #[default]
     Hit,
     Revival,
+    Step,
 }
 
 impl Protection {
@@ -190,6 +191,7 @@ impl Protection {
         match self {
             Self::Hit => 27,     // 0.45 s at 60 Hz
             Self::Revival => 75, // 1.25 s
+            Self::Step => 8,
         }
     }
 }
@@ -210,6 +212,16 @@ impl DamageInvulnerability {
 
     pub fn tick(&mut self) {
         self.remaining = self.remaining.saturating_sub(1);
+    }
+
+    pub(crate) fn begin_step(&mut self) {
+        if self.remaining < Protection::Step.ticks() {
+            *self = Self::new(Protection::Step);
+        }
+    }
+
+    pub(crate) fn dodging(&self) -> bool {
+        self.is_active() && self.kind == Protection::Step
     }
 
     pub fn is_active(&self) -> bool {

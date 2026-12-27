@@ -8,7 +8,7 @@ const http = require('node:http')
 const {once} = require('node:events')
 const dist = path.resolve(__dirname, '../dist')
 const mime = {'.wasm':'application/wasm','.html':'text/html','.js':'text/javascript',
-  '.png':'image/png','.ogg':'audio/ogg','.ttf':'font/ttf','.ldtk':'application/json'}
+  '.png':'image/png','.svg':'image/svg+xml','.ogg':'audio/ogg','.ttf':'font/ttf','.ldtk':'application/json'}
 const server = http.createServer((req,res)=>{
   const name = new URL(req.url,'http://localhost').pathname
   const file = path.resolve(dist, name==='/'?'index.html':'.'+name)

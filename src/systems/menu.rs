@@ -147,8 +147,12 @@ pub fn select_stage(
     for (mark, mut image, mut transform) in &mut marks {
         if choice.is_changed() || image.is_added() {
             let chosen = mark.0 == choice.0;
-            image.color = if chosen { GOLD } else { PAPER.with_alpha(0.65) };
-            transform.scale = Vec2::splat(if chosen { 1.1 } else { 0.52 });
+            image.color = if chosen {
+                mark.0.spec().accent
+            } else {
+                PAPER.with_alpha(0.65)
+            };
+            transform.scale = Vec2::splat(if chosen { 1.2 } else { 0.78 });
         }
     }
 }
@@ -380,7 +384,10 @@ fn chapter(root: &mut ChildSpawnerCommands, kit: &Kit) {
                             justify_content: JustifyContent::Center,
                             ..default()
                         },
-                        children![(StageMark(stage), kit.icon(Glyph::Beacon, 28., GOLD))],
+                        children![(
+                            StageMark(stage),
+                            kit.emblem(Emblem::Chapter(stage), 28., GOLD)
+                        )],
                     ));
                 }
                 track.spawn(arrow(1));

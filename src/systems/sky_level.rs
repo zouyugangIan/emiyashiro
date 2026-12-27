@@ -121,17 +121,11 @@ pub fn spawn_sky_level_world(
     runtime.loading = LoadPhase::Waiting;
     commands.insert_resource(super::boss::practice::Attempt::default());
     commands.insert_resource(super::tide::Tide::for_stage(stage));
-    commands.insert_resource(super::tide::Art::load(
-        &asset_server,
-        stage,
-        runtime.ascent.is_none(),
-    ));
-    // Start the actual landing surfaces alongside the map, before large combat
-    // atlases and music. Keep them alive until LDtk has emitted its wall cells.
-    commands.insert_resource(PlatformArt {
-        arch: asset_server.load("images/levels/viaduct.png"),
-        shelf: asset_server.load("images/levels/folk/ledges.png"),
-    });
+    let art = super::tide::Art::load(&asset_server, stage, runtime.ascent.is_none());
+    if runtime.ascent.is_none() {
+        super::tide::lessons::place(&mut commands, &runtime, &asset_server, &art);
+    }
+    commands.insert_resource(art);
     commands.spawn((
         Sprite::from_image(asset_server.load(spec.vista)),
         Transform::from_xyz(0., 0., -50.),
@@ -143,7 +137,6 @@ pub fn spawn_sky_level_world(
         ascent::gifts::build(&mut commands, &asset_server);
         return;
     }
-    super::tide::lessons::place(&mut commands, &runtime, &asset_server);
     commands.spawn((
         LdtkWorldBundle {
             ldtk_handle: asset_server.load(spec.map).into(),
@@ -215,16 +208,23 @@ pub(crate) fn sky_surfaces(cells: &HashSet<GridCoords>) -> Vec<SkySurface> {
     surfaces
 }
 
-#[derive(Resource)]
-pub struct PlatformArt {
-    arch: Handle<Image>,
-    shelf: Handle<Image>,
+// Atlas bounds and road proportions. Short, thin ledges mean drop-through
+// platforms. The continuous road uses the same material on deeper supports.
+fn platform_art(stage: Stage) -> (Rect, f32, f32) {
+    match stage {
+        Stage::DuskCoast => (Rect::new(32., 145., 738., 294.), 288., 130.),
+        Stage::TidalStation => (Rect::new(796., 145., 1507., 282.), 240., 116.),
+        Stage::RedCanyon => (Rect::new(28., 444., 741., 612.), 336., 164.),
+        Stage::SkyCityOfWinds => (Rect::new(796., 445., 1509., 624.), 268., 138.),
+        Stage::MoonCity => (Rect::new(28., 748., 741., 911.), 320., 124.),
+        Stage::InvertedHarbor => (Rect::new(795., 746., 1510., 930.), 256., 156.),
+    }
 }
 
 pub fn build_merged_sky_colliders(
     mut commands: Commands,
-    art: Res<PlatformArt>,
-    (assets, decor): (Res<AssetServer>, Option<Res<super::tide::Art>>),
+    art: Res<super::tide::Art>,
+    assets: Res<AssetServer>,
     walls: Query<&GridCoords, (With<SkyWallCell>, Without<SkyHazardCell>)>,
     hazards: Query<&GridCoords, With<SkyHazardCell>>,
     winds: Query<&GridCoords, With<SkyWindCell>>,
@@ -234,15 +234,19 @@ pub fn build_merged_sky_colliders(
         return;
     }
     let accent = runtime.stage.spec().accent;
+    let (deck, road_span, support_height) = platform_art(runtime.stage);
+    let n = runtime.stage.number() - 1;
+    let origin = Vec2::new((n % 3) as f32 * 512., if n < 3 { 43. } else { 509. });
+    let bracket = Rect::from_corners(origin, origin + Vec2::new(512., 468.));
     for mut surface in sky_surfaces(&walls.iter().copied().collect()) {
         if runtime.ascent.is_some() && surface.width == runtime.bounds.width() {
             surface.viaduct = true;
             surface.can_drop = false;
         }
-        let (image, unit, height) = if surface.viaduct {
-            (&art.arch, 128., 126.)
+        let (unit, height) = if surface.viaduct {
+            (road_span, road_span * deck.height() / deck.width())
         } else {
-            (&art.shelf, 196., 40.)
+            (196., 40.)
         };
         let count = (surface.width / unit).round().max(1.) as usize;
         let span = surface.width / count as f32;
@@ -266,43 +270,22 @@ pub fn build_merged_sky_colliders(
                 ));
                 for i in 0..count {
                     let x = (i as f32 + 0.5) * span - surface.width * 0.5;
-                    if surface.viaduct
-                        && i % 3 == 1
-                        && let Some(art) = decor.as_ref()
-                    {
-                        let n = runtime.stage.number() - 1;
-                        let origin =
-                            Vec2::new((n % 3) as f32 * 512., if n < 3 { 43. } else { 509. });
+                    // Straddle the joints without extending past either bank.
+                    if surface.viaduct && i > 0 {
                         parent.spawn((
                             Sprite {
                                 image: art.brackets.clone(),
-                                rect: Some(Rect::from_corners(
-                                    origin,
-                                    origin + Vec2::new(512., 468.),
-                                )),
-                                custom_size: Some(Vec2::new(101., 92.)),
+                                rect: Some(bracket),
+                                custom_size: Some(Vec2::new(support_height * 1.1, support_height)),
                                 ..default()
                             },
-                            Transform::from_xyz(x, 4. - 60., 0.2),
+                            Transform::from_xyz(x - span * 0.5, -support_height * 0.5, -0.1),
                         ));
                     }
-                    let crop = if surface.viaduct {
-                        None
-                    } else {
-                        let [l, t, r, b] = [
-                            [32., 145., 738., 294.],
-                            [796., 145., 1507., 282.],
-                            [28., 444., 741., 612.],
-                            [796., 445., 1509., 624.],
-                            [28., 748., 741., 911.],
-                            [795., 746., 1510., 930.],
-                        ][runtime.stage.number() - 1];
-                        Some(Rect::new(l, t, r, b))
-                    };
                     parent.spawn((
                         Sprite {
-                            image: image.clone(),
-                            rect: crop,
+                            image: art.ledges.clone(),
+                            rect: Some(deck),
                             custom_size: Some(Vec2::new(span, height)),
                             ..default()
                         },

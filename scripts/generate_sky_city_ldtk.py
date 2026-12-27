@@ -344,7 +344,7 @@ def windheart_plan() -> LevelPlan:
             (168, 172, 24), (177, 181, 27), (186, 190, 30),
             (195, 200, 33), (204, 211, 36),
         ],
-        winds=[(164, 12, 27), (192, 14, 34), (223, 11, 19), (253, 11, 19),
+        winds=[(6, 9, 17), (164, 12, 27), (192, 14, 34), (223, 11, 19), (253, 11, 19),
                (319, 12, 22), (351, 11, 21), (356, 10, 17), (372, 10, 17)],
         hazards=[
             (52, 14), (53, 14),
@@ -418,6 +418,63 @@ LAYOUTS = {
     ),
 }
 
+# Offsets from the centre. Consecutive landings overlap by at least two
+# columns, so lifts, rails and chase marks are shortcuts, never requirements.
+CHAPTER_ROOMS = {
+    # The two vents cover opposite ends of the stacked pipe runs.
+    "Tidal_Station": RoomLayout(
+        decks=((-11, 5, 3), (2, 10, 6), (-6, 9, 9), (-10, -3, 12)),
+        slots=((-6, 0, 128.), (6, 6, 128.), (-7, 12, 128.)),
+        sockets=((8, 7), (-4, 10)),
+        hazards=((-2, 3), (4, 9)),
+    ),
+    # Climb the cliff straight ahead, with a high perch above the exit.
+    "Red_Canyon": RoomLayout(
+        decks=((-10, -4, 4), (-6, 0, 7), (-2, 5, 11), (3, 10, 14)),
+        slots=((-8, 0, 128.), (-3, 7, 96.), (7, 14, 128.)),
+        sockets=((-4, 8), (5, 15)),
+    ),
+    # The central chimney bypasses a tight staircase on one side.
+    "Windheart_Sky_City": RoomLayout(
+        decks=((-11, -6, 4), (-8, -3, 7), (-10, -5, 11), (-7, -2, 14)),
+        slots=((6, 0, 160.), (-5, 7, 96.), (-4, 14, 96.), (-9, 4, 64.)),
+        sockets=((4, 6), (-3, 15)),
+        winds=((-1, 0, 14),),
+    ),
+    # Two long rooftops joined by narrow, offset fire escapes.
+    "Moon_City": RoomLayout(
+        decks=((-4, 2, 3), (-10, 4, 6), (-3, 3, 9), (1, 11, 12)),
+        slots=((7, 0, 160.), (-7, 6, 128.), (6, 12, 160.)),
+        sockets=((-6, 7), (8, 13)),
+        hazards=((-4, 6),),
+    ),
+    # Drop down the centre of a pair of overlapping shelves or ride
+    # the far current up to the guarded end of the upper reflection.
+    "Inverted_Harbor": RoomLayout(
+        decks=((2, 8, 3), (-8, 7, 6), (-9, -4, 9), (-7, 8, 12)),
+        slots=((-5, 0, 160.), (-1, 6, 160.), (5, 12, 128.)),
+        sockets=((6, 4), (-6, 10)),
+        winds=((9, 0, 12),),
+        hazards=((0, 12),),
+    ),
+}
+
+
+def chapter_room(stage: str, arena: int, span: int, count: int) -> RoomLayout:
+    layout = CHAPTER_ROOMS[stage]
+    # Reverse the second visit. On the last visit shift the route one
+    # column toward the exit, keeping the landings inside the gate posts.
+    def x(offset):
+        return span // 2 + (1 if arena == 6 else 0) + (-offset if arena == 4 else offset)
+
+    return RoomLayout(
+        decks=tuple((min(x(a), x(b)), max(x(a), x(b)), h) for a, b, h in layout.decks),
+        slots=tuple((x(dx), h, patrol) for dx, h, patrol in layout.slots[:count]),
+        sockets=tuple((x(dx), h) for dx, h in layout.sockets),
+        winds=tuple((min(x(dx), x(dx + 1)), lo, hi) for dx, lo, hi in layout.winds),
+        hazards=tuple((x(dx), h) for dx, h in layout.hazards),
+    )
+
 
 def combat_rooms(plan: LevelPlan) -> None:
     """Keep the spiral as the default and allow individually authored routes."""
@@ -426,7 +483,10 @@ def combat_rooms(plan: LevelPlan) -> None:
     for i, ((left, right, arena), pack) in enumerate(zip(rooms, FORMATIONS[stage], strict=True)):
         floor = next(y for a, b, y, _ in plan.islands if a <= left < right <= b)
         span = right - left
-        layout = LAYOUTS.get((stage, arena)) or spiral(stage, i, arena, span)
+        if arena in (1, 4, 6) and stage in CHAPTER_ROOMS:
+            layout = chapter_room(stage, arena, span, len(pack))
+        else:
+            layout = LAYOUTS.get((stage, arena)) or spiral(stage, i, arena, span)
         for a, b, rise in layout.decks:
             if not 0 < a < b < span:
                 raise ValueError(f"deck outside {stage} arena {arena}")

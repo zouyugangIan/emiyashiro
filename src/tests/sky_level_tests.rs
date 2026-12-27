@@ -1000,7 +1000,11 @@ mod traversal {
                 steps.sort_by(|a, b| a.top.total_cmp(&b.top));
                 assert!((4..=5).contains(&steps.len()));
                 let center = |s: &sky_level::SkySurface| s.left + s.width * 0.5;
-                let staircase = stage == Stage::DuskCoast && arena == 5;
+                let staircase = if stage == Stage::DuskCoast {
+                    arena == 5
+                } else {
+                    matches!(arena, 1 | 4 | 6)
+                };
                 let first = center(steps[0]);
                 let turn = center(steps[steps.len() - 2]);
                 if !staircase {

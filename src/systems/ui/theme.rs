@@ -1,5 +1,8 @@
 //! Shared typography, line art and input for the title and pause screens.
-use crate::systems::settings_ui::SettingsOverlayRoot;
+use crate::{
+    components::{Skill, Stage},
+    systems::settings_ui::SettingsOverlayRoot,
+};
 use bevy::prelude::*;
 use bevy::ui::widget::NodeImageMode;
 
@@ -39,11 +42,35 @@ pub enum Glyph {
     Return = 15,
 }
 
+pub const EMBLEMS: &str = "images/ui/voyage.png";
+
+/// art/ui/voyage.svg uses the same four-column grid as the menu sheet.
+pub enum Emblem {
+    Chapter(Stage),
+    Technique(Skill),
+}
+
+impl Emblem {
+    pub fn rect(self) -> Rect {
+        let index = match self {
+            Self::Chapter(stage) => stage.number() - 1,
+            Self::Technique(skill) => Stage::ALL.len() + skill as usize,
+        };
+        cell(index)
+    }
+}
+
+fn cell(index: usize) -> Rect {
+    let origin = Vec2::new((index % 4) as f32, (index / 4) as f32) * 128.;
+    Rect::from_corners(origin, origin + Vec2::splat(128.))
+}
+
 pub struct Kit {
     pub body: Handle<Font>,
     pub serif: Handle<Font>,
     pub italic: Handle<Font>,
     sheet: Handle<Image>,
+    emblems: Handle<Image>,
     dial: Handle<Image>,
 }
 
@@ -56,23 +83,38 @@ impl Kit {
             serif: font("fonts/LiberationSerif-Regular.ttf"),
             italic: font("fonts/LiberationSerif-Italic.ttf"),
             sheet: image("images/ui/glyphs.png"),
+            emblems: image(EMBLEMS),
             dial: image("images/ui/astrolabe.png"),
         }
     }
 
     pub fn glyph(&self, glyph: Glyph, tint: Color) -> ImageNode {
-        let index = glyph as usize;
-        let origin = Vec2::new((index % 4) as f32, (index / 4) as f32) * 128.;
         ImageNode {
             image: self.sheet.clone(),
             color: tint,
             image_mode: NodeImageMode::Stretch,
-            rect: Some(Rect::from_corners(origin, origin + Vec2::splat(128.))),
+            rect: Some(cell(glyph as usize)),
             ..default()
         }
     }
 
     pub fn icon(&self, glyph: Glyph, size: f32, tint: Color) -> impl Bundle {
+        Self::square(self.glyph(glyph, tint), size)
+    }
+
+    pub fn emblem(&self, emblem: Emblem, size: f32, tint: Color) -> impl Bundle {
+        Self::square(
+            ImageNode {
+                image: self.emblems.clone(),
+                rect: Some(emblem.rect()),
+                color: tint,
+                ..default()
+            },
+            size,
+        )
+    }
+
+    fn square(image: ImageNode, size: f32) -> impl Bundle {
         (
             Node {
                 width: px(size),
@@ -80,7 +122,7 @@ impl Kit {
                 flex_shrink: 0.,
                 ..default()
             },
-            self.glyph(glyph, tint),
+            image,
         )
     }
 

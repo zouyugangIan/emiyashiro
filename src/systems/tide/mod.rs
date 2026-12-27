@@ -9,6 +9,8 @@ use bevy_ecs_ldtk::prelude::{GridCoords, LdtkProject};
 pub struct Art {
     pub folk: Handle<Image>,
     pub brackets: Handle<Image>,
+    pub ledges: Handle<Image>,
+    emblems: Handle<Image>,
     volley: Handle<Image>,
     field: Handle<Image>,
     fx: Handle<Image>,
@@ -25,8 +27,6 @@ impl Art {
         let image = |path: &'static str| server.load::<Image>(path);
         let mut required = vec![
             stage.spec().vista,
-            "images/levels/viaduct.png",
-            "images/levels/folk/ledges.png",
             "images/levels/lantern.png",
             "images/levels/seal.png",
         ];
@@ -44,6 +44,8 @@ impl Art {
             required.push("images/bosses/wards.png");
         }
         Self {
+            emblems: image(super::ui::theme::EMBLEMS),
+            ledges: image("images/levels/folk/ledges.png"),
             folk: image(stage.folk()),
             volley: image("images/return_tide/volley.png"),
             brackets: image("images/levels/folk/brackets.png"),
@@ -63,6 +65,8 @@ impl Art {
             &self.field,
             &self.fx,
             &self.brackets,
+            &self.ledges,
+            &self.emblems,
             &self.volley,
             &self.relics,
             &self.weapons,

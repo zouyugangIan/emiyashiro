@@ -30,6 +30,7 @@ pub fn draw_protection(
         let accent = match kind {
             Protection::Hit => Color::srgb_u8(255, 93, 71),
             Protection::Revival => Color::srgb_u8(255, 213, 116),
+            Protection::Step => Color::srgb_u8(95, 244, 236),
         };
         if kind == Protection::Hit && remaining > 0.6 {
             let t = (1. - remaining) / 0.4;

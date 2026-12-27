@@ -118,6 +118,14 @@ impl Tide {
     pub(crate) fn say(&mut self, s: &'static str) {
         self.notice = Some((s, 128))
     }
+    pub(crate) fn on_dodge(&mut self) {
+        if self.lock > 0 {
+            self.lock = 0;
+            self.say("Dodged   /   Throw ready");
+        } else if self.notice.is_none() {
+            self.say("Dodged");
+        }
+    }
     pub(super) fn can_chase(
         &self,
         p: Vec2,

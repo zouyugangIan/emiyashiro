@@ -523,6 +523,28 @@ fn bolt(app: &mut App, delta: Vec2, v: Vec2) -> Entity {
 }
 
 #[test]
+fn dodging_a_bolt_resets_throw_recovery() {
+    use crate::systems::input::controls::Intent;
+    let (mut app, hero) = parry_game(true, 1);
+    let world = app.world_mut();
+    world
+        .entity_mut(hero)
+        .insert(DamageInvulnerability::default());
+    world.resource_mut::<Tide>().lock = 25;
+    world
+        .resource_mut::<GameInput>()
+        .combat
+        .pressed
+        .as_mut()
+        .unwrap()
+        .intent = Intent::Step;
+    bolt(&mut app, Vec2::ZERO, Vec2::NEG_X);
+    app.update();
+    assert_eq!(app.world().get::<Health>(hero).unwrap().current, 100.);
+    assert_eq!(app.world().resource::<Tide>().lock, 0);
+}
+
+#[test]
 fn light_openers_send_the_bolt_back_along_its_line_and_confirm_the_hit() {
     for (grounded, side) in [(true, 1), (false, -1)] {
         let (mut app, hero) = parry_game(grounded, side);

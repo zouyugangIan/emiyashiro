@@ -4553,7 +4553,11 @@ mod tests {
     #[test]
     fn damage_arcs_expire_on_the_first_vulnerable_step_without_refreshing_on_block() {
         use crate::{CameraImpulseEvent, DamageEvent, DamageSource};
-        for (kind, length) in [(Protection::Hit, 27), (Protection::Revival, 75)] {
+        for (kind, length) in [
+            (Protection::Hit, 27),
+            (Protection::Revival, 75),
+            (Protection::Step, 8),
+        ] {
             let mut app = App::new();
             app.init_resource::<NextState<GameState>>()
                 .add_message::<DamageEvent>()
