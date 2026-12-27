@@ -1,95 +1,77 @@
-# EmiyaShiro · 游戏设计与试玩
+EmiyaShiro · Game Design & Playtest
 
-以《Fate/stay night [Heaven's Feel]》为背景的 **2D 横版动作闯关游戏**，单人游戏可选择卫宫士郎或间桐樱。参考 FC《忍者龙剑传 III》的关卡节奏，把跳跃、站位和交锋放在同一个场景里。玩家掌握推进速度，可以停步观察、回撤引敌，也可以抢占高台，用空中连击清出落脚点。
+A 2D side-scrolling action platformer set in the Fate/stay night [Heaven's Feel] universe, where single-player mode lets you play as Shirou Emiya or Sakura Matou. Inspired by the stage pacing of the NES classic Ninja Gaiden III, it combines jumping, positioning, and combat within the same screen. You control the pace of advancement—stop to observe, fall back to bait enemies, or seize high ground and clear landing spots with aerial combos.
+Start at Dusk Coast, spanning six stages. From the main menu, click Start Game or press Enter to begin, or use the left/right arrow keys to select a starting stage. Each stage features eight checkpoints (lanterns) and seven combat arenas. After clearing the boss fight, approach the large lantern on the right and press Enter to advance to the next stage, or press M to return to the main menu. Completing Inverted Harbor returns you to the main menu.
+Saves and Retries. Continue loads your autosave, while Load Game loads manual saves. Loading a save spawns you at the furthest activated checkpoint in the current stage, with cleared arenas remaining open. If defeated by a boss, press R to return outside the boss gate and retry the full encounter.
+Managing Manual Saves. The save list displays five slots per page. Loading a save or overwriting an existing name while paused prompts for confirmation (Esc to cancel). After deleting a save, click Undo delete to revert, or restore it from the Trash. If a save file becomes corrupted and a backup is available, click Restore backup to recover your progress prior to the last overwrite.
+Online Preview. The main campaign and Boss Practice run offline by default. Clicking Online Preview connects to a local server. Online Preview does not write to your campaign save; press Esc then Q to disconnect and return to the menu. The server does not yet simulate stage terrain, and remote positions are strictly for integration debugging.
+Autosave Indicators. Campaign saved indicates your progress has been written to disk. If you see Save failed, your latest progress is temporarily held in memory while the game retries automatically. You can still return to the main menu and use Continue, though you should wait for a successful save—or create a manual save in the pause menu—before closing the application.
+Cinder Rise. Press C on the main menu or select Cinder Rise with a controller. Climb 90 tiles upward, with a safe long bridge every 30 tiles. A two-second warning triggers after your first jump in each section, and the lava rises faster with each segment. Holding jump clears standard stairs; chaining copper ridges with Dash-In creates shortcuts; in the right-hand wind shaft of the second section, release directional inputs and hold jump to ride the updraft. Checkpoints only activate upon landing on a long bridge, and touching lava immediately resets you to the current section's checkpoint. Press R (or the controller North button) while paused to retry the current section. Reaching the summit displays your total time and retry count; press Confirm to climb again, or M to return to the menu. Both characters are playable, and progress is separate from the main campaign.
+Cinder Blessings. Each long bridge features two altars—walk up to claim one, or jump straight past to skip them.
+• Section 1: Choose between an extra mid-air jump or Lava Rescue.
+• Section 2: Choose between Ember Boost (higher jump) or a 3-second Lava Freeze; both options also recharge your spent Section 1 ability.
+• Section 3: Choose between 40% faster lava for double ember points in that section, or 40% slower lava for a safer climb.
+Each section contains three embers worth 100 points each. Retrying retains your blessings and prior section scores while resetting the current section's collectibles. See Action Trials & Reference Direction for details.
+Boss Practice. Select a stage on the main menu and click Boss Practice (or press B) to spawn at the checkpoint outside the boss gate, then head right to enter. Practice provides the sub-weapons, Dash-In abilities, and equippable relics unlocked up to that stage. Press Esc outside the gate to change gear, and press T to toggle High-Road, Low-Road, or No Bonus buffs. Retrying keeps your loadout, while exiting discards it; practice mode does not affect campaign progress. While paused, press P to restart and toggle between the full fight and Phase 2 practice (which starts at half HP with secondary targets already destroyed). Press R to restart in the current mode; upon victory, press Enter or R to rematch, or M to return to the menu. To practice a full stage from the beginning while preserving your main save, use Isolated Preview.
+Controller Flow. On the main menu, use D-Pad Up/Down to navigate, Left/Right to switch stages, North to switch characters, and South to confirm. Press Start to pause/resume, and Select while paused to return to the main menu. Pausing near a checkpoint lets you select relics with Left/Right, equip/unequip with South, and cycle main/sub-weapons with the left/right bumpers (LB/RB). In the campaign, use Up/Down to select revisited checkpoints and North to depart or return. In Boss Practice, press East to toggle tide buffs, North to retry, and West to switch phases. On defeat or victory screens, press South to immediately revive, rematch, or advance, and Select to return to the menu. Settings and manual saves still require a keyboard or mouse, though East exits those menus.
+Practice Records. Timers start on the boss's first action and stop when the main body is defeated; pre-gate preparation, pauses, and hitstop frames are excluded. Neither initial entries nor retries grant revival protection. The results screen shows your clear time, hits taken, personal best, no-hit best, and total wins (HP consumed by Overedge does not count as taking a hit). On the stage select screen, you can view your current character's best times for both full fights and Phase 2, with an asterisk (*) marking a no-hit clear. Records are shared across different loadouts and saved separately to practice.json in your user data directory (or local browser storage on Web).
 
-**从「黄昏海岸」出发，共六关。** 主菜单点 `Start Game` 或按 `Enter` 开始，也可以用左右箭头选择起始关。每关有八盏检查灯和七座战斗场。清完关底战，靠近右侧的大灯，按 `Enter` 进入下一关，按 `M` 回主菜单。倒悬港湾结束后返回主菜单。
+Return Tide · Single-Player Campaign
 
-**存档与重试。** `Continue` 读取自动存档，`Load Game` 读取手动存档。读档从本关已激活的最远灯位出发，已清战斗场保持开放。关底阵亡后按 `R` 回到门外，重新挑战完整的关底战。
+Press H to throw; release directional inputs after a hit and press H again to reel in. After clearing the first arena on Dusk Coast, hold a direction toward the anchor point and press H to Dash-In. From Stage 2 onward, press Down + H to throw your sub-weapon. Use V for the Mirror layout, or LT on a controller. After a melee kill, press Jump near the floating spark to vault off it. In Stage 3, jump toward toothed copper ridges and hold inward to climb, release inputs to hang, hold Down to slide down, and press Jump to kick off. Original J / K / L controls remain intact.
+Press Esc to open the Lost Lighthouse. Near a checkpoint, press 1–4 to switch main weapons, Shift + Number to switch sub-weapons, Left/Right to browse relics, and E to equip/unequip. Use Left/Right to select explored stages, Up/Down (or click numbers) to choose unlocked checkpoints, and press R to revisit. While revisiting, press Esc then R anywhere to return to your original campaign checkpoint with newly collected relics while preserving arena clear progress. After the second arena in each stage, cross the gap and select a Lantern Shadow. For the remainder of that stage, taking the lower path lets your reel-in erase one additional projectile, while taking the upper path makes weapon throws 3 frames faster. The High-Road buff triggers within 18 frames of jumping (or within 18 frames of a wall-kick from Stage 3 onward). Once all six items are collected, revisit the first lantern on Dusk Coast and run to the second lantern to start a speedrun timer; selecting any other checkpoint initiates a standard untimed revisit.
 
-**管理手动存档。** 列表每页显示五个存档。暂停中读档和同名覆盖会先请求确认，按 `Esc` 取消。删除后点 `Undo delete` 撤销，也可在 `Trash` 中恢复。若存档损坏且有可用备份，点 `Restore backup` 恢复上一次覆盖前的进度。
+Gameplay Screenshot New Mechanics & Rewards Ground, Flying, & Elite Enemies
+Dusk Coast Swallow Nail, Dash-In, Lighthouse Lens Lighthouse Hermit Crab, Masked Gull, Deep Anchor Guard
+Tidal Pump Station Tide Wheel, Sub-Weapons, Copper-Leaf Turbine Gear Beetle, Clockwork Fish, Steam Fist Guard
+Red Canyon Wall Climb, Eclipse Clasp Obsidian Scorpion, Golden Falcon, Scimitar Jackal
+Windheart Wind Chime, Second Relic Slot, Weathervane Feather Gargoyle, Flying Bell, Templar Hammer Guard
+Moon City Drop Anchor, Last Train Ticket Masked Fox, Cyclops Lantern, Signal Swordsman
+Inverted Harbor Delayed Echo on first reel-in after Overedge, Rewind Hourglass Bone Crocodile, Jellyfish, Whalebone Fist Guard
 
-**联机预览。** 主线和首领练习默认离线。只有点击 `Online Preview` 才连接本机服务。联机预览不写入主线存档，按 `Esc` 后按 `Q` 断开并返回菜单。服务端暂未模拟关卡地形，远端位置仅供联调。
+Design & Balance Draft · Standalone Training Arena · Enemy & Environment Atlas · Art Generation Log
+If loading fails, press R to retry or M to return to the menu. Before starting a new game overwrites an existing campaign, your old save is backed up in Load Game with a Voyage prefix. On first launch, the native client verifies and copies legacy saves from the working directory while keeping the originals intact. Linux saves default to $XDG_DATA_HOME/emiyashiro or ~/.local/share/emiyashiro, and you can set EMIYASHIRO_SAVE_DIR to specify an isolated directory. Web builds use browser local storage.
 
-**自动存档提示。** `Campaign saved` 表示已写入磁盘。看到 `Save failed` 时，最新进度暂时只在内存中，游戏会自动重试。此时回主菜单仍能用 `Continue` 继续，退出应用前请等到保存成功，或在暂停菜单另存一份。
+Six-Stage Campaign
 
-**熔井攀升 · Cinder Rise。** 主菜单按 `C` 或用手柄选 Cinder Rise。往上爬 90 格，每 30 格有一座安全长桥。每段首次起跳后有两秒预警，岩浆逐段加快。按住跳跃能走完普通阶梯，铜脊接追身可走捷径，第二段右侧风井中松开方向并按住跳跃可乘风。落在长桥上才点灯，碰岩浆立即回到本段灯位。暂停后 `R` 或手柄北键重试本段。登顶显示总用时与重试数，按确认再爬，`M` 回菜单。两位角色可用，不读写主线进度。
+At dusk, you pursue your target along the coast to a broken bridge, passing through the pump station floodgates before plunging into an otherworldly realm. You ascend through a towering canyon into a floating city that returns you to a moonlit metropolis. Returning to the harbor one final time, the lighthouse hangs upside down overhead, and familiar bridge decks become pass-through reflections. Each of the six bosses features a distinct moveset; once reduced to half HP, they shift into Phase 2 on their next cycle, indicated by II on the HUD.
 
-**熔井赐福。** 每段长桥上有两个祭坛，走近领一件，也能直接起跳放弃。第一段选空中再跳或触浆救援。第二段选余烬冲高或冻浆三秒，两者都能让已用的第一段能力重新就绪。第三段可选岩浆加速 40% 让该段余烬分数翻倍，或减速 40% 稳妥登顶。每段三枚余烬，各 100 分。重试保留赐福与前段分数，当前段重新收集。详见[动作试炼与参考方向](docs/action-trials.md)。
+Stage & Vista Routes & Choices Boss Fight & Counter Windows
+1 · Dusk Coast Practice two jump spans on the skybridge. At the second long gap, either wait for the guard to approach or jump early to seize the bridgehead. Breakwater Knight: Jump over his charge; run out of the target marker when you see a dive-bomb indicator, then jump over the ground wave. Crouch during high tide. Below half HP, he pauses mid-charge before launching a wave, and follows high tide with a dive-bomb.
+2 · Tidal Pump Station Traverse dual-level catwalks—practice dropping through platforms in safe zones first, then read the upper exhaust vents to flank guards from below. Tide Weaver: Drop to the lower deck to attack the Hive when the upper deck floods, and jump back up when swarms approach below. Destroying the Hive interrupts its casting. Below half HP, it resumes upper-and-lower combo attacks.
+3 · Red Canyon Climb upward along cliff ledges, bypassing patrolling aerial enemies or hanging from ledges to wait for openings. Missing the high road drops you safely to the lower path. Sunfall: Marks the left platform, then the right, before a third ring locks onto your position. Wait for the marker to lock before moving, then counter as it lands. Below half HP, it starts on the right platform and locks on twice in a row.
+4 · Windheart Ride wind shafts up to floating islands, releasing jump early to land on balconies and avoid high-altitude patrols. Bell Tower Giant: Ride open wind shafts to avoid tremors, then climb the platforms to shatter the Wind Seal. Below half HP, earthquakes are immediately followed by high bell waves—exit the wind shaft back to the ground as soon as the tremor passes.
+5 · Moon City Breach the tower from the rooftops. Take the high road to eliminate ranged enemies first, or drop through billboards to flank through the building interior. Eclipse: Sweeps the rooftops first, alternating with high-platform chases. Short-hop over ground sweeps and drop down when high markers appear. Below half HP, it targets the high platforms first before sweeping the ground.
+6 · Inverted Harbor Retrace the broken bridge from Stage 1, dropping through lit bridge edges onto their upside-down reflections before riding wind shafts back to the bridgehead. Undertow: Drop to the lower tier to sever the Tether first. After leaving a shadow zone, wait 0.7 seconds for the in-place echo to dissipate before approaching. Below half HP, markers widen and echoes are followed by a backwash wave you must jump over.
 
-**首领练习。** 主菜单选关后点 `Boss Practice` 或按 `B`，从首领门前的灯位出发，向右进场。练习按关卡提供已解锁的投器、追身和可试戴的遗物。门前按 `Esc` 换装，按 `T` 切换高路、低路或无加成。重试保留配装，退出即丢弃，练习不读写正式进度。暂停后按 `P` 重开并切换完整战和二阶段练习。二阶段从半血、辅助目标已击破开始。按 `R` 保持当前模式重开，获胜后按 `Enter` 或 `R` 再战，按 `M` 返回菜单。想从头练完整一关并保留正式存档，可用[隔离预览](docs/development.md#单关预览)。
+Multi-Tier Arenas. Each stage contains six multi-tier combat arenas. In the first arena, push right from beneath the bridge, jump onto the short right platform, double back left along the middle tier, and climb the far-left end to clear the top tier moving right. Once cleared, drop off the outer edges or press Down + Jump to drop through platforms tier by tier. Later arenas feature mirrored layouts—always look for the lowest accessible platform first. Canyon and City arenas feature gaps in their middle corridors, while Floating City and Harbor arenas let you switch tiers via outer wind shafts.
+Dusk Coast Arena 4 Aerial Relay. Kill the hermit crab beneath the short platform with a melee strike, hold Jump to vault off its spark, and throw the Swallow Nail to the right near the apex of your jump. After hitting the Masked Gull or the anchor point behind it, release directional inputs and reel in to retreat to the short platform, or Dash-In right to seize the middle tier. If you miss the spark, you can still reach the top tier via overlapping steps.
+Reading the Route Bar. The percentage in the top-left reflects your current horizontal progress. Tick marks indicate checkpoints; backtracking reduces the bar percentage while keeping lit lanterns active. Adjacent numbers show horizontal distance (1 tile = 32 pixels) to the next lantern, arena, boss, or exit. Once gates lock, Defeat displays the remaining enemy count. Across tiers, check Up / Down for elevation and Left / Right for horizontal direction—a single enemy can be both above and to your left simultaneously.
+Reading Boss Cues. The top-right red bar tracks the boss's main HP, while the yellow bar tracks secondary targets. White tether lines indicate secondary targets you can attack first; destroying them interrupts the boss's current attack. Focus your damage when Guard down appears. While shields are active, hits produce blue sparks and a metallic parry sound.
 
-**手柄主流程。** 主菜单十字键上下选择、左右换关，北键换角色，南键确认。Start 暂停或继续，暂停时 Select 回主菜单。检查灯旁暂停后，左右选遗物，南键装卸，左右肩键轮换主副投器。主线用上下选择回访灯位，北键出发或返回。首领练习用东键切换潮汐、北键重试、西键换阶段。失败或结算时，南键立即复活、再战或前往下一关，Select 回菜单。设置和手动存档仍需键盘或鼠标操作，可用东键退出。
+Stage Design Principles
 
-**练习纪录。** 从首领行动的第一步计到击败本体，门前准备、暂停和命中顿帧不计时。首次进场和重试都没有复活保护。结算显示本次用时、受击次数、个人最佳、无伤最佳和胜场。解放消耗的生命不算受击。选关时可查看当前角色的完整战和二阶段最佳时间，星号代表已有无伤通关。不同配装共用纪录。纪录单独保存在用户数据目录的 `practice.json`，网页版保存在当前浏览器。
+• Teach Before Testing. Every stage introduces a mechanic in a safe space, adds enemies to challenge your footing choices, and requires that exact skill to create counterattack openings against the boss. Standard encounters can be bypassed; gates only lock during key battles.
+• Recoverable Mistakes. Landing zones are visible before you jump, and enemy attacks feature clear telegraphs. Missing a high-road jump allows you to grab a ledge or transition smoothly to the lower route. Checkpoints sit directly outside boss gates for instant retries.
+• Difficulty Through Routing. The main path can be cleared with basic movement, while side routes reward skilled players with faster clears or superior combat positioning. Late-game stages combine learned mechanics rather than relying on inflated enemy HP.
+• Immediate Terrain Readability. Each of the six stages uses a distinct panoramic backdrop with platform top edges color-matched to the stage palette. Solid platforms feature crisp top edges, while ledge-grab points retain cyan markers. The final stage mirrors Stage 1's broken bridge silhouette, applying solid top edges exclusively to reflections you can land on.
 
-## 归潮 · 单人主线
+Setup & Controls
 
-**H 投出，命中后松开方向再 H 收线。** 清掉海岸第一座战斗场后，朝落点按方向 + H 可追身。第二关起 ↓H 投副器。镜像用 V，手柄用 LT。近战击杀后靠近火星按跳借力。第三关起跳向带横齿的铜脊，持续向内攀升，松开悬挂，向下滑降，按跳蹬离。原有 J / K / L 保留。
+Built with Rust 1.95+ and Bevy 0.19. Run cargo run --bin client from the repository root to launch.
+Press F2 to toggle the performance overlay. In the main campaign and Boss Practice, the bottom-right corner displays FPS, P95 and max frame times, camera physics viewport, and memory usage by default. Native RSS reflects resident process memory, while Web Wasm reflects linear memory capacity (neither represents VRAM). Resolutions reaching 3840 × 2160 display 4K+, indicating output resolution only. For accurate performance benchmarks, run cargo run --release --bin client; see Benchmark Logs & Retesting Methods for details.
 
-**Esc 打开[失物灯塔](art/return_tide/campaign/journal.png)**。在检查灯旁按 1–4 换主器，Shift + 数字换副器，左右选遗物，E 装卸。左右选已探索的关卡，上下或点击数字选择已解锁的检查灯，按 R 回访。回访期间在任意位置按 Esc 后 R 回到主线原灯位，带回新收集的遗物，保留主线清场进度。每关第二座战斗场后，先跨过缺口，再选择一枚灯影。本关内，跑下层让收线多消一枚弹，跳上层让投器出手快 3 步。高路效果在起跳后 18 步内触发，第三关起改为蹬墙后 18 步内。集齐六物后从海岸第一盏灯回访，跑到第二盏灯计时。选择其他灯位只回访，不计时。
+Action Keybind
+Move / Crouch A/D or ←/→ to move; S or ↓ to crouch
+Jump / Drop Through W, ↑, or Space (tap for short hop, hold for high jump). Press Down + Jump to drop through platforms that have a lower landing
+Ledge Grab / Wind Ride Falling near cyan edges triggers an automatic ledge grab; release directions and jump to hang. Hold inward or press Jump to mantle up, hold outward + Jump to kick off, and hold outward or Down to let go. Inside wind shafts, release directions and hold Jump to ascend
+Attack J Light Attack, K Heavy Attack, L Ranged Attack. The first slash of a forward Light Attack deflects one standard projectile. Holding Light Attack suppresses bow shots. J J K performs a burst finisher
+Directional Attacks Down + J Low Sweep; Down + K Ground Launcher or Aerial Dive; Down + L Weapon Projection
+Dash Shift Backstep; Left/Right + Shift Dash; Down + Shift Slide. Press J during a dash for a follow-up strike, or L for Shadow Slash
+Overedge / Noble Phantasm U consumes 5 HP to activate Overedge for 10 seconds; press I once during Overedge (with Left, Right, or Down) to select a finishing variation
+Pause & Retry Esc to pause; upon defeat, press R to revive or M to return to the menu
 
-| 实机截图 | 新动作与奖励 | 地面、飞行、精英敌人 |
-| --- | --- | --- |
-| [黄昏海岸](art/return_tide/campaign/1.png) | 燕钉、追身、灯塔透镜 | 灯塔寄居蟹、面具鸥、深潜锚卫 |
-| [潮汐泵站](art/return_tide/campaign/2.png) | 潮轮、副器、铜叶涡轮 | 齿轮虫、机械鱼、蒸汽拳卫 |
-| [赤岩峡谷](art/return_tide/campaign/3.png) | 攀壁、日蚀扣 | 黑曜蝎、金隼、弯刀胡狼 |
-| [风之浮城](art/return_tide/campaign/4.png) | 风铃、第二遗物槽、风信羽 | 石像鬼、飞钟、圣堂锤卫 |
-| [月夜都市](art/return_tide/campaign/5.png) | 坠锚、末班车票 | 面具狐、独眼灯、信号剑客 |
-| [倒悬港湾](art/return_tide/campaign/6.png) | 解放后首次收线延时回响、倒流沙漏 | 骨鳄、水母、鲸骨拳卫 |
-
-[设计与数值草案](docs/return-tide.md) · [独立练习场](art/return_tide/index.html) · [怪物及场景图集](assets/images/levels/folk/) · [美术生成记录](art/return_tide/prompts.md)
-
-加载失败按 R 重试或 M 返回菜单。新开游戏覆盖旧主线前，旧档会以 Voyage 开头的名字出现在 Load Game 中。原生端首次启动会从工作目录校验并复制旧档，保留原件。Linux 默认存到 `$XDG_DATA_HOME/emiyashiro` 或 `~/.local/share/emiyashiro`。可用 `EMIYASHIRO_SAVE_DIR` 指定隔离目录。Web 使用浏览器本地存储。
-
-## 六关主线
-
-黄昏，玩家沿海岸追到断桥，穿过泵站闸门后跌入异境。峡谷一路向上，浮城把玩家送回月下的都市。最后一次回到海港，灯塔从头顶垂下，熟悉的桥面成了可以下穿的倒影。六位首领各有一套动作。血量降到一半后，从下一轮开始变招，HUD 显示 `II`。
-
-| 关卡与远景 | 路线与选择 | 关底战与反击时机 |
-| --- | --- | --- |
-| [1 · 黄昏海岸](assets/images/levels/dusk_coast.png) | 在空桥练习两种跨度。第二次遇到长缺口时，可以等守卫走近，也能提前起跳抢占桥头。 | **[Breakwater Knight](assets/images/bosses/breakwater.png)** 起跳越过突进，看到俯冲落点时跑出标记，再跳过贴地浪。涨潮时蹲下。半血后突进会停顿再接浪，涨潮后还要躲俯冲。 |
-| [2 · 潮汐泵站](assets/images/levels/tidal_station.png) | 沿双层栈道走，先在安全段练下穿，再观察上层排气节奏，从下层绕到守卫身后。 | **[Tide Weaver](assets/images/bosses/weaver.png)** 上层涨水时下穿打虫巢（Hive），下层虫群来时跳回栈道。破巢可打断施法。半血后会恢复上下连击。 |
-| [3 · 赤岩峡谷](assets/images/levels/red_canyon.png) | 追着岩架向上攀登，绕过崖顶飞敌或抓边等待空隙。高路失手可落回下层。 | **[Sunfall](assets/images/bosses/sunfall.png)** 先标左台、再标右台，第三环锁定你的位置。等标记落定再移步，趁它落地反击。半血后从右台开始，连续锁定两次。 |
-| [4 · 风之浮城](assets/images/levels/windheart.png) | 借风井升上浮岛，提前松手落上阳台，避开高处巡逻的飞敌。 | **[Bell Tower Giant](assets/images/bosses/giant.png)** 乘未封闭的风井避震，登台击破风印（Wind Seal）。半血后地震紧接高处钟波，震波一过就离开风井回到地面。 |
-| [5 · 月夜都市](assets/images/levels/moon_city.png) | 从屋顶突入塔楼。走高处先解决远程敌人，或下穿广告架从楼内绕行。 | **[Eclipse](assets/images/bosses/eclipse.png)** 先横扫屋面，隔轮追击高台。短跳躲横扫，看到高处标记就下穿。半血后先攻高台，再扫地面。 |
-| [6 · 倒悬港湾](assets/images/levels/inverted_harbor.png) | 重走首关断桥，从亮边桥面下穿至倒影，再借风井返回桥头。 | **[Undertow](assets/images/bosses/undertow.png)** 先到下层击破连接点（Tether）。离开影子后，等 0.7 秒后的原位回声结束再靠近。半血后标记变宽，回声后要跳过回流。 |
-
-**多层战斗场。** 每关有六座多层战斗场。第一座从桥底向右推进，跳上右侧短台，沿中层向左折返，再从左端登顶向右清敌。清完可从外沿落下，也可以按下＋跳跃逐层下穿。后面有左右翻转的布局，先找离地最近的短台。峡谷和都市的中廊有断口，浮城和港湾可以借外侧风井换层。
-
-**海岸第四场的空中接力。** 近身击杀短台下的寄居蟹，按住跳跃借火，在最高点附近向右投出燕钉。命中面具鸥或后面的挂点后，松开方向收线可以退回短台，向右追身可以抢上中层。错过火星也能沿重叠的台阶跳到顶层。
-
-**看懂路线条。** 左上角的百分比按当前位置计算。短线标出检查灯，回头时进度条会缩短，亮过的灯保留。旁边显示下一盏灯、战斗场、首领或出口的水平距离，每格 32 像素。封门后，`Defeat` 显示剩余敌人总数。跨层时看 `Up / Down` 找高低位置，再看 `Left / Right` 判断方向。同一只敌人可能同时在左侧和上方。
-
-**读懂关底提示。** 右上角红条是本体血量，黄条是辅助目标血量。白线连接的辅助目标可以先打，击破会打断当前攻击。看到 `Guard down` 时集中输出。护盾仍在时，命中会出现蓝色火花并响起格挡声。
-
-## 关卡设计原则
-
-- **先试再战。** 每关先在安全处教一个动作，再用敌人改变落脚选择，关底让玩家用同一技巧制造反击机会。普通遭遇可以绕过，只在关键战斗封门。
-- **让失误有补救。** 起跳前能看到落点，敌人出招有可辨认的预兆。高路失手可以抓边或转入下路。Boss 门前设检查点，重试直接回到战斗前。
-- **用路线调整难度。** 主路靠基础动作通过，支路给熟练玩家更快的路线或更好的开战位置。后期组合已学动作，避免只靠增加敌人血量提高难度。
-- **让地形一眼可读。** 六关各用一幅全景图，平台顶边与本关色调呼应。可站立的平台用清晰的顶边，抓边点保留青色标记。终关沿用首关的断桥轮廓，只给能落脚的倒影加上实线顶边。
-
-## 启动与操作
-
-使用 Rust 1.95+ 和 Bevy 0.19，在仓库根目录运行 `cargo run --bin client`。
-
-**F2 切换性能面板。** 主线和首领练习默认在右下角显示帧率、P95 与最长帧间隔、相机物理视口和内存。原生 RSS 表示进程常驻内存，Web 的 Wasm 表示线性内存容量。两者均不代表显存。宽高达到 3840 × 2160 时显示 `4K+`，仅表示输出分辨率。测性能请用 `cargo run --release --bin client`，详见[测量记录和复测方法](docs/release-plan.md#五实测和-4k-的含义)。
-
-| 操作 | 按键 |
-| --- | --- |
-| 移动、蹲下 | `A/D` 或 `←/→` 移动，`S` 或 `↓` 蹲下 |
-| 跳跃、下穿 | `W`、`↑` 或 `Space` 轻点小跳，按住大跳。下加跳跃穿过有下层落点的高台 |
-| 抓边、乘风 | 下落靠近青色边沿自动抓边，松开方向和跳跃可悬挂。向内或跳跃上翻，向外加跳蹬离，向外或按下松手。风井中松开方向键并按住跳跃上升 |
-| 攻击 | `J` 轻击、`K` 重击、`L` 远程。迎面轻击第一刀可弹回一枚普通飞弹。长按轻击不射箭。`J J K` 爆发收尾 |
-| 方向派生 | 下＋J 低扫，下＋K 地面挑飞或空中俯冲，下＋L 武器投影 |
-| 短步 | `Shift` 后撤，左右＋Shift 冲刺，下＋Shift 滑步。短步中按 J 追击或 L 影斩 |
-| 解放、奥义 | `U` 消耗 5 HP 开启 10 秒 Overedge，期间可用一次 `I`，左右或下方向选择变招 |
-| 暂停与重试 | `Esc` 暂停，失败后 `R` 复活或 `M` 返回菜单 |
-
-Settings 左侧可分别调整总音量、音乐和音效。点击任一喇叭图标即可静音或恢复该路音量，重启后仍会保留设置。
-
-在主菜单或暂停菜单的 Settings 里点击右侧动作，再按新键即可启用 Custom。重复的键会自动交换，Esc 取消本次改键。可随时切回标准、经典或镜像预设，也可独立调节震屏强度。详见[战斗操作与连段](docs/combat-controls.md)。
-
-[开发与关卡维护](docs/development.md) · [稳定性改进优先级](docs/stability-priorities.md) · [角色动画、招式与素材](docs/animation-system.md) · [存储选型与体验改进建议](docs/storage-and-player-experience.md)
-
-下一版提案 · [关卡、技能与收集品需求](docs/campaign-redesign.md) · [独立站收费与三端发行评估](docs/release-plan.md)
+On the left side of Settings, you can adjust Master, Music, and SFX volumes independently. Click any speaker icon to mute or unmute its channel; settings persist across restarts.
+In the main menu or pause Settings, click an action on the right and press a new key to enable Custom bindings. Conflicting keys swap automatically, and Esc cancels rebinding. You can switch back to Standard, Classic, or Mirror presets at any time, or adjust screen-shake intensity independently. See Combat Controls & Combos for details.
+Development & Stage Maintenance · Stability Priorities · Character Animation, Movesets & Assets · Storage Architecture & UX Improvements
+Next Release Proposals · Stage, Skill & Collectible Requirements · Indie Storefront Pricing & Multi-Platform Publishing Evaluation

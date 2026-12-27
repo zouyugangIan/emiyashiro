@@ -24,8 +24,20 @@ const server = http.createServer((req,res)=>{
 async function smoke() {
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
-  const browser = await chromium.launch({channel:'chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']})
+  const browser = await chromium.launch({channel:'chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader',
+    '--disable-dev-shm-usage','--autoplay-policy=document-user-activation-required']})
   const page = await browser.newPage({viewport:{width:960,height:540}})
+  // Headless Chrome mutes the speakers. Check the samples CPAL actually schedules.
+  await page.addInitScript(()=>{
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      if (this.context.state==='running' && this.buffer?.getChannelData(0).some(v=>Math.abs(v)>0.0001)) {
+        window.gameAudioPlaying = true
+        AudioBufferSourceNode.prototype.start = start
+      }
+      return start.apply(this,args)
+    }
+  })
   const errors = []
   page.on('pageerror',err=>errors.push(err.message))
   const press = async key=>{
@@ -47,8 +59,17 @@ async function smoke() {
     await route.continue()
   })
   try {
-    await page.goto('http://127.0.0.1:'+server.address().port)
+    // Evaluating JS in Playwright can grant user activation. Wait for the
+    // game to initialize audio before polling the menu title.
+    const [music] = await Promise.all([
+      page.waitForResponse('**/audio/music/menu.ogg',{timeout:65000}),
+      page.goto('http://127.0.0.1:'+server.address().port)
+    ])
+    assert(music.ok())
     await state('Menu')
+    await press('Shift')
+    await page.waitForFunction(()=>window.gameAudioPlaying,null,{timeout:15000})
+    console.log('Menu audio verified after keyboard input.')
     await press('Enter')
     await state('Load failed')
     await press('r')
