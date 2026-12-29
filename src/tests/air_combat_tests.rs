@@ -161,6 +161,36 @@ impl Fight {
 }
 
 #[test]
+fn jump_and_attack_together_match_attacking_just_after_takeoff() {
+    for (intent, row) in [(Intent::Light, 1), (Intent::Heavy, 5)] {
+        for side in [-1, 1] {
+            let mut f = Fight::new(Stage::DuskCoast, side);
+            f.input().jump = true;
+            f.input().jump_pressed_this_frame = true;
+            f.press(intent, false, side);
+            f.tick(2);
+            assert_eq!(f.action().style, AttackAnimationStyle::AirComboRow(row));
+            assert_eq!(f.action().facing, side as f32);
+            assert_eq!(f.app.world().resource::<GameStats>().jump_count, 1);
+            f.tick(12);
+            assert_eq!(f.action().serial, 1);
+        }
+    }
+}
+
+#[test]
+fn jumping_with_down_heavy_keeps_the_ground_launcher() {
+    let mut f = Fight::new(Stage::DuskCoast, 1);
+    f.input().jump = true;
+    f.input().jump_pressed_this_frame = true;
+    f.input().crouch = true;
+    f.press(Intent::Heavy, true, 1);
+    f.tick(7);
+    assert_eq!(f.action().style, AttackAnimationStyle::GroundLightRow(5));
+    assert!(f.target().launched);
+}
+
+#[test]
 fn launcher_carries_a_simultaneous_jump_and_light_into_a_real_air_string() {
     for stage in Stage::ALL {
         for (side, delay) in [(1, 0), (-1, 5)] {

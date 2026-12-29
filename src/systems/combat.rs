@@ -1344,18 +1344,23 @@ pub fn player_knife_attack(
     let defaults = GameplayTuning::default();
     let knife = &tuning.as_deref().unwrap_or(&defaults).knife;
     let active = animation.is_active();
-    // Jump runs after combat and contact runs last. Carry the paired light
-    // through the first contact check. Only a confirmed jump can take it
-    // airborne; on a miss the ordinary recovery window is still closed.
-    if active
-        && state.is_grounded
+    // Jump runs after combat. Resolve a simultaneous opener on the next
+    // step, when takeoff has actually happened. Keep down inputs on their
+    // ground routes and never bypass an active move's recovery.
+    let jump_opener = !active
+        && !input.crouch
+        && !press.down
+        && matches!(press.intent, Intent::Light | Intent::Heavy);
+    let launcher_followup = active
         && press.intent == Intent::Light
-        && (input.jump_pressed_this_frame || input.jump_buffer_seconds > 0.)
         && previous.is_some_and(|a| {
             a.style == GroundLightRow(5)
                 && (a.connected
                     || animation.duration - animation.remaining < a.windup + time.delta_secs())
-        })
+        });
+    if state.is_grounded
+        && (input.jump_pressed_this_frame || input.jump_buffer_seconds > 0.)
+        && (jump_opener || launcher_followup)
     {
         input.combat.queued = Some(BufferedAction::Attack(press));
         return;
@@ -1535,11 +1540,23 @@ type PlayerShots<'w, 's> = Query<
     ),
     With<Projectile>,
 >;
+
+fn shot_lift(
+    arrow: Option<&super::bow::ProjectedArrow>,
+    spell: Option<&spells::Spell>,
+    distance: f32,
+) -> f32 {
+    arrow.map_or_else(
+        || spell.map_or(0., |s| s.lift(distance)),
+        |a| a.lift(distance),
+    )
+}
+
 /// 更新投射物移动。
 pub fn update_projectiles(mut projectile_query: PlayerShots, time: Res<Time>) {
     for (mut transform, velocity, mut data, arrow, spell) in projectile_query.iter_mut() {
         let distance = data.elapsed * data.speed;
-        let lift = |d| arrow.map_or_else(|| spell.map_or(0., |s| s.lift(d)), |a| a.lift(d));
+        let lift = |d| shot_lift(arrow, spell, d);
         transform.translation.y += lift(distance + data.speed * time.delta_secs()) - lift(distance);
         transform.translation.x += velocity.x * time.delta_secs();
         transform.translation.y += velocity.y * time.delta_secs();
@@ -1549,11 +1566,23 @@ pub fn update_projectiles(mut projectile_query: PlayerShots, time: Res<Time>) {
 
 /// 更新敌方投射物移动。
 pub fn update_enemy_projectiles(
-    mut projectile_query: Query<(&mut Transform, &Velocity, &mut EnemyProjectile)>,
+    mut commands: Commands,
+    mut projectile_query: Query<(Entity, &mut Transform, &Velocity, &mut EnemyProjectile)>,
+    encounters: Option<Res<SkyEncounterState>>,
     time: Res<Time>,
 ) {
-    for (mut transform, velocity, mut data) in projectile_query.iter_mut() {
-        transform.translation.x += velocity.x * time.delta_secs();
+    let arena = encounters
+        .as_deref()
+        .and_then(SkyEncounterState::closed_arena);
+    for (id, mut transform, velocity, mut data) in projectile_query.iter_mut() {
+        let x = transform.translation.x;
+        let next_x = x + velocity.x * time.delta_secs();
+        // Retire outside shots before they can be deflected or hurt the hero.
+        if arena.is_some_and(|span| !span.contains_x(x) || !span.contains_x(next_x)) {
+            commands.entity(id).despawn();
+            continue;
+        }
+        transform.translation.x = next_x;
         transform.translation.y += velocity.y * time.delta_secs();
         data.elapsed += time.delta_secs();
     }
@@ -1821,26 +1850,46 @@ type ProjectileTargets<'w, 's> = Query<
     With<Enemy>,
 >;
 
+type ImpactShots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        &'static ProjectileData,
+        &'static super::collision::CollisionBox,
+        Option<&'static super::bow::ProjectedArrow>,
+        Option<&'static spells::Spell>,
+    ),
+    With<Projectile>,
+>;
+
 pub fn projectile_enemy_collision(
     mut commands: Commands,
     mut damage_writer: MessageWriter<DamageEvent>,
-    arrows: Query<&super::bow::ProjectedArrow>,
-    projectiles: Query<
-        (
-            Entity,
-            &Transform,
-            &ProjectileData,
-            &super::collision::CollisionBox,
-        ),
-        With<Projectile>,
-    >,
+    encounters: Option<Res<SkyEncounterState>>,
+    projectiles: ImpactShots,
     mut enemies: ProjectileTargets,
     mut stop: Option<ResMut<HitStopState>>,
 ) {
-    for (id, pose, data, body) in &projectiles {
-        let area = body.world_bounds(pose.translation);
+    let arena = encounters
+        .as_deref()
+        .and_then(SkyEncounterState::closed_arena);
+    for (id, pose, data, body, arrow, spell) in &projectiles {
+        if arena.is_some_and(|span| !span.contains_x(pose.translation.x)) {
+            commands.entity(id).despawn();
+            continue;
+        }
+        let mut area = body.world_bounds(pose.translation);
+        // At release, cover the gap between the hand and the level flight
+        // path. A low target can be behind the shot by the time it drops.
+        if data.elapsed == 0. {
+            area.min.y -= shot_lift(arrow, spell, 0.);
+        }
         for (target, enemy_pose, mut state, velocity, hurtbox, duel) in &mut enemies {
-            if !state.is_alive {
+            if !state.is_alive
+                || arena.is_some_and(|span| !span.contains_x(enemy_pose.translation.x))
+            {
                 continue;
             }
             let contact = area.intersect(hurtbox.world_bounds(enemy_pose.translation));
@@ -1869,7 +1918,7 @@ pub fn projectile_enemy_collision(
                         stop.trigger(0.032, 0.18);
                     }
                     (
-                        arrows.get(id).map_or(spells::VIOLET, |a| a.color),
+                        arrow.map_or(spells::VIOLET, |a| a.color),
                         62.,
                         SoundType::Hit,
                     )
@@ -2174,6 +2223,193 @@ mod tests {
             frame_count: 1,
             base_alpha: 0.2,
             drift: Vec2::ZERO,
+        }
+    }
+
+    #[test]
+    fn arrows_and_spells_hit_low_targets_at_point_blank_range() {
+        use crate::systems::collision::CollisionBox;
+        for bow in [true, false] {
+            for facing in [-1., 1.] {
+                let mut app = App::new();
+                app.init_resource::<Time>()
+                    .add_message::<DamageEvent>()
+                    .add_systems(
+                        Update,
+                        (
+                            update_projectiles,
+                            resolve_pending_knife_attacks,
+                            projectile_enemy_collision,
+                        )
+                            .chain(),
+                    );
+                let world = app.world_mut();
+                world
+                    .resource_mut::<Time>()
+                    .advance_by(std::time::Duration::from_secs_f32(1. / 60.));
+                let style = AttackAnimationStyle::NinjutsuRefRow(1);
+                let mut animation = AttackAnimationState::default();
+                animation.trigger_with_style(0.64, style);
+                animation.remaining = 0.2;
+                let serial = animation.trigger_serial;
+                let mut hero = world.spawn((
+                    Player,
+                    Transform::from_xyz(100., 30., 1.),
+                    animation,
+                    action::Action {
+                        style,
+                        facing,
+                        serial,
+                        windup: 0.4,
+                        connected: false,
+                        combo_remaining: 0.,
+                    },
+                ));
+                if bow {
+                    hero.insert(test_sprite_animation_sheets());
+                }
+                let owner = hero.id();
+                world.spawn(PendingKnifeAttack {
+                    owner,
+                    serial,
+                    combo_step: 1,
+                    facing,
+                    is_crouching: false,
+                    overedge_enabled: false,
+                    attack_style: style,
+                });
+                let body = EnemyType::Slime.footprint();
+                let target = world
+                    .spawn((
+                        Enemy,
+                        EnemyState::new(10, 0.),
+                        Transform::from_xyz(100. + 18. * facing, body.y * 0.5, 1.),
+                        CollisionBox::new(body),
+                    ))
+                    .id();
+                app.update();
+                let hits: Vec<_> = app
+                    .world_mut()
+                    .resource_mut::<Messages<DamageEvent>>()
+                    .drain()
+                    .map(|hit| hit.target)
+                    .collect();
+                assert_eq!(hits, [target], "bow={bow} facing={facing}");
+                assert_eq!(
+                    app.world_mut()
+                        .query::<&Projectile>()
+                        .iter(app.world())
+                        .count(),
+                    0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_closed_gate_stops_incoming_and_outgoing_shots_until_cleared() {
+        use crate::systems::collision::CollisionBox;
+        for closed in [true, false] {
+            let mut app = App::new();
+            app.init_resource::<Time>()
+                .insert_resource(SkyEncounterState {
+                    active_arena: closed.then_some(1),
+                    route: vec![ArenaSpan {
+                        id: 1,
+                        left: 100.,
+                        right: 500.,
+                    }],
+                    ..default()
+                })
+                .add_message::<DamageEvent>()
+                .add_systems(
+                    Update,
+                    (
+                        update_projectiles,
+                        update_enemy_projectiles,
+                        projectile_enemy_collision,
+                        enemy_projectile_player_collision,
+                    )
+                        .chain(),
+                );
+            let world = app.world_mut();
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f32(1. / 60.));
+            let body = || CollisionBox::new(Vec2::splat(16.));
+            for (x, dir) in [(100., 1.), (500., -1.)] {
+                world.spawn((
+                    Transform::from_xyz(x, 300., 1.),
+                    Velocity::new(300. * dir, 0.),
+                    body(),
+                    EnemyProjectile::new(10., 2.),
+                ));
+                world.spawn((
+                    Transform::from_xyz(x + 16. * dir, 300., 1.),
+                    Velocity::new(-600. * dir, 0.),
+                    body(),
+                    Projectile,
+                    ProjectileData::new(10, 600., 2.),
+                ));
+            }
+            world.spawn((
+                Transform::from_xyz(300., 300., 1.),
+                Velocity::default(),
+                body(),
+                EnemyProjectile::new(10., 2.),
+            ));
+            app.update();
+            let world = app.world_mut();
+            assert_eq!(
+                world.query::<&EnemyProjectile>().iter(world).count(),
+                if closed { 1 } else { 3 }
+            );
+            assert_eq!(
+                world.query::<&Projectile>().iter(world).count(),
+                if closed { 0 } else { 2 }
+            );
+        }
+    }
+
+    #[test]
+    fn closing_a_gate_cancels_outside_aim_and_reopening_starts_a_fresh_warning() {
+        let mut app = App::new();
+        app.insert_resource(SkyEncounterState {
+            route: vec![ArenaSpan {
+                id: 1,
+                left: 100.,
+                right: 500.,
+            }],
+            ..default()
+        })
+        .add_systems(Update, crate::systems::enemy::enemy_ranged_attack);
+        app.world_mut()
+            .spawn((Player, Transform::from_xyz(300., 300., 1.)));
+        let [inside, outside] = [150., 550.].map(|x| {
+            app.world_mut()
+                .spawn((
+                    Enemy,
+                    EnemyType::Familiar,
+                    SkyEncounterEnemy::default(),
+                    EnemyState::default(),
+                    Transform::from_xyz(x, 300., 1.),
+                ))
+                .id()
+        });
+        for locked in [false, true, false] {
+            app.world_mut()
+                .resource_mut::<SkyEncounterState>()
+                .active_arena = locked.then_some(1);
+            app.update();
+            assert!(
+                app.world()
+                    .get::<EnemyState>(inside)
+                    .unwrap()
+                    .pending_ranged_shot
+            );
+            let enemy = app.world().get::<EnemyState>(outside).unwrap();
+            assert_eq!(enemy.pending_ranged_shot, !locked);
+            assert_eq!(enemy.ranged_windup_timer > 0., !locked);
         }
     }
 

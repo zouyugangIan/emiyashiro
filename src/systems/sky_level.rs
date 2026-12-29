@@ -348,7 +348,7 @@ pub fn decorate_sky_entities(
             Transform::from_translation(position),
             Sprite {
                 image: assets.load("images/levels/seal.png"),
-                custom_size: Some(Vec2::new(24., gate.height)),
+                custom_size: Some(Vec2::new(SkyCombatGate::WIDTH, gate.height)),
                 ..default()
             },
             SkyGateVisual,
@@ -647,9 +647,10 @@ pub fn update_combat_gates(
                 sprite.color = Color::WHITE;
             }
             if ground.is_none() {
-                commands
-                    .entity(entity)
-                    .insert((Ground, CollisionBox::new(Vec2::new(24.0, gate.height))));
+                commands.entity(entity).insert((
+                    Ground,
+                    CollisionBox::new(Vec2::new(SkyCombatGate::WIDTH, gate.height)),
+                ));
             }
         } else {
             if sprite.color != Color::NONE {

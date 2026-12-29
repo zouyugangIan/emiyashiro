@@ -280,14 +280,9 @@ impl Room<'_, '_> {
         hits
     }
     fn gate(&self, a: Vec2, b: Vec2) -> bool {
-        let Some(id) = self.arenas.active_arena else {
-            return false;
-        };
         self.arenas
-            .route
-            .iter()
-            .filter(|s| s.id == id)
-            .any(|s| a.x.min(b.x) <= s.left + 12. || a.x.max(b.x) >= s.right - 12.)
+            .closed_arena()
+            .is_some_and(|span| !span.contains_x(a.x) || !span.contains_x(b.x))
     }
     fn socket(&self, a: Vec2, b: Vec2) -> Option<(f32, Vec2)> {
         self.points

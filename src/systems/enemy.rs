@@ -350,6 +350,7 @@ pub fn enemy_ranged_attack(
     player_query: Query<&Transform, (With<Player>, Without<Enemy>)>,
     tuning: Option<Res<GameplayTuning>>,
     mut enemy_query: EnemyRangedQuery,
+    encounters: Option<Res<SkyEncounterState>>,
 ) {
     let default_tuning = GameplayTuning::default();
     let familiar_tuning = &tuning
@@ -362,6 +363,9 @@ pub fn enemy_ranged_attack(
         return;
     };
 
+    let arena = encounters
+        .as_deref()
+        .and_then(SkyEncounterState::closed_arena);
     for (enemy_type, enemy_transform, mut enemy_state, authored) in enemy_query.iter_mut() {
         if *enemy_type != EnemyType::Familiar || !enemy_state.is_alive {
             continue;
@@ -387,7 +391,9 @@ pub fn enemy_ranged_attack(
 
         let to_player = player_transform.translation - enemy_transform.translation;
         // A moth on the next switchback must be visible before it locks a shot.
-        if authored.is_some() && to_player.y.abs() > 224. {
+        if (authored.is_some() && to_player.y.abs() > 224.)
+            || arena.is_some_and(|span| !span.contains_x(enemy_transform.translation.x))
+        {
             enemy_state.cancel_attack();
             continue;
         }

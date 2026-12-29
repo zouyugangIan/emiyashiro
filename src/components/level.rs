@@ -102,6 +102,12 @@ pub struct ArenaSpan {
     pub right: f32,
 }
 
+impl ArenaSpan {
+    pub(crate) fn contains_x(&self, x: f32) -> bool {
+        x > self.left + SkyCombatGate::WIDTH * 0.5 && x < self.right - SkyCombatGate::WIDTH * 0.5
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub struct ArenaTargets {
     pub left: usize,
@@ -124,6 +130,13 @@ pub struct SkyEncounterState {
     pub remaining: ArenaTargets,
     pub active_arena: Option<i32>,
     pub completed_arenas: std::collections::BTreeSet<i32>,
+}
+
+impl SkyEncounterState {
+    pub(crate) fn closed_arena(&self) -> Option<&ArenaSpan> {
+        let id = self.active_arena?;
+        self.route.iter().find(|span| span.id == id)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,6 +343,8 @@ impl Default for SkyCombatGate {
 }
 
 impl SkyCombatGate {
+    pub(crate) const WIDTH: f32 = 24.;
+
     pub(crate) fn from_entity(entity: &EntityInstance) -> Self {
         Self {
             arena: entity.get_int_field("arena").copied().unwrap_or_default(),
